@@ -92,7 +92,7 @@ def amber(x, y):
         edge = blend(rgb(.81, .28, .035), rgb(1, .62, .13), front)
         edge = blend(edge, rgb(1, .91, .56), vein)
         return remain >= 0, edge * np.maximum.reduce([vein, front, facet])[..., None], None
-    return frame
+    return field, frame
 
 
 def ink(x, y):
@@ -119,7 +119,7 @@ def ink(x, y):
         fade = smooth(0, .022, t) * (1 - smooth(.965, 1, t))
         deposit = opacity * (1-lip) * (1-tide) * fade * (d >= 0)
         return d >= 0, edge * opacity[..., None], deposit
-    return frame
+    return field, frame
 
 
 def silver(x, y):
@@ -160,7 +160,7 @@ def silver(x, y):
                            .90*np.exp2(-1.3*along**2-.10*across**2))
         color = blend(blend(color,rgb(.83,.57,1),halo),white,flare)
         return d >= 0, color * (smooth(0,.035,t)*(1-smooth(.955,1,t))), None
-    return frame
+    return field, frame
 
 
 def encode_tex(image, mask):
@@ -180,7 +180,11 @@ def encode_tex(image, mask):
         if image.width == 1:
             break
         image = image.resize((image.width//2, image.height//2), Image.Resampling.BOX)
-    header = struct.pack("<4sIHHHBBII16x", b"TEX\0", 28, SIZE, SIZE, 1,
+    return tex_container(SIZE, format_id, levels)
+
+
+def tex_container(size, format_id, levels):
+    header = struct.pack("<4sIHHHBBII16x", b"TEX\0", 28, size, size, 1,
                          1, len(levels)*16, format_id, 0xffffffff)
     offset = len(header) + 16*len(levels)
     table = bytearray()
@@ -190,13 +194,28 @@ def encode_tex(image, mask):
     return header + table + b"".join(payload for _, payload in levels)
 
 
+def write_order(folder, field):
+    # A stock Rise alpha cutoff retains R >= cutoff. Set cutoff to 1 - visible.
+    # Linear R8 preserves all 256 threshold values in the base image.
+    image = Image.fromarray(np.uint8(np.round(255*saturate(1-field))))
+    size = image.width
+    levels = []
+    while True:
+        levels.append((image.width, image.tobytes()))
+        if image.width == 1:
+            break
+        image = image.resize((image.width//2, image.height//2), Image.Resampling.BOX)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder/"order.tex.28").write_bytes(tex_container(size, 61, levels))
+
+
 def generate(output):
     coordinate = (np.arange(SIZE*SAMPLES)+.5)/(SIZE*SAMPLES)-.5
     x, y = np.meshgrid(coordinate,coordinate)
     for style in (amber, silver, ink):
-        curve = style(x,y)
+        field, curve = style(x,y)
         folder = output / style.__name__
-        folder.mkdir(parents=True, exist_ok=True)
+        write_order(folder, field)
         for index in range(STEPS+1):
             mask, rgb_edge, deposit = curve(index/STEPS)
             if index in (0,STEPS):

@@ -50,12 +50,14 @@ def release_inputs(root):
         "REFF_PLUGIN": plugin,
         "PORTRAIT_DLL": root / "source/reframework/plugins/ArmorVariantManager_Portrait.dll",
         "RISE_DISSOLVE_ASSETS": root / "source" / release.RISE_DISSOLVE_DIR,
+        "RISE_CUTOUT_DLL": root / "source" / release.RISE_CUTOUT_PATH,
+        "RISE_CUTOUT_NOTICES": root / "source/cutout-notices.txt",
         "PORTRAIT_ASSETS": root / "source/natives/STM/ArmorVariantManager/Portrait",
         "LICENSE": root / "source/LICENSE",
         "CHANGELOG": root / "source/CHANGELOG.md",
         "NATIVE_LICENSES": root / "source/reframework/plugins/source/THIRD_PARTY_LICENSES.txt",
     }
-    for key in ("PORTRAIT_DLL", "LICENSE", "CHANGELOG", "NATIVE_LICENSES"):
+    for key in ("PORTRAIT_DLL", "LICENSE", "CHANGELOG", "NATIVE_LICENSES", "RISE_CUTOUT_DLL", "RISE_CUTOUT_NOTICES"):
         paths[key].parent.mkdir(parents=True, exist_ok=True)
         paths[key].write_bytes(key.encode())
     paths["CHANGELOG"].write_text('# 更新日志\n\n## 未发布\n\nFuture\n\n## V1.2.3\n\n### 修复\n\n- Exact release.\n\n## V1.2.2\n\nOld\n', encoding="utf-8")
@@ -93,6 +95,7 @@ class ReleaseTests(unittest.TestCase):
             expected.add("reframework/plugins/" + release.PORTRAIT_DLL.name)
             expected.update("natives/STM/ArmorVariantManager/Portrait/" + name for name in release.PORTRAIT_FILES)
         if game in ("universal", "rise"):
+            expected.add(release.RISE_CUTOUT_PATH.as_posix())
             expected.update((release.RISE_DISSOLVE_DIR / name).as_posix() for name in release.RISE_DISSOLVE_FILES)
         actual = {path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_file()}
         self.assertEqual(actual, expected)

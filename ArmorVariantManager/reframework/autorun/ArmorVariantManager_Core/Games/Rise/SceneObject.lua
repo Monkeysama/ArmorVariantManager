@@ -35,7 +35,12 @@ function SceneObject.call(obj, method, ...)
         return transition:set_material_enabled(obj,...)
     end
     local ok, value = pcall(obj.call, obj, method, ...)
-    if ok then return value end
+    if ok then
+        if method=='get_MaterialNum' and transition and transition.notice_mesh and type(value)=='number' then
+            transition:notice_mesh(obj,value)
+        end
+        return value
+    end
     -- Only a destruction race is expected. Preserve unrelated errors for diagnosis.
     if not SceneObject.is_alive(obj) then return nil end
     error(value, 0)

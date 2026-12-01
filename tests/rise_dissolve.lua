@@ -415,11 +415,14 @@ local function restored(slot)
 end
 
 local previous_sdk = sdk
+-- Exercise backward-compatible per-phase masks when the newer order texture
+-- is missing, then test the installed pixel path below.
+local has_order = false
 sdk = {to_ptr = function(value) return value end, to_resource = function(ptr) return by_address[ptr] end,
     create_resource = function(kind, name)
     assert(kind == "via.render.TextureResource")
     created[name] = (created[name] or 0) + 1
-    if name == missing then return nil end
+    if name == missing or (not has_order and name:match("/order%.tex$")) then return nil end
     return texture_resource(name, true)
 end}
 
@@ -606,7 +609,7 @@ end
 local retry_time = 5
 local shared = Styles.new({vector = vector, clock = function() return retry_time end})
 local old_log, warnings = log, 0
-log = {warn = function() warnings = warnings + 1 end}
+log = {warn = function(message) if not message:find("/order.tex", 1, true) then warnings = warnings + 1 end end}
 missing = path("ink", "deposit", 12)
 local model = ink_mesh(authored, 0, authored)
 local slot = model.slots[0]
@@ -631,6 +634,76 @@ shared:restore(fresh)
 restored(slot)
 log = old_log
 print("PASS: Rise ink deposit, protected dye and film, independent texture snapshots and shared load retry")
+
+-- A user-authored cutout becomes one stationary texture. Coverage stays at
+-- full density and Nuki moves even twice within the same edge frame.
+has_order = true
+local pixel_time, pending = 0, true
+local map = "ArmorVariantManager/Rise/TestCutout.tex"
+local pixel = Styles.new({clock=function() return pixel_time end, request_cutout=function(source, style, cutoff, channel)
+    assert(source=="player/hair_cutout.tex" and style=="amber" and cutoff==.21 and channel=="red")
+    if pending then return nil,"pending" end
+    return map,"ready"
+end})
+local anim = Module.new({clock=function() return pixel_time end, valid=function() return true end, styles=pixel})
+anim.duration=1
+local garment=clothing()
+local lace=garment.slots[1]
+lace.baseline[4],lace.values[4]=0,0
+anim:set_material_enabled(garment,1,false)
+pixel_time=2
+anim:tick()
+assert(next(anim.active) and lace.textures[1].resource==lace.original[1] and lace.values[1]==lace.baseline[1])
+pending=false
+pixel_time=2.1
+anim:tick()
+pixel_time=2.65
+anim:tick()
+assert(lace.textures[1].resource.path==map and lace.values[1]==lace.baseline[1] and lace.values[3]==0)
+close(lace.values[2],(1+253*.55)/255)
+pixel_time=2.652
+anim:tick()
+close(lace.values[2],(1+253*.552)/255)
+assert(lace.texture_writes[1]==1)
+anim:set_material_enabled(garment,1,true)
+pixel_time=2.752
+anim:tick()
+close(lace.values[2],(1+253*.452)/255)
+pixel_time=3.8
+anim:tick()
+restored(lace)
+assert(lace.visible and not next(anim.active))
+local white=pixel:bind(garment,0,"silver")
+assert(pixel:apply(white,.5))
+assert(garment.slots[0].textures[1].resource.path:match("/silver/order%.tex$"))
+assert(garment.slots[0].values[4]==0)
+pixel:restore(white)
+restored(garment.slots[0])
+
+-- Stock hair stores the cutout in the colour texture's alpha channel and
+-- exposes a single threshold. Leave its direction/specular map untouched.
+local hair=clothing()
+local strand=hair.slots[1]
+local hair_calls=hair.call
+function hair:call(method,slot,index,...)
+    if method=="getMaterialTextureName" then return index==0 and "BaseAlphaMap" or "FurVelocity_SPMaskMap" end
+    if method=="getMaterialVariableName" and (index==2 or index==3) then return "unrelated" end
+    return hair_calls(self,method,slot,index,...)
+end
+local requested={}
+local hair_style=Styles.new({request_cutout=function(source,style,threshold,channel,generation)
+    requested={source,style,threshold,channel,generation}
+    return map,"ready"
+end})
+hair_style:warm(hair,1,"silver")
+assert(requested[4]=="alpha")
+local hair_state=assert(hair_style:bind(hair,1,"silver"))
+assert(requested[1]=="player/hair_cutout.tex" and requested[4]=="alpha")
+assert(hair_style:apply(hair_state,.4) and strand.textures[1].resource.path==map)
+assert(strand.textures[2].resource==strand.original[2] and strand.texture_writes[2]==0)
+close(strand.values[2],(1+253*.4)/255)
+hair_style:restore(hair_state)
+restored(strand)
 
 for _,resource in pairs(by_address) do
     assert(resource.releases == (resource.requested and 1 or 0), "wrong ownership of native resource reference")

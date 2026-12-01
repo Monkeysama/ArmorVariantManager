@@ -34,6 +34,14 @@ function Module.new(deps)
     -- ForceAlphaTest selects the engine's dither-capable depth and shadow passes
     -- for a mesh. Multiple independently fading slots share that switch.
     local alpha_users = {}
+    local warmed = setmetatable({}, {__mode = "k"})
+    local warm_queue = {}
+    function st:notice_mesh(mesh, count)
+        if not self.enabled or self.style=="plain" or count<=0 or not styles.warm then return end
+        if warmed[mesh]==self.style then return end
+        warmed[mesh]=self.style
+        warm_queue[#warm_queue+1]={mesh=mesh, count=count, slot=0, style=self.style}
+    end
     local function acquire_alpha(s)
         if s.alpha then return end
         local lease = alpha_users[s.mesh]
@@ -108,6 +116,7 @@ function Module.new(deps)
         return info
     end
     local function position(s,now)
+        if s.waiting then return s.from,false end
         local t=math.max(0,math.min(1,(now-s.start)/s.seconds))
         return s.from+(s.to-s.from)*t,t>=1
     end
@@ -237,12 +246,16 @@ function Module.new(deps)
             s=result
             if s.alpha_test and self.style~="plain" then
                 local bound,effect = pcall(styles.bind,styles,mesh,index,self.style)
-                if bound then s.effect=effect end
+                if bound then
+                    s.effect=effect
+                    s.waiting=effect and effect.cutout and not effect.cutout.holder
+                end
             end
             p=current and 0 or 1;now=clock()
         end
         s.finishing=nil
         s.target=enabled;s.from=p;s.to=enabled and 0 or 1;s.start=now
+        if s.waiting and s.from==s.to then settle(s,k);return end
         s.seconds=math.max(0.001,self.duration*math.abs(s.to-p))
         if not readable then return end
         local ok=pcall(function()
@@ -261,6 +274,14 @@ function Module.new(deps)
 
     -- 每帧推进并检查对象身份，原生隐藏时结束而非重新显示。
     function st:tick()
+        local job=warm_queue[#warm_queue]
+        if job and self.enabled then
+            if self.style==job.style and valid(job.mesh) then
+                pcall(styles.warm,styles,job.mesh,job.slot,job.style)
+                job.slot=job.slot+1
+            else job.slot=job.count end
+            if job.slot>=job.count then warm_queue[#warm_queue]=nil end
+        end
         if next(self.active)==nil then return end
         if not self.enabled then self:finish_all();return end
         local now=clock()
@@ -278,10 +299,17 @@ function Module.new(deps)
             elseif not same then settle(s,k,false)
             else
                 s.read_error=nil
+                -- Keep the exact visible/hidden endpoint while the first use
+                -- prepares its source texture. Start the saved duration once ready.
+                if s.waiting and not s.finishing and same.enabled~=false then
+                    local ready, result=pcall(styles.prepare_cutout,styles,s.effect)
+                    if not ready then s.finishing=true;self.errors=self.errors+1
+                    elseif result then s.waiting=nil;s.start=now end
+                end
                 local p,done=position(s,now)
                 if done or s.finishing or same.enabled==false then
                     if settle(s,k,true) then self.completed=self.completed+1 end
-                elseif not pcall(write_rate,s,p) then
+                elseif not s.waiting and not pcall(write_rate,s,p) then
                     self.errors=self.errors+1
                     settle(s,k)
                 end
@@ -292,6 +320,8 @@ function Module.new(deps)
     -- The player mesh can survive a scene notification. Return any borrowed
     -- render pass and scalar on surviving bindings before dropping references.
     function st:abandon()
+        warmed=setmetatable({}, {__mode = "k"})
+        warm_queue={}
         local meshes={}
         for k,s in pairs(self.active) do
             if s.scalar then settle(s,k,nil,meshes)

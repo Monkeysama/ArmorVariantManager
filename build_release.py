@@ -23,12 +23,15 @@ RELEASE_ROOT = ROOT / "release"
 AUTORUN_SOURCE = SOURCE_REFRAMEWORK / "autorun"
 RISE_DISSOLVE_DIR = Path("natives/STM/ArmorVariantManager/Rise/Dissolve")
 RISE_DISSOLVE_ASSETS = PROJECT / RISE_DISSOLVE_DIR
+RISE_CUTOUT_PATH = Path("reframework/autorun/ArmorVariantManager_Core/Games/Rise/bin/AVM_RiseCutout.dll")
+RISE_CUTOUT_DLL = PROJECT / RISE_CUTOUT_PATH
+RISE_CUTOUT_NOTICES = RISE_CUTOUT_DLL.with_name("THIRD_PARTY_NOTICES.txt")
 RISE_DISSOLVE_FILES = tuple(
     f"{style}/{layer}_{frame:02d}.tex.28"
     for style, layers in (("amber", ("mask", "edge")), ("silver", ("mask", "edge")),
                           ("ink", ("mask", "edge", "deposit")))
     for layer in layers for frame in range(33)
-)
+) + tuple(f"{style}/order.tex.28" for style in ("amber", "silver", "ink"))
 PORTRAIT_DLL = SOURCE_REFRAMEWORK / "plugins" / "ArmorVariantManager_Portrait.dll"
 PORTRAIT_ASSETS = PROJECT / "natives" / "STM" / "ArmorVariantManager" / "Portrait"
 PORTRAIT_FILES = ("portrait_camera.pfb.18", "portrait_resources.user.3", "portrait.rtex.6")
@@ -191,7 +194,7 @@ def ensure_inputs(game: str = "universal") -> None:
         required.extend([PORTRAIT_DLL, NATIVE_LICENSES,
                          *(PORTRAIT_ASSETS / name for name in PORTRAIT_FILES)])
     if game in ("universal", "rise"):
-        required.append(RISE_DISSOLVE_ASSETS / "LICENSE.txt")
+        required.extend([RISE_DISSOLVE_ASSETS / "LICENSE.txt", RISE_CUTOUT_DLL, RISE_CUTOUT_NOTICES])
         required.extend(RISE_DISSOLVE_ASSETS / name for name in RISE_DISSOLVE_FILES)
     missing = [str(path) for path in required if not path.exists()]
     if missing:
@@ -211,7 +214,7 @@ def plugin_notices(game: str) -> str:
     if game != "rise":
         paths.append(NATIVE_LICENSES)
     if game != "wilds":
-        paths.append(RISE_DISSOLVE_ASSETS / "LICENSE.txt")
+        paths.extend([RISE_DISSOLVE_ASSETS / "LICENSE.txt", RISE_CUTOUT_NOTICES])
     return "\n\n".join(path.read_text(encoding="utf-8").strip() for path in paths)
 
 
@@ -312,6 +315,10 @@ def verify_release(release_directory: Path, game: str = "universal") -> None:
         expected.add("reframework/plugins/" + PORTRAIT_DLL.name)
         expected.update("natives/STM/ArmorVariantManager/Portrait/" + name for name in PORTRAIT_FILES)
     if game in ("universal", "rise"):
+        expected.add(RISE_CUTOUT_PATH.as_posix())
+        native = release_directory / RISE_CUTOUT_PATH
+        if not native.is_file() or native.read_bytes() != RISE_CUTOUT_DLL.read_bytes():
+            raise RuntimeError("Release verification failed: missing or changed Rise cutout module")
         for name in RISE_DISSOLVE_FILES:
             relative = RISE_DISSOLVE_DIR / name
             expected.add(relative.as_posix())
@@ -355,6 +362,9 @@ def _build_release(output_root: Path, version: str, game: str) -> None:
             for name in PORTRAIT_FILES:
                 shutil.copy2(PORTRAIT_ASSETS / name, asset_directory / name)
         if game in ("universal", "rise"):
+            module = staging_directory / RISE_CUTOUT_PATH
+            module.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(RISE_CUTOUT_DLL, module)
             for name in RISE_DISSOLVE_FILES:
                 asset = staging_directory / RISE_DISSOLVE_DIR / name
                 asset.parent.mkdir(parents=True, exist_ok=True)
