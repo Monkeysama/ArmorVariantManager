@@ -1,8 +1,7 @@
--- A worker builds a UV threshold texture from the garment's own cutouts.
--- Load it only in Rise and only when a material actually needs an authored mask.
+-- Load the optional Rise worker on first use, including on a Lua hot reload.
 local Module = {}
 local tried, api, failure = false, nil, nil
-function Module.request(source, style, threshold, channel, generation)
+local function backend()
     if not tried then
         tried = true
         local file = "ArmorVariantManager_Core/Games/Rise/bin/AVM_RiseCutout.dll"
@@ -21,7 +20,25 @@ function Module.request(source, style, threshold, channel, generation)
         end
         if not api and log then log.warn("AVM Rise pixel cutouts unavailable: " .. tostring(failure)) end
     end
-    if api then return api.request(source, style, threshold, channel, generation) end
+    return api
+end
+function Module.request(...)
+    local native = backend()
+    if native then return native.request(...) end
     return nil, "unavailable", failure
+end
+function Module.request_set(...)
+    local native = backend()
+    if native and native.request_set then return native.request_set(...) end
+    return nil, "unavailable", failure
+end
+function Module.lease_set(prefix)
+    local native = backend()
+    if native and native.lease_set then return native.lease_set(prefix) end
+end
+function Module.ready_texture(path)
+    local native = backend()
+    if native and native.ready_texture then return native.ready_texture(path) end
+    return false, "unavailable", failure
 end
 return Module

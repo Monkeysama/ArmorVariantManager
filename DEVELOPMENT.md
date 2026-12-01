@@ -66,7 +66,7 @@ build_release.py                      发布目录、ZIP 与库存检查
 《崛起》的 `DissolveTransition` 可改用同一核心，对应关系为：`Dissolve.settings(duration, true, Dissolve.REVERSE)`；`SceneObject.call` 中的 `getMaterialsEnable` / `setMaterialsEnable` 分别改走 `material_target` / `set_material`；`tick` 改为 `update`。迁移时要确认的行为差异：
 
 - `Dissolve_Flag`：核心只改 y 分量，`DissolveTransition` 在动画期间写入 `(1, 0, 0, 0)`。
-- 材质条件：荒野核心只要求 `Dissolve_Rate`。《崛起》按 `Nuki` 推进表面裁切，并兼容标准标量 `Dissolve`、贴花透明度和旧版双参数材质。三种风格的阈值、光边和墨线由 `tools/generate_rise_dissolve.py` 从同一 UV 纹样生成。自定义透明贴图由 `AVM_RiseCutout.dll` 在后台合成。该模块从 `Games/Rise/bin/` 按需加载，使用 CMake 构建 `plugins/source/ArmorVariantManagerRiseCutout/` 可更新它。
+- 材质条件：荒野核心只要求 `Dissolve_Rate`。《崛起》按 `Nuki` 推进表面裁切，并兼容标准标量 `Dissolve`、贴花透明度和旧版双参数材质。崛起从 `Games/Rise/bin/` 按需加载 `AVM_RiseCutout.dll`。它读取装备的绑定姿态和原透明图，在后台生成每个材质的阈值、光边及墨线。Lua 在同批材质的纹理就绪后开始播放，并保留原自发光。原生实现及回归在 `plugins/source/ArmorVariantManagerRiseCutout/`，使用 CMake 构建。`tools/generate_rise_dissolve.py` 生成无法读取网格时使用的 UV 纹样。
 - 部件：核心也溶解整个部件；《崛起》目前不对部件调用。
 
 ## 开发环境

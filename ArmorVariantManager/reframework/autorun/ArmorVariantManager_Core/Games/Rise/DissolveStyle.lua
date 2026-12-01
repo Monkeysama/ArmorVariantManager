@@ -8,7 +8,7 @@ local white_masks = {
     ["systems/rendering/nullwhite.tex"] = true,
 }
 local parameters = {
-    Emissive_intensity = 0.8,
+    Emissive_intensity = 0.17,
     Emissive_speed = 0.0,
     Nuki = 0.5,
     Nuki_Dissolve = 1.0,
@@ -16,13 +16,20 @@ local parameters = {
     uv1or2_AlphaMap = 0.0,
 }
 local ink_parameters = {
-    Emissive_intensity = 2.0,
+    Emissive_intensity = 0.19,
     Film_Thickness = 0.0,
     Film_IOR = 0.5,
     Film_Blend = 0.84,
     S_col_R_Emissive_intensity = 0.0,
 }
 local neutral_black = "systems/rendering/nullblack.tex"
+-- Each palette uses the stock shader's two local dye masks. Both weights are
+-- zero away from the front, preserving the base, emission, film and rim there.
+local palettes = {
+    amber = {{.648,.224,.028}, {.714286,.65,.4}, .25, .40},
+    silver = {{.376,.076,.792}, {.714286,.692857,.714286}, .25, .40},
+    ink = {{.024,.119,.152}, {.246154,.738462,.569231}, 0, .30},
+}
 
 local function retain_texture(resource, current)
     local ptr = resource:get_address()
@@ -56,6 +63,18 @@ local function load_texture(path)
     return holder
 end
 
+-- A surface set can take several seconds to finish across all slots in a
+-- preset. Keep the owned native reference throughout that interval. Construct
+-- the managed argument in the frame that actually calls the mesh setter.
+local owned_texture = {}
+function owned_texture:__gc()
+    if self.native then self.native:release(); self.native = nil end
+end
+local function load_surface_texture(path)
+    local native = sdk.create_resource("via.render.TextureResource", path)
+    if native then return setmetatable({native=native, path=path}, owned_texture) end
+end
+
 local function texture_path(holder)
     local path = holder:call("get_ResourcePath")
     if type(path) ~= "string" then return nil end
@@ -65,14 +84,20 @@ end
 function Module.new(deps)
     deps = deps or {}
     local load = deps.load_texture or load_texture
+    local load_surface = deps.load_surface_texture or deps.load_texture or load_surface_texture
     local request_cutout = deps.request_cutout or Cutouts.request
+    local request_set = deps.request_set or Cutouts.request_set
+    local lease_set = deps.lease_set or Cutouts.lease_set
+    local ready_texture = deps.ready_texture or Cutouts.ready_texture
     local retain = deps.retain_holder or snapshot_texture
     local vector = deps.vector or function(x, y, z, w) return Vector4f.new(x, y, z, w) end
     local clock = deps.clock or os.clock
-    local cache, retry_at = {}, {}
+    local cache, retry_at, reported = {}, {}, {}
     -- An authored map may be 4K. Share it among active slots and allow the
     -- engine to reclaim it once nothing is playing.
     local cutout_holders = setmetatable({}, {__mode = "v"})
+    local warm_jobs, prepared_sets, pool_bytes = {}, {}, 0
+    local pool_limit = 128 * 1024 * 1024
     local self = {}
 
     local function asset(path)
@@ -93,25 +118,25 @@ function Module.new(deps)
         return asset(("ArmorVariantManager/Rise/Dissolve/%s/%s_%02d.tex"):format(style, kind, frame))
     end
 
-    local function deposit_channel(s, index, allow_authored)
+    local function deposit_channel(s, index, allow_authored, keep)
         if index == nil then return nil end
         local original = s.mesh:call("getMaterialTexture", s.slot, index)
         if not original or (not allow_authored and texture_path(original) ~= neutral_black) then return nil end
-        local saved = retain(original)
+        local saved = keep(original)
         if saved then return {index = index, original = saved} end
     end
 
-    local function bind_deposit(s, film, dye, color_index)
+    local function bind_deposit(s, film, dye, color_index, keep)
         local values = s.values
         if values.Film_Blend and values.Film_IOR and values.Film_Thickness then
             -- A disabled film has no contribution regardless of its texture.
-            s.deposit = deposit_channel(s, film, values.Film_Blend.original == 0)
+            s.deposit = deposit_channel(s, film, values.Film_Blend.original == 0, keep)
             if s.deposit then return end
         end
         if color_index and values.S_col_R_Emissive_intensity then
             -- The stock dye map's red/green channels also drive original dyes.
             -- Borrow it only when both are known zero.
-            s.deposit = deposit_channel(s, dye, false)
+            s.deposit = deposit_channel(s, dye, false, keep)
             if s.deposit then
                 local v = s.mesh:call("getMaterialFloat4", s.slot, color_index)
                 if v then s.color = {index = color_index, original = {v.x, v.y, v.z, v.w}} end
@@ -120,55 +145,29 @@ function Module.new(deps)
         end
     end
 
-    -- One discovered slot per tick. Queue the work without creating a GPU
-    -- resource or changing material state while the player browses equipment.
-    function self:warm(mesh, slot, style)
-        if not styles[style] then return end
-        local source, generation, channel
-        for i = 0, mesh:call("getMaterialTextureNum", slot) - 1 do
-            local name = mesh:call("getMaterialTextureName", slot, i)
-            if name == "AlphaMap" or name == "BaseAlphaMap" then
-                local holder = mesh:call("getMaterialTexture", slot, i)
-                if not holder then return end
-                source = texture_path(holder)
-                if not source or white_masks[source] or source:match("^armorvariantmanager/rise/") then return end
-                generation = tostring(holder:read_qword(0x10))
-                channel = name == "AlphaMap" and "red" or "alpha"
-                break
-            end
-        end
-        if not source then return end
-        for i = 0, mesh:call("getMaterialVariableNum", slot) - 1 do
-            if mesh:call("getMaterialVariableName", slot, i) == "Nuki" then
-                if mesh:call("getMaterialVariableType", slot, i) == 1 then
-                    request_cutout(source, style, mesh:call("getMaterialFloat", slot, i), channel, generation)
-                end
-                return
-            end
-        end
-    end
-
-    function self:bind(mesh, slot, style)
+    local function inspect(mesh, slot, style, keep)
         if not styles[style] then return nil end
         local ok, count = pcall(mesh.call, mesh, "getMaterialTextureNum", slot)
         if not ok or type(count) ~= "number" or count <= 0 then return nil end
         local state = {mesh = mesh, slot = slot, style = style, values = {}}
-        local film, dye, color_index, hair_layout, base_alpha
+        local film, dye, red, green, hair_layout, base_alpha
         for i = 0, count - 1 do
             local name = mesh:call("getMaterialTextureName", slot, i)
             if name == "FurVelocity_SPMaskMap" then hair_layout = true end
             if name == "EmissiveMap" or name == "AlphaMap" or name == "BaseAlphaMap" then
                 local original = mesh:call("getMaterialTexture", slot, i)
                 if original then
-                    local saved = retain(original)
+                    local saved = keep(original)
                     if saved then
                         local channel = {index = i, original = saved}
                         if name == "EmissiveMap" then
-                            state.edge = channel
+                            -- Some outfits are lit almost entirely by their painted
+                            -- emission. Replacing that image blacks out intact cloth.
+                            if texture_path(original) == neutral_black then state.edge = channel end
                         else
                             local path = texture_path(original)
                             if name == "AlphaMap" and white_masks[path] then state.mask = channel
-                            elseif path then
+                            elseif path and not path:match("^armorvariantmanager/rise/") then
                                 channel.source = path
                                 channel.field = name == "AlphaMap" and "red" or "alpha"
                                 channel.generation = tostring(saved:read_qword(0x10))
@@ -177,20 +176,20 @@ function Module.new(deps)
                         end
                     end
                 end
-            elseif style == "ink" then
-                if name == "FxMap" then film = i elseif name == "UserColorchangeMap" then dye = i end
-            end
+            elseif name == "FxMap" then film = i
+            elseif name == "UserColorchangeMap" then dye = i end
         end
         if hair_layout and not state.mask and not state.cutout then state.cutout = base_alpha end
-        if not state.edge and not state.mask and not state.cutout then return nil end
+        if not state.edge and not state.mask and not state.cutout and not dye then return nil end
         for i = 0, mesh:call("getMaterialVariableNum", slot) - 1 do
             local name = mesh:call("getMaterialVariableName", slot, i)
-            if (parameters[name] or (style == "ink" and ink_parameters[name]))
+            if (parameters[name] or (style == "ink" and ink_parameters[name])
+                or name == "S_col_R_Emissive_intensity" or name == "S_col_G_Emissive_intensity")
                 and mesh:call("getMaterialVariableType", slot, i) == 1 then
                 local value = mesh:call("getMaterialFloat", slot, i)
                 if type(value) == "number" then state.values[name] = {index = i, original = value} end
-            elseif style == "ink" and name == "S_col_R" and mesh:call("getMaterialVariableType", slot, i) == 4 then
-                color_index = i
+            elseif (name == "S_col_R" or name == "S_col_G") and mesh:call("getMaterialVariableType", slot, i) == 4 then
+                if name == "S_col_R" then red = i else green = i end
             end
         end
         if not state.values.Emissive_intensity then state.edge = nil end
@@ -199,36 +198,215 @@ function Module.new(deps)
         elseif not (state.values.Nuki and state.values.UseNuki_Dissolve and state.values.uv1or2_AlphaMap) then
             state.mask, state.cutout = nil, nil
         end
-        if state.cutout then self:prepare_cutout(state) end
-        if not state.edge and not state.mask and not state.cutout then return nil end
-        if style == "ink" and (film or dye) and (not state.cutout or
+        if not state.edge and dye and red and green and state.values.S_col_R_Emissive_intensity
+            and state.values.S_col_G_Emissive_intensity then
+            local layer = deposit_channel(state, dye, false, keep)
+            if layer then
+                local r = mesh:call("getMaterialFloat4", slot, red)
+                local g = mesh:call("getMaterialFloat4", slot, green)
+                if r and g then
+                    state.dye, state.tints = layer, {
+                        {index=red, original={r.x,r.y,r.z,r.w}}, {index=green, original={g.x,g.y,g.z,g.w}},
+                    }
+                end
+            end
+        end
+        if not state.edge and not state.mask and not state.cutout and not state.dye then return nil end
+        if style == "ink" and state.edge and (film or dye) and (not state.cutout or
             (state.values.uv1or2_AlphaMap and state.values.uv1or2_AlphaMap.original == 0)) then
             -- An optional material channel may disappear during equipment reload.
-            local ready = pcall(bind_deposit, state, film, dye, color_index)
+            local ready = pcall(bind_deposit, state, film, dye, red, keep)
             if not ready then state.deposit, state.color = nil, nil end
+        end
+        if state.cutout or state.mask then
+            local ok_mesh, path, id = pcall(function()
+                local holder = mesh:call("getMesh")
+                return holder:call("get_ResourcePath"), holder:read_qword(0x10)
+            end)
+            if ok_mesh and type(path) == "string" and id and id ~= 0 then
+                local channel = state.cutout or state.mask
+                local uv = state.values.uv1or2_AlphaMap
+                state.surface = {
+                    path=path, name=mesh:call("getMaterialName",slot),
+                    uv=(channel.field == "red" and uv and uv.original ~= 0) and 1 or 0,
+                    kind=state.dye and "dye" or (state.edge and "emissive" or "none"),
+                    generation=tostring(id) .. "/" .. (channel.generation or "white"),
+                }
+            end
         end
         return state
     end
 
+    local function request_surface(s)
+        local f, channel = s.surface, s.cutout or s.mask
+        return request_set(f.path, f.name, f.uv, s.style, channel.source or "", s.values.Nuki.original,
+            channel.field or "white", f.kind, f.generation, 0)
+    end
+
+    local function borrow(holder) return holder end
+    function self:warm(mesh, slot, style)
+        local s = inspect(mesh, slot, style, borrow)
+        if not s then return end
+        if s.surface then
+            local _, status = request_surface(s)
+            if status ~= "unavailable" then
+                if #warm_jobs < 128 then
+                    -- Warm-up keeps identifiers and file handles only. Do not
+                    -- keep borrowed scene or material objects across frames.
+                    s.mesh, s.tints, s.color = nil, nil, nil
+                    local channel = s.cutout or s.mask
+                    channel.original = nil
+                    s.edge, s.dye, s.deposit = s.edge ~= nil, s.dye ~= nil, s.deposit ~= nil
+                    s.prewarm = true
+                    warm_jobs[#warm_jobs+1] = s
+                end
+                return
+            end
+        end
+        if s.cutout then
+            request_cutout(s.cutout.source, style, s.values.Nuki.original, s.cutout.field, s.cutout.generation)
+        end
+    end
+
+    function self:bind(mesh, slot, style)
+        local s = inspect(mesh, slot, style, retain)
+        if s and (s.surface or s.cutout) then s.pending = not self:prepare_cutout(s) end
+        return s
+    end
+
+    local function generated_texture(path)
+        local holder = cutout_holders[path]
+        if not holder then
+            local ok, result = pcall(load_surface, path)
+            if ok then holder = result end
+            cutout_holders[path] = holder
+        end
+        return holder
+    end
+
+    local function prepared_texture(s, path)
+        local holder = s.frames[path] or generated_texture(path)
+        if not holder then return nil, "unavailable", "texture request failed" end
+        s.frames[path] = holder
+        if getmetatable(holder) == owned_texture and holder.ready then return holder, "ready" end
+        local ready, status, reason = ready_texture(path)
+        if ready then
+            if getmetatable(holder) == owned_texture then holder.ready = true end
+            return holder, "ready"
+        end
+        return nil, status, reason
+    end
+
+    local function surface_frames(s)
+        local list = {s.prefix .. "order.tex"}
+        for frame=1,31 do
+            local suffix = ("_%02d.tex"):format(frame)
+            if s.edge or s.dye then list[#list+1] = s.prefix .. "edge" .. suffix end
+            if s.deposit then list[#list+1] = s.prefix .. "deposit" .. suffix end
+        end
+        return list
+    end
+
+    local function use_order(s, holder)
+        local channel = s.cutout or s.mask
+        channel.holder, channel.reset_uv = holder, s.mask ~= nil
+        s.cutout, s.mask, s.layers = channel, nil, nil
+    end
+
+    local function remember(s, now)
+        local bytes = s.bytes or pool_limit
+        if bytes > pool_limit then return end
+        local previous = prepared_sets[s.prefix]
+        if previous then
+            pool_bytes = pool_bytes - previous.bytes
+            prepared_sets[s.prefix] = nil
+        end
+        while pool_bytes + bytes > pool_limit do
+            local key, oldest
+            for prefix, set in pairs(prepared_sets) do
+                if not oldest or set.used < oldest then key, oldest = prefix, set.used end
+            end
+            pool_bytes = pool_bytes - prepared_sets[key].bytes
+            prepared_sets[key] = nil
+        end
+        prepared_sets[s.prefix] = {frames=s.frames, lease=s.lease, bytes=bytes, used=now}
+        pool_bytes = pool_bytes + bytes
+    end
+
+    local function prepare_layers(s, now)
+        local started = os.clock()
+        while s.load_index <= #s.layers do
+            local path = s.layers[s.load_index]
+            local holder, status, reason = prepared_texture(s, path)
+            if not holder then
+                if status == "pending" and now-s.load_since < 8 then return false end
+                return nil, reason or ("surface texture " .. status .. ": " .. path)
+            end
+            s.load_index = s.load_index + 1
+            s.load_since = now
+            if os.clock()-started >= .002 and s.load_index <= #s.layers then return false end
+        end
+        use_order(s, s.frames[s.layers[1]])
+        remember(s, now)
+        return true
+    end
+
     function self:prepare_cutout(s)
-        local channel = s.cutout
-        if not channel or channel.holder then return true end
         local now = clock()
         if s.next_poll and now < s.next_poll then return false end
+        if s.surface then
+            local why
+            if not s.prefix then
+                local ok, prefix, status, reason = pcall(request_surface, s)
+                if ok and status == "pending" then
+                    s.next_poll = now + .025
+                    return false
+                end
+                if ok and prefix then
+                    local cached = prepared_sets[prefix]
+                    if cached and (not s.deposit or cached.frames[prefix .. "deposit_01.tex"]) then
+                        cached.used = now
+                        s.prefix, s.frames, s.lease = prefix, cached.frames, cached.lease
+                        use_order(s, s.frames[prefix .. "order.tex"])
+                        return true
+                    end
+                    s.prefix, s.frames, s.load_index, s.load_since = prefix, {}, 1, now
+                    s.lease, s.bytes = lease_set(prefix)
+                    s.layers = surface_frames(s)
+                else
+                    why = tostring(reason or (not ok and prefix) or status)
+                end
+            end
+            if s.prefix then
+                local ok, ready, reason = pcall(prepare_layers, s, now)
+                if ok and ready ~= nil then return ready end
+                why = tostring(reason or ready)
+                s.prefix, s.frames, s.layers, s.lease = nil, nil, nil, nil
+            end
+            if log and log.info then
+                local key = s.surface.path .. "/" .. s.surface.name .. "/" .. why
+                if not reported[key] then
+                    reported[key] = true
+                    log.info("AVM Rise dissolve using material UV: " .. key)
+                end
+            end
+            s.surface = nil
+        end
+        if s.prewarm then return true end
+        local channel = s.cutout
+        if not channel or channel.holder then return true end
         local ok, path, status = pcall(request_cutout, channel.source, s.style, s.values.Nuki.original, channel.field, channel.generation)
         if ok and path then
-            local holder = cutout_holders[path]
-            if not holder then
-                local loaded, result = pcall(load, path)
-                if loaded then holder = result end
-                cutout_holders[path] = holder
-            end
+            s.frames = s.frames or {}
+            s.load_since = s.load_since or now
+            local holder, phase = prepared_texture(s, path)
+            if not holder and phase == "pending" and now-s.load_since < 8 then return false end
             if holder then
                 channel.holder = holder
                 -- Original alpha may use the second UV set. Keep that mapping.
                 -- The stock glow and film sample UV0 and cannot follow UV1.
                 if s.values.uv1or2_AlphaMap and s.values.uv1or2_AlphaMap.original ~= 0 then
-                    s.edge, s.deposit, s.color = nil, nil, nil
+                    s.edge, s.deposit, s.color, s.dye, s.tints = nil, nil, nil, nil, nil
                 end
                 return true
             end
@@ -238,6 +416,17 @@ function Module.new(deps)
         end
         s.cutout = nil
         return true
+    end
+
+    function self:warm_tick()
+        local s = warm_jobs[#warm_jobs]
+        if not s then return end
+        local ok, done = pcall(self.prepare_cutout, self, s)
+        if not ok or done then warm_jobs[#warm_jobs] = nil end
+    end
+
+    function self:clear_warm()
+        warm_jobs, prepared_sets, pool_bytes = {}, {}, 0
     end
 
     local function set_parameter(s, name, override)
@@ -250,7 +439,34 @@ function Module.new(deps)
         end
     end
 
+    -- The hunter's dye controller can restore S_col_R/G every frame while
+    -- leaving our per-texel mask in place. Apply those two colour uniforms
+    -- after the controller, only for an active borrowed dye layer.
+    local function refresh_color(s, tint, rgb)
+        if not tint or not tint.changed then return end
+        local c = s.mesh:call("getMaterialFloat4", s.slot, tint.index)
+        if c and (math.abs(c.x-rgb[1]) > .0001 or math.abs(c.y-rgb[2]) > .0001 or math.abs(c.z-rgb[3]) > .0001) then
+            s.mesh:call("setMaterialFloat4", s.slot, tint.index, vector(rgb[1], rgb[2], rgb[3], tint.original[4]))
+        end
+    end
+    local ink_dye = {.08,.08,.08}
+    function self:prepare_rendering(s)
+        if s.tints then
+            local palette = palettes[s.style]
+            for i,tint in ipairs(s.tints) do refresh_color(s,tint,palette[i]) end
+        elseif s.color then
+            refresh_color(s,s.color,ink_dye)
+        end
+    end
+
     local function set_texture(s, channel, holder)
+        if getmetatable(holder) == owned_texture then
+            local ready = retain_texture(holder.native)
+            if not ready or texture_path(ready) ~= holder.path:lower() then
+                error("Rise surface texture is unavailable: " .. holder.path)
+            end
+            holder = ready
+        end
         channel.changed = true
         s.mesh:call("setMaterialTexture", s.slot, channel.index, holder)
     end
@@ -258,7 +474,7 @@ function Module.new(deps)
     local function set_cutout_progress(s, hidden)
         if not s.cutout or not s.cutout.holder then return end
         if not s.cutout.changed then set_texture(s, s.cutout, s.cutout.holder) end
-        if s.cutout.white then set_parameter(s, "uv1or2_AlphaMap", 0) end
+        if s.cutout.white or s.cutout.reset_uv then set_parameter(s, "uv1or2_AlphaMap", 0) end
         set_parameter(s, "UseNuki_Dissolve", 0)
         set_parameter(s, "Nuki_Dissolve", 1)
         -- The composed map reserves zero for holes at every phase.
@@ -267,7 +483,7 @@ function Module.new(deps)
 
     function self:restore(s)
         if not s then return end
-        for _, channel in pairs({mask = s.mask, edge = s.edge, deposit = s.deposit, cutout = s.cutout}) do
+        for _, channel in pairs({mask = s.mask, edge = s.edge, dye = s.dye, deposit = s.deposit, cutout = s.cutout}) do
             if channel.changed then
                 s.mesh:call("setMaterialTexture", s.slot, channel.index, channel.original)
                 channel.changed = nil
@@ -277,6 +493,12 @@ function Module.new(deps)
             s.mesh:call("setMaterialFloat4", s.slot, s.color.index, vector(table.unpack(s.color.original)))
             s.color.changed = nil
         end
+        for _, tint in ipairs(s.tints or {}) do
+            if tint.changed then
+                s.mesh:call("setMaterialFloat4", s.slot, tint.index, vector(table.unpack(tint.original)))
+                tint.changed = nil
+            end
+        end
         for _, value in pairs(s.values) do
             if value.changed then
                 s.mesh:call("setMaterialFloat", s.slot, value.index, value.original)
@@ -284,6 +506,13 @@ function Module.new(deps)
             end
         end
         s.frame = nil
+    end
+
+    local function layer_frame(s, kind, frame)
+        if not s.prefix then return texture(s.style, kind, frame) end
+        local layer = kind == "dye" and "edge" or kind
+        local name = ("%s%s_%02d.tex"):format(s.prefix, layer, math.max(1, math.min(31,frame)))
+        return s.frames[name]
     end
 
     function self:apply(s, hidden)
@@ -307,16 +536,17 @@ function Module.new(deps)
             return covered
         end
         local mask = s.mask and texture(s.style, "mask", frame)
-        local edge = s.edge and texture(s.style, "edge", frame)
-        if s.cutout and s.cutout.holder and s.edge and not edge then
+        local edge = s.edge and layer_frame(s, "edge", frame)
+        local dye = s.dye and layer_frame(s, "dye", frame)
+        if s.cutout and s.cutout.holder and ((s.edge and not edge) or (s.dye and not dye)) then
             self:restore(s)
-            s.edge = nil
-        elseif (s.mask and not mask) or (s.edge and not edge) then
+            s.edge, s.dye, s.tints = nil, nil, nil
+        elseif (s.mask and not mask) or (s.edge and not edge) or (s.dye and not dye) then
             self:restore(s)
             s.unavailable = true
             return false
         end
-        local deposit = s.deposit and texture(s.style, "deposit", frame)
+        local deposit = s.deposit and layer_frame(s, "deposit", frame)
         if s.deposit and not deposit then
             self:restore(s)
             s.deposit, s.color = nil, nil
@@ -332,6 +562,19 @@ function Module.new(deps)
             set_texture(s, s.edge, edge)
             set_parameter(s, "Emissive_speed")
             set_parameter(s, "Emissive_intensity")
+        end
+        if dye and s.dye then
+            local palette = palettes[s.style]
+            for i,tint in ipairs(s.tints) do
+                if not tint.changed then
+                    local rgb = palette[i]
+                    tint.changed = true
+                    s.mesh:call("setMaterialFloat4", s.slot, tint.index, vector(rgb[1],rgb[2],rgb[3],tint.original[4]))
+                end
+            end
+            set_parameter(s, "S_col_R_Emissive_intensity", palette[3])
+            set_parameter(s, "S_col_G_Emissive_intensity", palette[4])
+            set_texture(s, s.dye, dye)
         end
         if deposit then
             if s.color then

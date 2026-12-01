@@ -1,4 +1,6 @@
 #include "Pak.hpp"
+#include "SurfaceFrames.hpp"
+#include "TextureReady.hpp"
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -9,6 +11,7 @@
 #include <deque>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
@@ -147,15 +150,20 @@ struct Job {
     std::string source, style;
     bool alpha;
     float nuki;
+    std::string mesh, material, edge;
+    unsigned cutUv{}, edgeUv{};
+    bool white{};
 };
 struct State {
     std::mutex mutex;
     std::deque<std::pair<std::string, Job>> queue;
     struct Result {
         std::string path, error;
+        uint64_t textureBytes{};
         Clock::time_point retry{}, used = Clock::now(), verified = Clock::now();
     };
     std::map<std::string, Result> results;
+    std::map<std::string, std::weak_ptr<char>> leases;
     bool working = false;
 };
 State& state() {
@@ -317,6 +325,216 @@ fs::path verified_cache(const fs::path& directory, const std::string& prefix) {
     }
     return {};
 }
+std::vector<std::string> frame_files(const Job& job) {
+    std::vector<std::string> names{"order.tex.28"};
+    for (unsigned i = 1; i < 32; i++) {
+        char n[32];
+        if (job.edge != "none") {
+            std::snprintf(n, sizeof(n), "edge_%02u.tex.28", i);
+            names.emplace_back(n);
+        }
+        if (job.style == "ink") {
+            std::snprintf(n, sizeof(n), "deposit_%02u.tex.28", i);
+            names.emplace_back(n);
+        }
+    }
+    return names;
+}
+bool manifest(const fs::path& directory, const std::vector<std::string>& files, bool write) {
+    std::ifstream saved;
+    std::ofstream index;
+    if (write) {
+        index.open(directory / "files.dat", std::ios::binary);
+    } else {
+        saved.open(directory / "files.dat", std::ios::binary);
+        if (!saved)
+            return false;
+    }
+    std::array<uint8_t, 65536> buffer;
+    for (const auto& name : files) {
+        auto path = directory / name;
+        std::ifstream in(path, std::ios::binary);
+        if (!in)
+            return false;
+        uint32_t crc = 0;
+        while (in.read(reinterpret_cast<char*>(buffer.data()), buffer.size()) || in.gcount())
+            crc = crc32_z(crc, buffer.data(), size_t(in.gcount()));
+        if (!in.eof())
+            return false;
+        if (write)
+            index.write(reinterpret_cast<const char*>(&crc), sizeof(crc));
+        else {
+            uint32_t expected;
+            if (!saved.read(reinterpret_cast<char*>(&expected), sizeof(expected)) || expected != crc)
+                return false;
+        }
+    }
+    if (write) {
+        index.close();
+        return bool(index);
+    }
+    return saved.peek() == std::char_traits<char>::eof();
+}
+void remove_set(const fs::path& base, const fs::path& dir) {
+    if (!fs::is_directory(dir) || fs::is_symlink(dir) ||
+        fs::weakly_canonical(dir).parent_path() != fs::weakly_canonical(base))
+        return;
+    for (const auto& e : fs::directory_iterator(dir)) {
+        auto n = e.path().filename().string();
+        if (e.is_regular_file() && !e.is_symlink() &&
+            (n == "files.dat" || n == "order.tex.28" ||
+             ((n.starts_with("edge_") || n.starts_with("deposit_")) && n.ends_with(".tex.28")))) {
+            std::error_code ec;
+            fs::remove(e.path(), ec);
+        }
+    }
+    std::error_code ec;
+    fs::remove(dir, ec);
+}
+bool abandoned_build(std::string_view name) {
+    const auto dot = name.find('.');
+    if (dot == name.npos || !(name.starts_with("s1_") || name.starts_with("s2_")) ||
+        !name.ends_with(".tmp") || dot + 5 >= name.size())
+        return false;
+    auto id = name.substr(dot + 1, name.size() - dot - 5);
+    DWORD pid = 0;
+    if (id.size() > 10)
+        return false;
+    for (auto c : id) {
+        if (c < '0' || c > '9')
+            return false;
+        auto digit = unsigned(c - '0');
+        if (pid > (MAXDWORD - digit) / 10)
+            return false;
+        pid = pid * 10 + digit;
+    }
+    if (!pid || pid == GetCurrentProcessId())
+        return false;
+    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (!process)
+        return GetLastError() == ERROR_INVALID_PARAMETER;
+    const auto result = WaitForSingleObject(process, 0);
+    CloseHandle(process);
+    return result == WAIT_OBJECT_0;
+}
+void trim_sets(const fs::path& keep) {
+    struct Item {
+        fs::file_time_type time;
+        fs::path path;
+        uintmax_t bytes;
+    };
+    std::vector<Item> rows;
+    uintmax_t total = 0;
+    for (const auto& folder : fs::directory_iterator(keep.parent_path())) {
+        auto name = folder.path().filename().string();
+        if (!folder.is_directory() || folder.is_symlink())
+            continue;
+        if (abandoned_build(name)) {
+            remove_set(keep.parent_path(), folder.path());
+            continue;
+        }
+        if (!(name.starts_with("s1_") || name.starts_with("s2_")) || name.find('.') != name.npos)
+            continue;
+        uintmax_t bytes = 0;
+        for (const auto& file : fs::directory_iterator(folder.path()))
+            if (file.is_regular_file())
+                bytes += file.file_size();
+        total += bytes;
+        if (folder.path() != keep)
+            rows.push_back({folder.last_write_time(), folder.path(), bytes});
+    }
+    std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.time < b.time; });
+    size_t count = rows.size() + 1;
+    for (const auto& e : rows) {
+        if (count <= 96 && total <= (768ull << 20))
+            break;
+        const auto prefix = "ArmorVariantManager/Rise/SurfaceCache/" + e.path.filename().string() + "/";
+        auto& s = state();
+        {
+            std::lock_guard lock(s.mutex);
+            auto pin = s.leases.find(prefix);
+            bool leased = (pin != s.leases.end() && !pin->second.expired()) ||
+                          std::any_of(s.results.begin(), s.results.end(), [&](const auto& item) {
+                              return item.second.path == prefix &&
+                                     Clock::now() - item.second.used < std::chrono::seconds(15);
+                          });
+            if (leased)
+                continue;
+            std::erase_if(s.results, [&](const auto& item) { return item.second.path == prefix; });
+        }
+        remove_set(keep.parent_path(), e.path);
+        total -= e.bytes;
+        count--;
+    }
+}
+std::string generate_surface(const fs::path& root, const Job& job, uint64_t& textureBytes) {
+    const auto relative = "natives/stm/" + job.mesh + ".2109148288";
+    auto bytes = read_asset(root, relative);
+    if (job.material != "dummy" && is_dummy_mesh(bytes) && fs::is_regular_file(root / fs::u8path(relative)))
+        bytes = read_packed_asset(root, relative);
+    Bytes source;
+    if (!job.white)
+        source = source_bytes(root, job);
+    auto h = digest(bytes.data(), bytes.size());
+    h = digest(source.data(), source.size(), h);
+    constexpr unsigned surfaceFieldRevision = 5; // World vertex packing, Silver interpolation and UV chart ownership.
+    h = digest(&surfaceFieldRevision, sizeof(surfaceFieldRevision), h);
+    auto options = job.material + "|" + job.style + "|" + job.edge + "|" + std::to_string(job.cutUv) + "|" +
+                   std::to_string(job.edgeUv) + "|" + std::to_string(job.alpha) + "|" +
+                   std::to_string(std::bit_cast<uint32_t>(job.nuki));
+    h = digest(options.data(), options.size(), h);
+    // Change this material mapping/colour/encoding revision whenever an
+    // already-built set ceases to describe the current surface contract.
+    std::ostringstream name;
+    name << "s2_" << std::hex << h;
+    auto base = root / "natives" / "STM" / "ArmorVariantManager" / "Rise" / "SurfaceCache";
+    fs::create_directories(base);
+    auto dir = base / name.str(),
+         tmp = base / (name.str() + "." + std::to_string(GetCurrentProcessId()) + ".tmp");
+    auto files = frame_files(job);
+    if (!manifest(dir, files, false)) {
+        remove_set(base, tmp);
+        fs::create_directory(tmp);
+        try {
+            unsigned style = job.style == "silver" ? 1 : job.style == "ink" ? 2 : 0;
+            auto atlas = mesh_atlas(bytes, job.material, job.cutUv);
+            auto order = surface_order(atlas, style, job.white);
+            if (!job.white) {
+                auto composite = combine(Tex(source), Tex(order), job);
+                order = std::move(composite);
+            }
+            std::ofstream out(tmp / "order.tex.28", std::ios::binary);
+            out.write(reinterpret_cast<const char*>(order.data()), order.size());
+            out.close();
+            check(bool(out), "surface order write failed");
+            if (job.edgeUv != job.cutUv && (job.edge != "none" || style == 2))
+                atlas = mesh_atlas(bytes, job.material, job.edgeUv);
+            surface_frames(atlas, style, job.edge, tmp);
+            check(manifest(tmp, files, true), "incomplete geometry asset set");
+            if (fs::exists(dir)) {
+                if (manifest(dir, files, false))
+                    remove_set(base, tmp);
+                else {
+                    remove_set(base, dir);
+                    fs::rename(tmp, dir);
+                }
+            } else
+                fs::rename(tmp, dir);
+        } catch (...) {
+            remove_set(base, tmp);
+            throw;
+        }
+    }
+    for (const auto& file : files)
+        textureBytes += fs::file_size(dir / file);
+    std::error_code ec;
+    fs::last_write_time(dir, fs::file_time_type::clock::now(), ec);
+    try {
+        trim_sets(dir);
+    } catch (const fs::filesystem_error&) {
+    }
+    return "ArmorVariantManager/Rise/SurfaceCache/" + name.str() + "/";
+}
 std::string generate(const fs::path& root, const Job& job) {
     auto bytes = source_bytes(root, job);
     auto field =
@@ -374,7 +592,8 @@ DWORD WINAPI worker(void*) noexcept {
         }
         State::Result result;
         try {
-            result.path = generate(game_root(), work.second);
+            result.path = work.second.mesh.empty() ? generate(game_root(), work.second)
+                                                  : generate_surface(game_root(), work.second, result.textureBytes);
         } catch (const std::exception& e) {
             result.error = e.what();
             result.retry = Clock::now() + std::chrono::seconds(5);
@@ -386,7 +605,7 @@ DWORD WINAPI worker(void*) noexcept {
         s.results[work.first] = std::move(result);
     }
 }
-bool valid_source(std::string& path) {
+bool valid_source(std::string& path, bool mesh = false) {
     std::replace(path.begin(), path.end(), '\\', '/');
     if (path.empty() || path.size() > 1024 || path.front() == '/' || path.find(':') != path.npos ||
         path.find("..") != path.npos || path.find('\0') != path.npos)
@@ -396,17 +615,22 @@ bool valid_source(std::string& path) {
             c = char(c + 32);
     if (path.starts_with("natives/stm/"))
         path.erase(0, 12);
+    if (mesh) {
+        if (path.ends_with(".mesh.2109148288"))
+            path.resize(path.size() - 11);
+        return path.ends_with(".mesh");
+    }
     if (path.ends_with(".tex.28"))
         path.resize(path.size() - 3);
     return path.ends_with(".tex");
 }
-int request(lua_State* L) {
+int request_impl(lua_State* L, bool geometry) {
     size_t len;
-    auto* raw = luaL_checklstring(L, 1, &len);
+    auto* raw = luaL_checklstring(L, geometry ? 5 : 1, &len);
     std::string path(raw, len);
-    std::string style = luaL_checkstring(L, 2);
-    const auto f = luaL_checknumber(L, 3);
-    std::string ch = luaL_optstring(L, 4, "red");
+    std::string style = luaL_checkstring(L, geometry ? 4 : 2);
+    const auto f = luaL_checknumber(L, geometry ? 6 : 3);
+    std::string ch = luaL_optstring(L, geometry ? 7 : 4, "red");
     auto reply = [&](const std::string& resource, const char* status, const char* reason = nullptr) {
         if (resource.empty())
             lua_pushnil(L);
@@ -419,9 +643,10 @@ int request(lua_State* L) {
         }
         return 2;
     };
-    if (!valid_source(path) ||
+    const bool white = geometry && ch == "white";
+    if ((!white && !valid_source(path)) ||
         (style != "plain" && style != "ink" && style != "amber" && style != "silver") || !std::isfinite(f) ||
-        (ch != "red" && ch != "alpha"))
+        (ch != "red" && ch != "alpha" && !white))
         return reply({}, "unavailable", "invalid cutout request");
     try {
         const bool alpha = ch == "alpha";
@@ -430,7 +655,21 @@ int request(lua_State* L) {
         // A newly loaded source holder may refer to a new generation at the same
         // path. The optional generation tag avoids handing back the old cache.
         auto key = path + "|" + style + "|" + ch + "|" + std::to_string(std::bit_cast<uint32_t>(job.nuki)) +
-                   "|" + luaL_optstring(L, 5, "");
+                   "|" + luaL_optstring(L, geometry ? 9 : 5, "");
+        if (geometry) {
+            job.white = white;
+            job.mesh = luaL_checkstring(L, 1);
+            job.material = luaL_checkstring(L, 2);
+            job.cutUv = unsigned(luaL_checkinteger(L, 3));
+            job.edgeUv = unsigned(luaL_optinteger(L, 10, 0));
+            job.edge = luaL_checkstring(L, 8);
+            if (!valid_source(job.mesh, true) || job.cutUv > 1 || job.edgeUv > 1 || job.material.empty() ||
+                job.material.size() > 4096 ||
+                (job.edge != "emissive" && job.edge != "dye" && job.edge != "none") || style == "plain")
+                return reply({}, "unavailable", "invalid surface request");
+            key = "surface|" + job.mesh + "|" + job.material + "|" + std::to_string(job.cutUv) + "|" +
+                  std::to_string(job.edgeUv) + "|" + job.edge + "|" + key;
+        }
         auto& s = state();
         std::lock_guard lock(s.mutex);
         if (auto it = s.results.find(key); it != s.results.end()) {
@@ -480,10 +719,70 @@ int request(lua_State* L) {
         return reply({}, "unavailable", e.what());
     }
 }
+int request(lua_State* L) {
+    return request_impl(L, false);
+}
+int request_set(lua_State* L) {
+    return request_impl(L, true);
+}
+using Lease = std::shared_ptr<char>;
+constexpr auto lease_type = "AVM.Rise.SurfaceCache.Lease";
+int release_lease(lua_State* L) {
+    if (auto* token = static_cast<Lease*>(luaL_testudata(L, 1, lease_type))) {
+        token->~Lease();
+        lua_pushnil(L);
+        lua_setmetatable(L, 1);
+    }
+    return 0;
+}
+int lease_set(lua_State* L) {
+    size_t n;
+    auto* p = luaL_checklstring(L, 1, &n);
+    std::string path(p, n);
+    constexpr std::string_view start = "ArmorVariantManager/Rise/SurfaceCache/s2_";
+    if (!path.starts_with(start) || path.size() <= start.size() + 1 || path.size() > start.size() + 17 ||
+        path.back() != '/')
+        return 0;
+    if (!std::all_of(path.begin() + start.size(), path.end() - 1,
+                     [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }))
+        return 0;
+    auto* token = new (lua_newuserdatauv(L, sizeof(Lease), 0)) Lease;
+    luaL_setmetatable(L, lease_type);
+    auto& s = state();
+    std::lock_guard lock(s.mutex);
+    const auto verified = std::find_if(s.results.begin(), s.results.end(), [&](const auto& result) {
+        return result.second.path == path && result.second.textureBytes != 0;
+    });
+    if (verified == s.results.end())
+        return 0;
+    if (s.leases.size() > 256)
+        std::erase_if(s.leases, [](const auto& it) { return it.second.expired(); });
+    auto& entry = s.leases[path];
+    *token = entry.lock();
+    if (!*token) {
+        *token = std::make_shared<char>();
+        entry = *token;
+    }
+    lua_pushinteger(L, static_cast<lua_Integer>(verified->second.textureBytes));
+    return 2;
+}
 } // namespace
 extern "C" __declspec(dllexport) int luaopen_avm_rise_cutout(lua_State* L) {
     lua_newtable(L);
     lua_pushcfunction(L, request);
     lua_setfield(L, -2, "request");
+    lua_pushcfunction(L, request_set);
+    lua_setfield(L, -2, "request_set");
+    lua_pushcfunction(L, ready_texture);
+    lua_setfield(L, -2, "ready_texture");
+    if (luaL_newmetatable(L, lease_type)) {
+        lua_pushcfunction(L, release_lease);
+        lua_setfield(L, -2, "__gc");
+    }
+    lua_pop(L, 1);
+    lua_pushcfunction(L, lease_set);
+    lua_setfield(L, -2, "lease_set");
+    lua_pushcfunction(L, release_lease);
+    lua_setfield(L, -2, "release_set");
     return 1;
 }

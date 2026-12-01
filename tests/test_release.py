@@ -70,7 +70,8 @@ def release_inputs(root):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("not released", encoding="utf-8")
-    sample_frames = ("amber/mask_01.tex.28", "ink/edge_31.tex.28", "ink/deposit_12.tex.28")
+    sample_frames = ("amber/order.tex.28", "amber/mask_01.tex.28", "silver/dye_16.tex.28",
+                     "ink/edge_31.tex.28", "ink/deposit_12.tex.28")
     for name in sample_frames:
         path = paths["RISE_DISSOLVE_ASSETS"] / name
         path.parent.mkdir(parents=True, exist_ok=True)

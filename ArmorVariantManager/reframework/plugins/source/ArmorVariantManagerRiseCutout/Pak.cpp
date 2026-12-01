@@ -151,6 +151,9 @@ Bytes read_asset(const fs::path& root, const std::string& relative) {
         std::ifstream in(loose, std::ios::binary);
         return read(in, size_t(n));
     }
+    return read_packed_asset(root, relative);
+}
+Bytes read_packed_asset(const fs::path& root, const std::string& relative) {
     // Later numbered patches override the base. Ignore invalidated hash entries
     // left by a mod manager. An unreadable higher-priority archive fails closed.
     // Other loaders can mount arbitrary PAKs without exposing their mount order.

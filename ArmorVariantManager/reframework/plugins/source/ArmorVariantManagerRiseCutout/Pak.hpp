@@ -7,3 +7,4 @@
 using Bytes = std::vector<uint8_t>;
 // Called only by the serial background worker.
 Bytes read_asset(const std::filesystem::path& root, const std::string& relative);
+Bytes read_packed_asset(const std::filesystem::path& root, const std::string& relative);

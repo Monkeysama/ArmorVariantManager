@@ -343,7 +343,7 @@ local function clothing(ink)
     local variables = {table.unpack(names)}
     local textures = {"AlphaMap", "EmissiveMap"}
     if ink then
-        for _, name in ipairs({"Film_Thickness", "Film_IOR", "Film_Blend", "S_col_R_Emissive_intensity", "S_col_R", "S_col_G"}) do
+        for _, name in ipairs({"Film_Thickness", "Film_IOR", "Film_Blend", "S_col_R_Emissive_intensity", "S_col_R", "S_col_G", "S_col_G_Emissive_intensity"}) do
             table.insert(variables, name)
         end
         textures[3], textures[4] = "FxMap", "UserColorchangeMap"
@@ -351,7 +351,7 @@ local function clothing(ink)
     obj.geometry = {get_Material = texture_resource(obj.mdf,false), getMesh = texture_resource(obj.asset,false)}
     for index, slot in pairs(obj.slots) do
         local mask = index == 0 and "natives\\STM\\MasterMaterial\\Textures\\NullMSK1.tex.28" or "player/hair_cutout.tex"
-        slot.original = {texture_resource(mask, false), texture_resource("player/authored_glow.tex", false)}
+        slot.original = {texture_resource(mask, false), texture_resource(ink and ink.glow or "systems/rendering/NullBlack.tex", false)}
         slot.textures = {holder(slot.original[1], false), holder(slot.original[2], false)}
         slot.baseline = {slot.value, .21, 1.0, 1.0, .7, 1.6}
         slot.values = {table.unpack(slot.baseline)}
@@ -363,7 +363,7 @@ local function clothing(ink)
                 slot.textures[id] = holder(slot.original[id], false)
                 slot.texture_writes[id] = 0
             end
-            local ink_values = {343.5, 1.68, ink.blend, 2.73, vector(.3, .6, .83, .42), vector(.9, .1, .3, .71)}
+            local ink_values = {343.5, 1.68, ink.blend, 2.73, vector(.3, .6, .83, .42), vector(.9, .1, .3, .71), .16}
             for _, value in ipairs(ink_values) do table.insert(slot.baseline, value) end
             slot.values = S.copy(slot.baseline)
         end
@@ -391,7 +391,7 @@ local function clothing(ink)
         if method == "getMaterialVariableName" then return variables[variable+1] end
         if method == "getMaterialVariableType" then
             if variable == 10 and ink and ink.wrong_color_type then return 1 end
-            return variable >= 10 and 4 or 1
+            return (variable == 10 or variable == 11) and 4 or 1
         end
         if method == "getMaterialFloat" then return slot.values[variable+1] end
         if method == "setMaterialFloat" then slot.values[variable+1] = value; return end
@@ -439,7 +439,7 @@ assert(not next(created), "full visibility initially uses the original textures"
 time = .5
 animation:tick()
 assert(neutral.textures[1].resource.path == path("amber","mask",16) and neutral.textures[2].resource.path == path("amber","edge",16))
-assert(neutral.values[1] == neutral.baseline[1] and neutral.values[5] == 0 and neutral.values[6] == .8)
+assert(neutral.values[1] == neutral.baseline[1] and neutral.values[5] == 0 and neutral.values[6] == .17)
 assert(cutout.textures[1].resource == cutout.original[1] and cutout.texture_writes[1] == 0 and cutout.values[2] == cutout.baseline[2])
 close(cutout.values[1], cutout.baseline[1]*.5)
 assert(cutout.textures[2].resource == neutral.textures[2].resource and duplicate.slots[0].textures[1].resource == neutral.textures[1].resource)
@@ -455,8 +455,8 @@ animation:set_material_enabled(jacket, 0, true)
 time = .75
 animation:tick()
 assert(neutral.textures[1].resource.path == path("amber","mask",24), "reversal continues the original style")
-assert(duplicate.slots[0].textures[1].resource.path == path("amber","mask",8))
-assert(cutout.textures[2].resource.path == path("amber","edge",8) and cutout.texture_writes[1] == 0)
+assert(duplicate.slots[0].textures[1].resource.path == path("amber","mask",5))
+assert(cutout.textures[2].resource.path == path("amber","edge",5) and cutout.texture_writes[1] == 0)
 time = 1.01
 animation:tick()
 assert(neutral.visible and not cutout.visible and not duplicate.slots[0].visible and not next(animation.active))
@@ -470,8 +470,8 @@ animation:set_material_enabled(duplicate, 0, true)
 assert(incoming.visible and incoming.coverage_at_enable == 0 and incoming.textures[1].resource == incoming.original[1])
 time = 1.26
 animation:tick()
-assert(incoming.textures[1].resource.path == path("silver","mask",8))
-assert(incoming.values[6] == .8)
+assert(incoming.textures[1].resource.path == path("silver","mask",5))
+assert(incoming.values[6] == .17)
 missing = path("silver","edge",16)
 time = 1.51
 animation:tick()
@@ -501,8 +501,8 @@ animation.style = "ink"
 animation:set_material_enabled(jacket, 0, true)
 time = 2.77
 animation:tick()
-assert(neutral.textures[2].resource.path == path("ink","edge",8))
-assert(neutral.values[6] == 2)
+assert(neutral.textures[2].resource.path == path("ink","edge",5))
+assert(neutral.values[6] == .19)
 broken_holder = path("ink","mask",16)
 time = 3.02
 animation:tick()
@@ -637,10 +637,13 @@ print("PASS: Rise ink deposit, protected dye and film, independent texture snaps
 
 -- A user-authored cutout becomes one stationary texture. Coverage stays at
 -- full density and Nuki moves even twice within the same edge frame.
+do
 has_order = true
+local function ready_texture() return true,"ready" end
+local function ease(t) return t*t*(3-2*t) end
 local pixel_time, pending = 0, true
 local map = "ArmorVariantManager/Rise/TestCutout.tex"
-local pixel = Styles.new({clock=function() return pixel_time end, request_cutout=function(source, style, cutoff, channel)
+local pixel = Styles.new({ready_texture=ready_texture, clock=function() return pixel_time end, request_cutout=function(source, style, cutoff, channel)
     assert(source=="player/hair_cutout.tex" and style=="amber" and cutoff==.21 and channel=="red")
     if pending then return nil,"pending" end
     return map,"ready"
@@ -660,15 +663,15 @@ anim:tick()
 pixel_time=2.65
 anim:tick()
 assert(lace.textures[1].resource.path==map and lace.values[1]==lace.baseline[1] and lace.values[3]==0)
-close(lace.values[2],(1+253*.55)/255)
+close(lace.values[2],(1+253*ease(.55))/255)
 pixel_time=2.652
 anim:tick()
-close(lace.values[2],(1+253*.552)/255)
+close(lace.values[2],(1+253*ease(.552))/255)
 assert(lace.texture_writes[1]==1)
 anim:set_material_enabled(garment,1,true)
 pixel_time=2.752
 anim:tick()
-close(lace.values[2],(1+253*.452)/255)
+close(lace.values[2],(1+253*ease(.552)*(1-ease(.1/ease(.552))))/255)
 pixel_time=3.8
 anim:tick()
 restored(lace)
@@ -691,7 +694,7 @@ function hair:call(method,slot,index,...)
     return hair_calls(self,method,slot,index,...)
 end
 local requested={}
-local hair_style=Styles.new({request_cutout=function(source,style,threshold,channel,generation)
+local hair_style=Styles.new({ready_texture=ready_texture, request_cutout=function(source,style,threshold,channel,generation)
     requested={source,style,threshold,channel,generation}
     return map,"ready"
 end})
@@ -705,6 +708,125 @@ close(strand.values[2],(1+253*.4)/255)
 hair_style:restore(hair_state)
 restored(strand)
 
+-- The Fox material's painted emission supplies part of its normal lighting.
+-- Use a previously empty dye map and leave the original emission live, even
+-- during intermediate frames or when the geometry asset is unavailable.
+local generated = "ArmorVariantManager/Rise/Cutouts/surface/fixture/"
+for _, style in ipairs({"amber","silver","ink"}) do
+    for _, geometry in ipairs({true,false}) do
+        local slot_model = ink_mesh(authored,1,black,{glow="player/painted_EMI.tex"})
+        local slot = slot_model.slots[0]
+        local asks = 0
+        local brush = Styles.new({vector=vector, ready_texture=ready_texture, request_set=function(mesh_path,material,uv,requested,source,threshold,channel,edge)
+            assert(mesh_path==slot_model.asset and material==slot.name and requested==style)
+            assert(uv==0 and source=="" and threshold==slot.baseline[2] and channel=="white" and edge=="dye")
+            asks=asks+1
+            if geometry then return generated,"ready" end
+            return nil,"unavailable"
+        end})
+        local painting=assert(brush:bind(slot_model,0,style))
+        assert(not painting.pending and asks==1 and brush:apply(painting,.45))
+        assert(slot.textures[4].resource.path==(geometry and generated.."edge_18.tex" or path(style,"dye",18)))
+        assert(slot.original[2]==slot.textures[2].resource and slot.texture_writes[2]==0)
+        assert(slot.values[5]==slot.baseline[5] and slot.values[6]==slot.baseline[6])
+        assert(slot.textures[3].resource==slot.original[3] and slot.texture_writes[3]==0)
+        assert(slot.values[11].w==slot.baseline[11].w and slot.values[12].w==slot.baseline[12].w)
+        local expected_r,expected_g=slot.values[11],slot.values[12]
+        slot.values[11],slot.values[12]=slot.baseline[11],slot.baseline[12]
+        brush:prepare_rendering(painting)
+        S.equal(slot.values[11],expected_r)
+        S.equal(slot.values[12],expected_g)
+        brush:restore(painting)
+        restored(slot)
+    end
+end
+
+-- One preset toggle can hit a cached slot and a new material together.
+-- Keep both at their endpoints until the complete set of local frames exists.
+local ready_slow = false
+local batched = Styles.new({ready_texture=ready_texture, clock=function() return pixel_time end, request_set=function(_,which)
+    if which=="inner" and not ready_slow then return nil,"pending" end
+    return generated,"ready"
+end})
+local sync = Module.new({clock=function() return pixel_time end,valid=function() return true end,styles=batched})
+local group=clothing()
+sync.duration=1
+sync:set_material_enabled(group,0,false)
+sync:set_material_enabled(group,1,false)
+pixel_time=pixel_time+.5
+sync:tick()
+for _,slot in pairs(group.slots) do
+    assert(slot.textures[1].resource==slot.original[1] and slot.values[1]==slot.baseline[1])
+end
+ready_slow=true
+pixel_time=pixel_time+.2
+sync:tick()
+pixel_time=pixel_time+.3
+sync:tick()
+for _,slot in pairs(group.slots) do
+    assert(slot.textures[1].resource.path==generated.."order.tex")
+    close(slot.values[2],(1+253*ease(.3))/255)
+end
+sync:abandon()
+for _,slot in pairs(group.slots) do restored(slot) end
+
+-- A complete directory on disk can precede GPU initialization. No member of
+-- the preset may receive a new texture until the last layer is usable.
+do
+    local phase = "pending"
+    local checks, leases = 0, 0
+    local guarded = Styles.new({
+        clock = function() return pixel_time end,
+        request_set = function(_,material) return generated..material.."/","ready" end,
+        lease_set = function() leases = leases + 1; return {},512 end,
+        ready_texture = function(file)
+            if file == generated.."inner/edge_16.tex" then
+                checks = checks + 1
+                return phase=="ready",phase,"fixture"
+            end
+            return true,"ready"
+        end,
+    })
+    local controller = Module.new({clock=function() return pixel_time end,valid=function() return true end,styles=guarded})
+    local outfit = clothing()
+    controller.duration=1
+    for i=0,1 do controller:set_material_enabled(outfit,i,false) end
+    for n=1,12 do pixel_time=pixel_time+.03; controller:tick() end
+    assert(checks>0 and leases==2)
+    for _,slot in pairs(outfit.slots) do
+        assert(slot.texture_writes[1]==0 and slot.texture_writes[2]==0)
+    end
+    phase="ready"
+    for n=1,8 do pixel_time=pixel_time+.02; controller:tick() end
+    for _,slot in pairs(outfit.slots) do
+        assert(slot.textures[1].resource.path==generated..slot.name.."/order.tex")
+    end
+    controller:finish_all()
+    local state = guarded:bind(outfit,1,"amber")
+    assert(not state.pending and leases==2)
+    guarded:restore(state)
+    guarded:clear_warm()
+    local fresh = guarded:bind(outfit,1,"amber")
+    assert(leases==3)
+    guarded:restore(fresh)
+end
+do
+    local safe = Styles.new({
+        request_set=function() return generated,"ready" end,
+        ready_texture=function() return false,"unavailable","unknown renderer" end,
+        request_cutout=function() return nil,"unavailable" end,
+    })
+    local outfit = clothing()
+    local slot = outfit.slots[0]
+    local state = safe:bind(outfit,0,"amber")
+    assert(not state.pending and safe:apply(state,.45))
+    assert(not slot.textures[1].resource.path:find(generated,1,true))
+    safe:restore(state)
+    restored(slot)
+end
+end
+
+collectgarbage("collect")
 for _,resource in pairs(by_address) do
     assert(resource.releases == (resource.requested and 1 or 0), "wrong ownership of native resource reference")
 end
