@@ -57,6 +57,11 @@ function Runtime.new(config, callbacks)
         end) then
             log.debug("[ArmorVariantManager] Failed to hook EventPlayerLoader")
         end
+        re.on_pre_application_entry("PrepareRendering", function()
+            if not pending_reset and runtime.transition.enabled and SceneObject.material_transition == runtime.transition then
+                runtime.transition:prepare_rendering()
+            end
+        end)
         re.on_script_reset(runtime.stop)
     end
 
