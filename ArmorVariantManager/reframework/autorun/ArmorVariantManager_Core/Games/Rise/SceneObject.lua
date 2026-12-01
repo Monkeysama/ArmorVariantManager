@@ -31,7 +31,7 @@ function SceneObject.call(obj, method, ...)
     local transition=SceneObject.material_transition
     if method=='getMaterialsEnable' and transition and next(transition.active) then
         return transition:get_material_enabled(obj,...)
-    elseif method=='setMaterialsEnable' and transition and transition.enabled then
+    elseif method=='setMaterialsEnable' and transition and (transition.enabled or next(transition.active)) then
         return transition:set_material_enabled(obj,...)
     end
     local ok, value = pcall(obj.call, obj, method, ...)

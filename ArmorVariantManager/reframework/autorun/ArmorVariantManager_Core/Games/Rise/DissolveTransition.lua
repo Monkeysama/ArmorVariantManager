@@ -1,5 +1,19 @@
 -- 仅接管材质显隐，不启用整个 Mesh 或 GameObject。
-local Module = {}
+local Styles = require("ArmorVariantManager_Core.Games.Rise.DissolveStyle")
+local Module = {
+    options = {
+        {value="amber", label="dissolve_style_amber"},
+        {value="silver", label="dissolve_style_silver"},
+        {value="ink", label="dissolve_style_ink"},
+        {value="plain", label="dissolve_style_plain"},
+    },
+}
+local function style_index(value)
+    for index,option in ipairs(Module.options) do
+        if option.value == value then return index end
+    end
+    return 1
+end
 local Store = require("ArmorVariantManager_Core.Config.Store")
 local SETTINGS_PATH = 'ArmorVariantManager/DissolveTransitions.json'
 
@@ -10,7 +24,8 @@ function Module.new(deps)
     local valid = deps.valid or sdk.is_managed_object
     local vector = deps.vector or function(x,y,z,w) return Vector4f.new(x,y,z,w) end
     local store, settings = deps.store or Store, {}
-    local st = {active={}, enabled=true, duration=0.355, completed=0, errors=0}
+    local styles = deps.styles or Styles.new()
+    local st = {active={}, enabled=true, duration=0.355, style="amber", completed=0, errors=0}
     local function key(mesh,index) return tostring(mesh)..':'..index end
     local function values(v) return {v.x,v.y,v.z,v.w} end
     local function write(s,name,v)
@@ -59,21 +74,45 @@ function Module.new(deps)
             end
         end
     end
-    local function resource_path(mesh, getter)
+    local function resource_identity(mesh, getter)
         local holder = mesh:call(getter)
-        return holder and holder:call('get_ResourcePath')
+        assert(holder, 'Rise mesh resource is unavailable')
+        -- Rise hot reload can replace a resource generation under the same path.
+        -- Compare the native resource, not the per-call managed holder wrapper.
+        local id
+        if holder.read_qword then id=holder:read_qword(0x10)
+        else id=holder:call('get_ResourcePath') end
+        assert(id and id~=0 and id~='', 'Rise mesh resource identity is unavailable')
+        return id
     end
-    local function alive(s)
-        if not valid(s.mesh) or s.mesh:call('get_MaterialNum') ~= s.count
-            or s.mesh:call('getMaterialName',s.index) ~= s.name then return false end
-        return not s.scalar or (resource_path(s.mesh,'get_Material') == s.material_path
-            and resource_path(s.mesh,'getMesh') == s.mesh_path)
+    -- Only share mesh-level reads inside one synchronous update. Slot names
+    -- are independent, and the same path may identify a new resource next tick.
+    local function alive(s, meshes)
+        local info=meshes and meshes[s.mesh]
+        if not info then
+            info={valid=valid(s.mesh)}
+            if info.valid then
+                info.count=assert(s.mesh:call('get_MaterialNum'), 'Material count is unavailable')
+            end
+            if meshes then meshes[s.mesh]=info end
+        end
+        if not info.valid or info.count~=s.count then return false end
+        local name=assert(s.mesh:call('getMaterialName',s.index), 'Material name is unavailable')
+        if name~=s.name then return false end
+        if s.scalar then
+            if not info.material then
+                info.material,info.asset=resource_identity(s.mesh,'get_Material'),resource_identity(s.mesh,'getMesh')
+            end
+            if info.material~=s.material_id or info.asset~=s.mesh_id then return false end
+        end
+        return info
     end
     local function position(s,now)
         local t=math.max(0,math.min(1,(now-s.start)/s.seconds))
         return s.from+(s.to-s.from)*t,t>=1
     end
     local function restore(s)
+        if s.effect then styles:restore(s.effect) end
         if s.scalar then
             s.mesh:call('setMaterialFloat', s.index, s.scalar, s.coverage)
         else
@@ -84,24 +123,26 @@ function Module.new(deps)
     end
     local function write_rate(s,p)
         if s.scalar then
-            s.mesh:call('setMaterialFloat', s.index, s.scalar, s.coverage * (1-p))
+            local masked = s.effect and styles:apply(s.effect,p)
+            local coverage = masked and s.coverage or s.coverage * (1-p)
+            s.mesh:call('setMaterialFloat', s.index, s.scalar, coverage)
         else
             s.mesh:call('setMaterialFloat4',s.index,s.vars.Dissolve_Rate,vector(p,p,p,0))
         end
     end
-    local function finish(s)
-        if alive(s) then
-            s.mesh:call('setMaterialsEnable',s.index,s.target)
-            restore(s)
-        else
-            release_alpha(s)
-        end
-    end
     -- Keep the restoration record if the SDK temporarily rejects a write.
     -- A later frame retries, including the last mesh-wide pass release.
-    local function settle(s,k)
+    local function settle(s,k,same,meshes)
         s.finishing=true
-        local ok,reason=pcall(finish,s)
+        local ok,reason=pcall(function()
+            if same==nil then same=alive(s,meshes) end
+            if same then
+                s.mesh:call('setMaterialsEnable',s.index,s.target)
+                restore(s)
+            else
+                release_alpha(s)
+            end
+        end)
         if ok then
             st.active[k]=nil
         else
@@ -116,8 +157,8 @@ function Module.new(deps)
         s.alpha_test=alpha_test
         s.coverage=s.mesh:call('getMaterialFloat',s.index,slot)
         assert(type(s.coverage)=='number' and s.coverage==s.coverage, 'Invalid dissolve coverage')
-        s.material_path=resource_path(s.mesh,'get_Material')
-        s.mesh_path=resource_path(s.mesh,'getMesh')
+        s.material_id=resource_identity(s.mesh,'get_Material')
+        s.mesh_id=resource_identity(s.mesh,'getMesh')
         return s
     end
     local function make_state(mesh,index)
@@ -146,12 +187,12 @@ function Module.new(deps)
 
     -- 动画期间返回目标显隐，避免绑定层将暂时可见误认为应用失败。
     function st:get_material_enabled(mesh,index)
-        local s=self.active[key(mesh,index)]
+        local k=key(mesh,index)
+        local s=self.active[k]
         if s then
             local ok,same=pcall(alive,s)
-            if ok and same then return s.target end
-            release_alpha(s)
-            self.active[key(mesh,index)]=nil
+            if not ok or same then return s.target end
+            settle(s,k,false)
         end
         return mesh:call('getMaterialsEnable',index)
     end
@@ -161,16 +202,26 @@ function Module.new(deps)
         enabled=enabled==true
         local k=key(mesh,index)
         local s=self.active[k]
+        local readable=true
         if s then
             local ok,same=pcall(alive,s)
-            if not ok or not same then release_alpha(s);self.active[k]=nil;s=nil end
+            readable=ok
+            if ok and not same then
+                if not settle(s,k,false) then return end
+                s=nil
+            end
         end
-        if s and s.target==enabled then return end
         if not self.enabled then
-            if s then pcall(restore,s);self.active[k]=nil end
+            if s then
+                s.target=enabled
+                s.finishing=true
+                if readable then settle(s,k,true) end
+                return
+            end
             mesh:call('setMaterialsEnable',index,enabled)
             return
         end
+        if s and s.target==enabled then return end
         local now
         local p
         if s then now=clock();p=position(s,now)
@@ -183,11 +234,17 @@ function Module.new(deps)
                 mesh:call('setMaterialsEnable',index,enabled)
                 return
             end
-            s=result;p=current and 0 or 1;now=clock()
+            s=result
+            if s.alpha_test and self.style~="plain" then
+                local bound,effect = pcall(styles.bind,styles,mesh,index,self.style)
+                if bound then s.effect=effect end
+            end
+            p=current and 0 or 1;now=clock()
         end
         s.finishing=nil
         s.target=enabled;s.from=p;s.to=enabled and 0 or 1;s.start=now
         s.seconds=math.max(0.001,self.duration*math.abs(s.to-p))
+        if not readable then return end
         local ok=pcall(function()
             -- Set the hidden start before enabling incoming geometry.
             write_rate(s,p)
@@ -207,21 +264,27 @@ function Module.new(deps)
         if next(self.active)==nil then return end
         if not self.enabled then self:finish_all();return end
         local now=clock()
+        local meshes={}
         for k,s in pairs(self.active) do
-            local ok=pcall(function()
-                if not alive(s) then release_alpha(s);self.active[k]=nil;return end
-                -- Respect engine/AVM whole-mesh hiding; never resurrect it.
-                if s.mesh:call('get_Enabled')==false then
-                    finish(s);self.active[k]=nil;return
+            local ok,same=pcall(function()
+                local info=alive(s,meshes)
+                if info and info.enabled==nil and not s.finishing then
+                    info.enabled=s.mesh:call('get_Enabled')~=false
                 end
-                local p,done=position(s,now)
-                if done or s.finishing then
-                    finish(s);self.active[k]=nil;self.completed=self.completed+1
-                else write_rate(s,p) end
+                return info
             end)
             if not ok then
-                self.errors=self.errors+1
-                settle(s,k)
+                if s.read_error~=same then self.errors=self.errors+1;s.read_error=same end
+            elseif not same then settle(s,k,false)
+            else
+                s.read_error=nil
+                local p,done=position(s,now)
+                if done or s.finishing or same.enabled==false then
+                    if settle(s,k,true) then self.completed=self.completed+1 end
+                elseif not pcall(write_rate,s,p) then
+                    self.errors=self.errors+1
+                    settle(s,k)
+                end
             end
         end
     end
@@ -229,16 +292,17 @@ function Module.new(deps)
     -- The player mesh can survive a scene notification. Return any borrowed
     -- render pass and scalar on surviving bindings before dropping references.
     function st:abandon()
-        for _,s in pairs(self.active) do
-            if s.scalar then pcall(finish,s) end
+        local meshes={}
+        for k,s in pairs(self.active) do
+            if s.scalar then settle(s,k,nil,meshes)
+            else self.active[k]=nil end
         end
-        self.active={}
-        alpha_users={}
     end
     function st:finish_all()
         local reason
+        local meshes={}
         for k,s in pairs(self.active) do
-            local ok,err=settle(s,k)
+            local ok,err=settle(s,k,nil,meshes)
             if not ok then
                 self.errors=self.errors+1
                 reason=reason or tostring(err)
@@ -247,11 +311,11 @@ function Module.new(deps)
         return reason==nil,reason
     end
     function st:save_settings()
-        local previous_enabled, previous_duration = settings.enabled, settings.duration
-        settings.enabled, settings.duration = self.enabled, self.duration
+        local previous_enabled, previous_duration, previous_style = settings.enabled, settings.duration, settings.style
+        settings.enabled, settings.duration, settings.style = self.enabled, self.duration, self.style
         local ok, saved, reason = pcall(store.save, SETTINGS_PATH, settings)
         if not ok or saved ~= true then
-            settings.enabled, settings.duration = previous_enabled, previous_duration
+            settings.enabled, settings.duration, settings.style = previous_enabled, previous_duration, previous_style
             return false, ok and reason or saved
         end
         self.settings_error = nil
@@ -259,16 +323,21 @@ function Module.new(deps)
     end
     -- Draw inline in AVM settings; the transition has no standalone panel.
     function st:draw_ui(translate)
-        local previous_enabled, previous_duration = self.enabled, self.duration
+        local previous_enabled, previous_duration, previous_style = self.enabled, self.duration, self.style
         local changed,value=imgui.checkbox(translate('enable_dissolve')..'##avm_dissolve',self.enabled)
         if changed then self.enabled=value end
-        local changed_duration=false
+        local changed_duration,changed_style=false,false
         if self.enabled then
+            local labels={}
+            for index,option in ipairs(Module.options) do labels[index]=translate(option.label) end
+            local selected
+            changed_style,selected=imgui.combo(translate('dissolve_style')..'##avm_dissolve_style',style_index(self.style),labels)
+            if changed_style then self.style=Module.options[selected].value end
             local duration
             changed_duration,duration=imgui.slider_float(translate('dissolve_duration')..'##avm_dissolve',self.duration,0.1,2.0)
             if changed_duration then self.duration=duration end
         end
-        if changed or changed_duration then
+        if changed or changed_duration or changed_style then
             local saved, reason = self:save_settings()
             if saved then
                 self.settings_error = nil
@@ -277,7 +346,7 @@ function Module.new(deps)
                     if not applied then self.settings_error = apply_reason end
                 end
             else
-                self.enabled, self.duration = previous_enabled, previous_duration
+                self.enabled, self.duration, self.style = previous_enabled, previous_duration, previous_style
                 self.settings_error = reason or 'Dissolve settings save failed'
             end
         end
@@ -287,6 +356,7 @@ function Module.new(deps)
         local ok,cfg=pcall(store.load, SETTINGS_PATH)
         if ok and type(cfg)=='table' then
             settings=cfg
+            st.style=Module.options[style_index(cfg.style)].value
             if type(cfg.enabled)=='boolean' then st.enabled=cfg.enabled end
             if type(cfg.duration)=='number' and cfg.duration==cfg.duration then
                 st.duration=math.max(0.1,math.min(2,cfg.duration))

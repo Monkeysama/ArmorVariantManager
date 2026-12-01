@@ -301,3 +301,339 @@ vector_slot.names, vector_slot.scalar_index, vector_slot.type = mark.names, 0, 4
 standard:set_material_enabled(vector_decal, 0, false)
 assert(not vector_slot.visible and vector_slot.writes == 0 and not next(standard.active))
 print("PASS: Rise standard, decal and legacy fades, independent slots, reversal, restoration and scene cleanup")
+-- Drive the real style binding through the same transition and SDK resource entry points as the game.
+local created, by_address, missing, broken_holder = {}, {}, nil, nil
+local next_address = 100
+local function address()
+    next_address = next_address + 1
+    return next_address
+end
+local function holder(resource, frame_local)
+    return {
+        resource = resource, address = address(), pinned = not frame_local,
+        call = function(self, getter) assert(getter == "get_ResourcePath"); return self.resource.path end,
+        get_address = function(self) return self.address end,
+        read_qword = function(self, offset) assert(offset == 0x10); return self.resource.address end,
+        get_reference_count = function(self) return self.pinned and 1 or 0xffffffff end,
+        add_ref = function(self) self.pinned = true end,
+    }
+end
+local function texture_resource(name, requested)
+    local res = {address = address(), path = name, requested = requested, releases = 0, holders = {}}
+    function res:get_address() return self.address end
+    function res:create_holder(typename)
+        assert(typename == "via.render.TextureResourceHolder" and self.releases == 0)
+        if name == broken_holder then error("texture resources are reloading") end
+        local clone = holder(self, true)
+        assert(clone:get_reference_count() == 0xffffffff)
+        table.insert(self.holders, clone)
+        return clone
+    end
+    function res:release()
+        assert(self.requested and self.releases == 0, "released a borrowed or previously released reference")
+        self.releases = self.releases + 1
+    end
+    by_address[res.address] = res
+    return res
+end
+
+local names = {"Dissolve", "Nuki", "UseNuki_Dissolve", "uv1or2_AlphaMap", "Emissive_speed", "Emissive_intensity"}
+local function clothing(ink)
+    local obj = standard_mesh(false)
+    local variables = {table.unpack(names)}
+    local textures = {"AlphaMap", "EmissiveMap"}
+    if ink then
+        for _, name in ipairs({"Film_Thickness", "Film_IOR", "Film_Blend", "S_col_R_Emissive_intensity", "S_col_R", "S_col_G"}) do
+            table.insert(variables, name)
+        end
+        textures[3], textures[4] = "FxMap", "UserColorchangeMap"
+    end
+    obj.geometry = {get_Material = texture_resource(obj.mdf,false), getMesh = texture_resource(obj.asset,false)}
+    for index, slot in pairs(obj.slots) do
+        local mask = index == 0 and "natives\\STM\\MasterMaterial\\Textures\\NullMSK1.tex.28" or "player/hair_cutout.tex"
+        slot.original = {texture_resource(mask, false), texture_resource("player/authored_glow.tex", false)}
+        slot.textures = {holder(slot.original[1], false), holder(slot.original[2], false)}
+        slot.baseline = {slot.value, .21, 1.0, 1.0, .7, 1.6}
+        slot.values = {table.unpack(slot.baseline)}
+        slot.texture_writes = {0, 0}
+        if ink then
+            for n, source in ipairs({ink.film, ink.dye}) do
+                local id = n + 2
+                slot.original[id] = texture_resource(source, false)
+                slot.textures[id] = holder(slot.original[id], false)
+                slot.texture_writes[id] = 0
+            end
+            local ink_values = {343.5, 1.68, ink.blend, 2.73, vector(.3, .6, .83, .42), vector(.9, .1, .3, .71)}
+            for _, value in ipairs(ink_values) do table.insert(slot.baseline, value) end
+            slot.values = S.copy(slot.baseline)
+        end
+    end
+    local base = obj.call
+    function obj:call(method, index, variable, value)
+        if self.geometry[method] then
+            -- Each query returns a different managed wrapper for the same live resource.
+            return holder(self.geometry[method], true)
+        end
+        local slot = self.slots[index]
+        if method == "getMaterialTextureNum" then return #textures end
+        if method == "getMaterialTextureName" then return textures[variable+1] end
+        if method == "getMaterialTexture" then return slot.textures[variable+1] end
+        if method == "setMaterialTexture" then
+            local current = slot.textures[variable+1]
+            assert(value.pinned and current ~= value, "installed a transient or aliased holder")
+            -- Rise rewrites the pointer inside the mesh-owned holder in place.
+            current.resource = value.resource
+            slot.texture_writes[variable+1] = slot.texture_writes[variable+1] + 1
+            if slot.throw_texture == variable+1 then error("setter threw after updating the texture") end
+            return
+        end
+        if method == "getMaterialVariableNum" then return #variables end
+        if method == "getMaterialVariableName" then return variables[variable+1] end
+        if method == "getMaterialVariableType" then
+            if variable == 10 and ink and ink.wrong_color_type then return 1 end
+            return variable >= 10 and 4 or 1
+        end
+        if method == "getMaterialFloat" then return slot.values[variable+1] end
+        if method == "setMaterialFloat" then slot.values[variable+1] = value; return end
+        if method == "getMaterialFloat4" then return slot.values[variable+1] end
+        if method == "setMaterialFloat4" then
+            for component, v in pairs(value) do slot.values[variable+1][component] = v end
+            return
+        end
+        if method == "setMaterialsEnable" and variable then slot.coverage_at_enable = slot.values[1] end
+        return base(self, method, index, variable, value)
+    end
+    return obj
+end
+
+local function path(style, channel, frame)
+    return ("ArmorVariantManager/Rise/Dissolve/%s/%s_%02d.tex"):format(style,channel,frame)
+end
+local function restored(slot)
+    for i, original in ipairs(slot.original) do assert(slot.textures[i].resource == original) end
+    S.equal(slot.values, slot.baseline)
+end
+
+local previous_sdk = sdk
+sdk = {to_ptr = function(value) return value end, to_resource = function(ptr) return by_address[ptr] end,
+    create_resource = function(kind, name)
+    assert(kind == "via.render.TextureResource")
+    created[name] = (created[name] or 0) + 1
+    if name == missing then return nil end
+    return texture_resource(name, true)
+end}
+
+local time = 0
+local animation = Module.new({clock=function() return time end, valid=function(obj) return not obj.dead end})
+animation.duration = 1
+local jacket, duplicate = clothing(), clothing()
+local neutral, cutout = jacket.slots[0], jacket.slots[1]
+animation:set_material_enabled(jacket, 0, false)
+animation:set_material_enabled(jacket, 1, false)
+animation:set_material_enabled(duplicate, 0, false)
+assert(neutral.visible and neutral.coverage_at_enable == neutral.baseline[1])
+assert(not next(created), "full visibility initially uses the original textures")
+time = .5
+animation:tick()
+assert(neutral.textures[1].resource.path == path("amber","mask",16) and neutral.textures[2].resource.path == path("amber","edge",16))
+assert(neutral.values[1] == neutral.baseline[1] and neutral.values[5] == 0 and neutral.values[6] == .8)
+assert(cutout.textures[1].resource == cutout.original[1] and cutout.texture_writes[1] == 0 and cutout.values[2] == cutout.baseline[2])
+close(cutout.values[1], cutout.baseline[1]*.5)
+assert(cutout.textures[2].resource == neutral.textures[2].resource and duplicate.slots[0].textures[1].resource == neutral.textures[1].resource)
+for _,original in ipairs(neutral.original) do
+    assert(#original.holders == 1 and original.holders[1].pinned and original.holders[1].resource == original)
+end
+for _=1,5 do animation:tick() end
+S.equal(neutral.texture_writes,{1,1})
+for _,count in pairs(created) do assert(count == 1, "same frame loaded more than once") end
+
+animation.style = "silver"
+animation:set_material_enabled(jacket, 0, true)
+time = .75
+animation:tick()
+assert(neutral.textures[1].resource.path == path("amber","mask",24), "reversal continues the original style")
+assert(duplicate.slots[0].textures[1].resource.path == path("amber","mask",8))
+assert(cutout.textures[2].resource.path == path("amber","edge",8) and cutout.texture_writes[1] == 0)
+time = 1.01
+animation:tick()
+assert(neutral.visible and not cutout.visible and not duplicate.slots[0].visible and not next(animation.active))
+restored(neutral); restored(cutout); restored(duplicate.slots[0])
+assert(not jacket.alpha and not duplicate.alpha)
+
+-- Fault a middle frame after both textures were already borrowed. Restore originals
+-- immediately, use native coverage for the remaining time, and avoid retrying each tick.
+local incoming = duplicate.slots[0]
+animation:set_material_enabled(duplicate, 0, true)
+assert(incoming.visible and incoming.coverage_at_enable == 0 and incoming.textures[1].resource == incoming.original[1])
+time = 1.26
+animation:tick()
+assert(incoming.textures[1].resource.path == path("silver","mask",8))
+assert(incoming.values[6] == .8)
+missing = path("silver","edge",16)
+time = 1.51
+animation:tick()
+assert(incoming.textures[1].resource == incoming.original[1] and incoming.textures[2].resource == incoming.original[2])
+close(incoming.values[1], incoming.baseline[1]*.5)
+for i=2,#names do assert(incoming.values[i] == incoming.baseline[i]) end
+animation:tick()
+assert(created[missing] == 1 and duplicate.alpha)
+time = 2.02
+animation:tick()
+restored(incoming)
+assert(incoming.visible and not duplicate.alpha and not next(animation.active))
+
+-- A new playback on another slot reuses the previous style's frame holders.
+animation.style = "amber"
+animation:set_material_enabled(jacket, 0, false)
+time = 2.52
+animation:tick()
+assert(created[path("amber","edge",16)] == 1 and created[path("amber","mask",16)] == 1)
+animation:abandon()
+restored(neutral)
+assert(not neutral.visible and not jacket.alpha)
+
+-- A transient native exception after create_resource retained the resource must
+-- release it and continue the animation on the original material.
+animation.style = "ink"
+animation:set_material_enabled(jacket, 0, true)
+time = 2.77
+animation:tick()
+assert(neutral.textures[2].resource.path == path("ink","edge",8))
+assert(neutral.values[6] == 2)
+broken_holder = path("ink","mask",16)
+time = 3.02
+animation:tick()
+assert(next(animation.active) and jacket.alpha and neutral.visible)
+assert(neutral.textures[2].resource == neutral.original[2] and neutral.textures[1].resource == neutral.original[1])
+close(neutral.values[1], neutral.baseline[1]*.5)
+animation:finish_all()
+restored(neutral)
+
+-- Replacing a resource at the same path invalidates the old animation. Fresh
+-- holder wrappers alone must not invalidate it (the texture is visible at t+1/2).
+for _, getter in ipairs({"get_Material", "getMesh"}) do
+    local worn = clothing()
+    local old_slot = worn.slots[0]
+    animation.style = "amber"
+    animation:set_material_enabled(worn, 0, false)
+    time = time + .5
+    animation:tick()
+    assert(worn.alpha and old_slot.textures[1].resource.path == path("amber","mask",16))
+    local prior = worn.geometry[getter]
+    worn.geometry[getter] = texture_resource(prior.path, false)
+    assert(prior.address ~= worn.geometry[getter].address)
+    local replacement = clothing().slots[0]
+    replacement.values[1], replacement.baseline[1] = .93, .93
+    worn.slots[0] = replacement
+    local errors = animation.errors
+    time = time + 1
+    animation:tick()
+    assert(not next(animation.active) and animation.errors == errors and not worn.alpha)
+    assert(replacement.visible and replacement.coverage_at_enable == nil)
+    S.equal(replacement.texture_writes, {0,0})
+    restored(replacement)
+end
+broken_holder, missing = nil, nil
+local Styles = require("ArmorVariantManager_Core.Games.Rise.DissolveStyle")
+local dark = Styles.new({vector = vector})
+local black = "natives\\STM\\Systems\\Rendering\\NullBlack.tex.28"
+local authored = "player/custom.tex"
+local function ink_mesh(film, blend, dye, extra)
+    local setup = extra or {}
+    setup.film, setup.blend, setup.dye = film, blend, dye
+    return clothing(setup)
+end
+
+-- A disabled film may carry a real source texture. An enabled film can be
+-- borrowed only when the texture is the known neutral black resource.
+for _, source in ipairs({{authored, 0}, {black, .47}}) do
+    local model = ink_mesh(source[1], source[2], authored)
+    local slot = model.slots[0]
+    local state = dark:bind(model, 0, "ink")
+    assert(not dark:apply(state, 0))
+    S.equal(slot.texture_writes, {0, 0, 0, 0})
+    assert(dark:apply(state, .5))
+    assert(slot.textures[3].resource.path == path("ink", "deposit", 16))
+    assert(slot.textures[4].resource == slot.original[4] and slot.texture_writes[4] == 0)
+    assert(slot.values[7] == 0 and slot.values[8] == .5 and slot.values[9] == .84)
+    assert(slot.values[10] == slot.baseline[10])
+    S.equal(slot.values[11], slot.baseline[11])
+    assert(slot.original[3].holders[1].pinned and #slot.original[4].holders == 0)
+    assert(dark:apply(state, .25) and dark:apply(state, .5))
+    assert(not dark:apply(state, 1))
+    restored(slot)
+    S.equal(model.slots[1].texture_writes, {0, 0, 0, 0})
+end
+
+-- Keep all active film inputs and the green dye intact while tinting the
+-- deposited pixels through a neutral dye mask. Recover even after a native
+-- setter throws after writing and the first rollback also fails.
+local dye_model = ink_mesh(authored, .62, black)
+local dye_slot = dye_model.slots[0]
+local dye_state = dark:bind(dye_model, 0, "ink")
+dye_slot.throw_texture = 4
+assert(not pcall(dark.apply, dark, dye_state, .5))
+assert(dye_slot.textures[4].resource.path == path("ink", "deposit", 16))
+assert(dye_slot.textures[3].resource == dye_slot.original[3] and dye_slot.texture_writes[3] == 0)
+for n = 7, 9 do assert(dye_slot.values[n] == dye_slot.baseline[n]) end
+assert(dye_slot.values[10] == 0)
+S.equal(dye_slot.values[11], vector(.08, .08, .08, .42))
+S.equal(dye_slot.values[12], dye_slot.baseline[12])
+assert(#dye_slot.original[3].holders == 0 and dye_slot.original[4].holders[1].pinned)
+assert(not pcall(dark.restore, dark, dye_state))
+dye_slot.throw_texture = nil
+dark:restore(dye_state)
+restored(dye_slot)
+
+for _, case in ipairs({
+    {"ink", authored, .5, authored}, {"ink", "MasterMaterial/Textures/NullFurVelocity.tex", .3, "mods/NullBlack.tex"},
+    {"ink", authored, .5, black, {wrong_color_type = true}},
+    {"amber", black, 0, black}, {"silver", black, 0, black},
+}) do
+    local model = ink_mesh(case[2], case[3], case[4], case[5])
+    local slot = model.slots[0]
+    local state = dark:bind(model, 0, case[1])
+    assert(dark:apply(state, .5))
+    S.equal(slot.texture_writes, {1, 1, 0, 0})
+    for n = 7, 12 do S.equal(slot.values[n], slot.baseline[n]) end
+    assert(#slot.original[3].holders == 0 and #slot.original[4].holders == 0)
+    dark:restore(state)
+    restored(slot)
+end
+
+-- Missing optional ink stays local to the extra channel. All slots share one
+-- failed lookup and warning, and a later playback can pick up the repaired file.
+local retry_time = 5
+local shared = Styles.new({vector = vector, clock = function() return retry_time end})
+local old_log, warnings = log, 0
+log = {warn = function() warnings = warnings + 1 end}
+missing = path("ink", "deposit", 12)
+local model = ink_mesh(authored, 0, authored)
+local slot = model.slots[0]
+local previous = created[missing] or 0
+for i = 1, 32 do
+    local state = shared:bind(model, 0, "ink")
+    assert(shared:apply(state, .5))
+    assert(slot.textures[3].resource.path == path("ink", "deposit", 16))
+    assert(shared:apply(state, .625))
+    assert(slot.textures[3].resource == slot.original[3] and slot.values[9] == slot.baseline[9])
+    assert(slot.textures[2].resource.path == path("ink", "edge", 12))
+    shared:restore(state)
+    restored(slot)
+end
+assert(created[missing] == previous + 1 and warnings == 1)
+local repaired = missing
+missing, retry_time = nil, 8
+local fresh = shared:bind(model, 0, "ink")
+assert(shared:apply(fresh, .625))
+assert(slot.textures[3].resource.path == repaired and created[repaired] == previous + 2)
+shared:restore(fresh)
+restored(slot)
+log = old_log
+print("PASS: Rise ink deposit, protected dye and film, independent texture snapshots and shared load retry")
+
+for _,resource in pairs(by_address) do
+    assert(resource.releases == (resource.requested and 1 or 0), "wrong ownership of native resource reference")
+end
+sdk = previous_sdk
+print("PASS: Rise style masks, authored cutouts, cached texture holders, reversal and fallback")

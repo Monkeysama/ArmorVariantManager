@@ -321,13 +321,19 @@ test("Rise settings use actual option callbacks and transition file", function()
     transition_result = true
     assert(set(settings, "dissolve_enabled", false) and finishes == 1)
     assert(disk.writes == global_writes and transition_writes == 2)
-    S.equal(transition_saved, { enabled = false, duration = 0.42, extension = { keep = 9 } })
+    S.equal(transition_saved, { enabled = false, duration = 0.42, style = "amber", extension = { keep = 9 } })
     transition_result = false
     assert(not set(settings, "dissolve_duration", 0.8) and transition.duration == 0.42)
     assert(transition_disk.duration == 0.42)
     transition_result = true
     assert(set(settings, "dissolve_duration", 5) and transition.duration == 2 and transition_saved.duration == 2)
     assert(finishes == 1)
+
+    assert(snapshot.dissolve_style.value == "amber" and #snapshot.dissolve_style.options == 4)
+    assert(set(settings, "dissolve_style", "silver") and transition_saved.style == "silver")
+    transition_result = false
+    assert(not set(settings, "dissolve_style", "ink") and transition.style == "silver")
+    assert(transition_disk.style == "silver" and transition_disk.extension.keep == 9)
 
     -- 原生设置沿用同一保存入口，失败时不能先结束正在进行的溶解动画。
     transition.enabled, transition_disk.enabled = true, true

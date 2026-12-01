@@ -34,6 +34,7 @@ ArmorVariantManager/
         Shared/                       Lua/sol2 构建输入、SDK 头和许可
     reff/plugins/monkeysama.avm/       REFF 清单与已构建页面
   natives/STM/ArmorVariantManager/Portrait/  相机、资源与 RT 资产
+  natives/STM/ArmorVariantManager/Rise/Dissolve/  崛起三种风格的裁切、光边和墨线贴图
 web/                                  Vue 页面、构建脚本与网页测试夹具
 tests/                                Lua 回归、共享测试工具与发布测试
 build_release.py                      发布目录、ZIP 与库存检查
@@ -64,7 +65,7 @@ build_release.py                      发布目录、ZIP 与库存检查
 《崛起》的 `DissolveTransition` 可改用同一核心，对应关系为：`Dissolve.settings(duration, true, Dissolve.REVERSE)`；`SceneObject.call` 中的 `getMaterialsEnable` / `setMaterialsEnable` 分别改走 `material_target` / `set_material`；`tick` 改为 `update`。迁移时要确认的行为差异：
 
 - `Dissolve_Flag`：核心只改 y 分量，`DissolveTransition` 在动画期间写入 `(1, 0, 0, 0)`。
-- 材质条件：核心只要求 `Dissolve_Rate`，`DissolveTransition` 要求两个变量都存在。
+- 材质条件：荒野核心只要求 `Dissolve_Rate`。《崛起》适配标准标量 `Dissolve`、贴花透明度和旧版双参数材质。三种风格贴图由 `tools/generate_rise_dissolve.py` 从固定的 UV 纹样生成，使用现成资源即可打包。
 - 部件：核心也溶解整个部件；《崛起》目前不对部件调用。
 
 ## 开发环境
@@ -146,7 +147,7 @@ release/release-notes.md
 
 tag 的版本会写入产物中的 Lua 入口和 REFF 清单，源码不改。省略 `--tag` 时沿用 Lua 入口版本，也可用 `--version` 指定本地候选版本；`--release-notes` 提取该版本日志到包外。
 
-通用包供两款游戏使用，清单声明 `MHWILDS` 和 `MHRISE`。包内只有 Lua、独立预览 DLL、预览资产和 REFF 插件页面；不包含独立许可证、说明、更新日志、源码、测试、用户数据或 REFramework/REFF 本体。必要许可合并到页面的 `avm-notices` 元数据，源码许可文件继续保留。Lua、JavaScript、CSS 和 HTML 注释在打包副本中移除，字符串与游戏内帮助内容不变。
+通用包供两款游戏使用，清单声明 `MHWILDS` 和 `MHRISE`。包内包含 Lua、独立预览 DLL、预览资产、崛起溶解纹理和 REFF 插件页面；不包含独立许可证、说明、更新日志、源码、测试、用户数据或 REFramework/REFF 本体。必要许可合并到页面的 `avm-notices` 元数据，源码许可文件继续保留。Lua、JavaScript、CSS 和 HTML 注释在打包副本中移除，字符串与游戏内帮助内容不变。
 
 同名产物已存在时默认拒绝覆盖，确认目标后才能用 `--overwrite`。旧自动化显式使用的 `--game wilds`、`--game rise`、`--game all` 仍保留原输出含义，日常构建不需要这些参数。
 

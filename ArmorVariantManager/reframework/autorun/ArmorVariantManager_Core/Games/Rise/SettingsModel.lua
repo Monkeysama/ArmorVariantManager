@@ -1,5 +1,6 @@
 local Settings = require("ArmorVariantManager_Core.Config.Settings")
 local Defaults = require("ArmorVariantManager_Core.Games.Rise.Settings")
+local Dissolve = require("ArmorVariantManager_Core.Games.Rise.DissolveTransition")
 local Model = {}
 
 function Model.new(deps)
@@ -22,6 +23,9 @@ function Model.new(deps)
     model.sections[#model.sections + 1] = { id = "transitions", label = "enable_dissolve", scope = "global", fields = {
         { id = "dissolve_enabled", label = "enable_dissolve", type = "boolean", default = true,
             owner = transition_settings, path = { "enabled" }, save = save_transition, available = transition_available },
+        { id = "dissolve_style", label = "dissolve_style", type = "select", default = "amber",
+            owner = transition_settings, path = { "style" }, options = Dissolve.options,
+            save = save_transition, available = transition_available },
         { id = "dissolve_duration", label = "dissolve_duration", type = "number", default = 0.355,
             owner = transition_settings, path = { "duration" }, save = save_transition, available = transition_available,
             min = 0.1, max = 2, step = 0.01 },

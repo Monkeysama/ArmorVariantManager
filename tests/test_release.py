@@ -49,6 +49,7 @@ def release_inputs(root):
         "AUTORUN_SOURCE": autorun,
         "REFF_PLUGIN": plugin,
         "PORTRAIT_DLL": root / "source/reframework/plugins/ArmorVariantManager_Portrait.dll",
+        "RISE_DISSOLVE_ASSETS": root / "source" / release.RISE_DISSOLVE_DIR,
         "PORTRAIT_ASSETS": root / "source/natives/STM/ArmorVariantManager/Portrait",
         "LICENSE": root / "source/LICENSE",
         "CHANGELOG": root / "source/CHANGELOG.md",
@@ -67,7 +68,14 @@ def release_inputs(root):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("not released", encoding="utf-8")
+    sample_frames = ("amber/mask_01.tex.28", "ink/edge_31.tex.28", "ink/deposit_12.tex.28")
+    for name in sample_frames:
+        path = paths["RISE_DISSOLVE_ASSETS"] / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(name.encode())
+    (paths["RISE_DISSOLVE_ASSETS"] / "LICENSE.txt").write_text("World dissolve credit", encoding="utf-8")
     with ExitStack() as stack:
+        stack.enter_context(patch.object(release, "RISE_DISSOLVE_FILES", sample_frames))
         for name, path in paths.items():
             stack.enter_context(patch.object(release, name, path))
         stack.enter_context(redirect_stdout(io.StringIO()))
@@ -84,11 +92,14 @@ class ReleaseTests(unittest.TestCase):
         if game in ("universal", "wilds"):
             expected.add("reframework/plugins/" + release.PORTRAIT_DLL.name)
             expected.update("natives/STM/ArmorVariantManager/Portrait/" + name for name in release.PORTRAIT_FILES)
+        if game in ("universal", "rise"):
+            expected.update((release.RISE_DISSOLVE_DIR / name).as_posix() for name in release.RISE_DISSOLVE_FILES)
         actual = {path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_file()}
         self.assertEqual(actual, expected)
         page = (directory / 'reframework/reff/plugins/monkeysama.avm/ui/dist/index.html').read_text(encoding='utf-8')
         self.assertIn('name="avm-notices"', page)
         self.assertIn('Copyright REFF', page)
+        self.assertEqual('World dissolve credit' in page, game != 'wilds')
         self.assertIn('LICENSE', page)
         self.assertNotIn('HTML comment', page)
         for path in directory.rglob('*'):
