@@ -391,6 +391,19 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             current=send("condition",{op="enabled",value=true})
             assert(current.conditions.enabled and data["ArmorVariantManager/armor.json"].enable_transform)
         else
+            assert(weapon_rule(current).dissolve_enabled == false and weapon_rule(current).dissolve_hide_time == 0.5)
+            local writes_before, applied_before = #writes, #applied
+            for field, value in pairs({dissolve_enabled=true, dissolve_hide_time=1.25, dissolve_show_time=0}) do
+                current=send("condition",{op="rule_set",condition="weapon",rule=1,field=field,value=value})
+            end
+            local edited = data["ArmorVariantManager/armor.json"].weapon_transform_rules[1]
+            assert(edited.dissolve_enabled and edited.dissolve_hide_time==1.25 and edited.dissolve_show_time==0)
+            local config_writes = 0
+            for index = writes_before + 1, #writes do
+                if writes[index]=="ArmorVariantManager/armor.json" then config_writes=config_writes+1 end
+            end
+            assert(config_writes==3 and #applied==applied_before and edited.targets[1].preset=="Show")
+            assert(weapon_rule(current).dissolve_show_time==0)
             assert(not pcall(send,"condition",{op="enabled",value=false}),"Wilds has no added total switch")
             assert(not pcall(send,"condition",{op="test_hp",value=50}),"menu actor cannot receive live HP writes")
         end
@@ -656,6 +669,38 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 send("preset",{name="Cloth off"})
                 assert(not visible and metal_visible,"hiding the ordinary group retains the global material")
             end
+        end
+        do
+            -- SKS 键组联动经真实入口：预设设置写入 JSON，本地猎人选中后每帧发送，取消后交还捏脸配置。
+            local picks, cleared = {}, 0
+            local function hunter(opts) assert(opts and opts.actor=="") end
+            _G.ShapeKeySystemAPI = {
+                select_group_option=function(_,group,option,opts)
+                    hunter(opts); picks[group]=option; return true
+                end,
+                clear_selection=function(_,opts) hunter(opts); cleared=cleared+1; picks={}; return true end,
+                key_groups=function(opts) hunter(opts); return {{name="Hair",value=1,options={"Short","Long"}}} end,
+                selection=function(opts)
+                    hunter(opts)
+                    if next(picks) then return {owner="ArmorVariantManager",groups=S.copy(picks)} end
+                end,
+            }
+            send("group",{name=""})
+            send("save",{name="Linked"})
+            current=send("shape-key",{preset="Linked",group="",keyGroup="Hair",option="Long"})
+            assert(current.shapeKeys.available and current.shapeKeys.editable)
+            assert(current.shapeKeys.presets.Linked.Hair=="Long" and current.shapeKeys.groups[1].value=="Short")
+            assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks.Hair=="Long")
+            send("preset",{name="Linked"})
+            frames[1]()
+            assert(picks.Hair=="Long","the local hunter's active preset reaches SKS")
+            send("save",{name="Linked"})
+            assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks.Hair=="Long","overwriting keeps the link")
+            send("shape-key",{preset="Linked",group="",keyGroup="Hair"})
+            frames[1]()
+            assert(cleared==1 and picks.Hair==nil,"an unlinked group returns to the sculpt config")
+            assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks==nil)
+            _G.ShapeKeySystemAPI = nil
         end
         if game=="mhwilds" then
             -- 调色经真实入口：参数覆盖写入 JSON，选中预设后每帧写到网格，取消后还原。

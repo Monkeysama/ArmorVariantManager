@@ -2,10 +2,22 @@ import { computed, onBeforeUnmount, onMounted, shallowRef, watch, type Ref } fro
 import { REFF_UI_VERSION } from '@reff/ui';
 import { createEmbeddedTransport, createReffClient, installInputFocusReporter } from '@reff-sdk/index';
 import type { Documentation, Imports, Perform, Snapshot } from './types';
-import { normalizeDocumentation, normalizeImports, normalizeSnapshot } from './snapshot';
+import { normalizeDocumentation, normalizeImports, normalizeSnapshot, withDissolveStyle } from './snapshot';
 
 export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
-  const client = createReffClient(createEmbeddedTransport());
+  const embedded = createEmbeddedTransport();
+  const client = createReffClient({
+    ...embedded,
+    call(method, params) {
+      // REFF 1.0.6 treats the select's readonly text input as an IME editor.
+      // Leave focus in the list so its first option click reaches WebView2.
+      if (method === 'ui.input.focus' && params?.inputId === 'setting-dissolve_style') {
+        const input = document.getElementById(params.inputId);
+        if (input instanceof HTMLInputElement && input.readOnly) return Promise.resolve({});
+      }
+      return embedded.call(method, params);
+    },
+  });
   const stopInput = installInputFocusReporter(client);
   const snapshot = shallowRef<Snapshot | null>(null);
   const busy = shallowRef(false);
@@ -82,7 +94,7 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
     } catch (reason) { error.value = reason instanceof Error ? reason.message : String(reason); }
     finally { loading.value = false; }
   }
-  // Action replies carry a fresh snapshot, so an in-flight poll need not delay a write.
+  // A reply supersedes any poll started before the action.
   const perform: Perform = async action => {
     if (busy.value || !ready || disposed) return false;
     const bodyId = snapshot.value?.bodyId ?? '';
@@ -94,9 +106,13 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
       // The picker displays list-read errors; they must not block unrelated writes.
       await importsRead?.catch(() => undefined);
       const params = action.kind === 'mode' || action.kind === 'theme' ? action : { ...action, bodyId };
-      const value = await client.call<Snapshot>('monkeysama.avm.action', params);
+      const style = snapshot.value?.game === 'Rise' && action.kind === 'setting' && action.id === 'dissolve_style' && typeof action.value === 'string' ? action.value : undefined;
+      const value = await client.call<Snapshot | { saved: boolean }>('monkeysama.avm.action', style === undefined ? params : { ...params, reply: 'ack' });
       if (disposed) return false;
-      snapshot.value = normalizeSnapshot(value);
+      if ('saved' in value) {
+        if (value.saved !== true || style === undefined || !snapshot.value) throw new Error('Invalid AVM setting acknowledgement');
+        snapshot.value = withDissolveStyle(snapshot.value, style);
+      } else snapshot.value = normalizeSnapshot(value);
       error.value = '';
       return true;
     } catch (reason) {

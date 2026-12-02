@@ -1,4 +1,4 @@
-import type { ConditionAction, ConditionDefinition, ConditionField, ConditionRule, Conditions, ImportFile, Snapshot } from '../src/types';
+import type { ConditionAction, ConditionDefinition, ConditionField, ConditionRule, Conditions, ImportFile, ShapeKeyOption, Snapshot } from '../src/types';
 import { settingsFor } from './settings-schema';
 import { documentationFor } from './documentation-fixture';
 
@@ -18,6 +18,11 @@ function threshold(id: string, label: string, min: number): ConditionDefinition 
     rules: [{ index: 1, label, threshold: 50, targets: [{ index: 1, group: '上身', preset: '无外套' }] }, { index: 2, label, threshold: 25, targets: [] }] };
 }
 function wildsConditions(): Conditions {
+  const dissolveFields: ConditionField[] = [
+    { key: 'dissolve_enabled', label: '启用溶解过渡', kind: 'boolean', default: false },
+    { key: 'dissolve_hide_time', label: '进入时长（秒）', kind: 'number', min: 0, step: .1, sliderMax: 30, default: .5, enabledBy: 'dissolve_enabled' },
+    { key: 'dissolve_show_time', label: '退出时长（秒）', kind: 'number', min: 0, step: .1, sliderMax: 30, default: .5, enabledBy: 'dissolve_enabled' },
+  ];
   const damageFields: ConditionField[] = [
     { key: 'mode', label: '动作模式', kind: 'select', default: 1, options: [{ value: 1, label: '普通' }, { value: 2, label: '循环' }, { value: 3, label: '链式' }] },
     { key: 'condition_delay', label: '条件延迟（秒）', kind: 'number', min: 0, step: .1, sliderMax: 60, default: 0 },
@@ -41,7 +46,7 @@ function wildsConditions(): Conditions {
     fixed('greatsword_level', '大剑蓄力等级', 'level', [0, 1, 2, 3]),
     fixed('bow_level', '弓蓄力等级', 'level', [1, 2, 3, 4]),
     fixed('hammer_level', '大锤蓄力等级', 'level', [0, 1, 2, 3]),
-  ].map((definition, index) => ({ ...definition, priority: index + 1 })) };
+  ].map((definition, index) => ({ ...definition, priority: index + 1, fields: [...definition.fields, ...dissolveFields] })) };
 }
 function riseConditions(): Conditions {
   return { enabled: true, canEnable: true, parallel: false, selected: 'weapon', targets: structuredClone(targetGroups), definitions: [
@@ -68,6 +73,15 @@ const initial: Snapshot = {
   })), theme: 'white', language: 'zh-CN', selectionMode: false, selectionGlobal: false, pending: {}, conditions: wildsConditions(), settings: settingsFor('Wilds'),
 };
 let state = structuredClone(initial);
+const shapeKeyValues = new Map<string, Map<string, ShapeKeyOption>>();
+const shapeKeyFixture = new URLSearchParams(location.search).has('shape-keys');
+const emptyShapeKeyFixture = new URLSearchParams(location.search).has('empty-sks');
+function presetShapeKeyValues() {
+  const id = JSON.stringify([state.group, state.selectedPreset]);
+  if (!shapeKeyValues.has(id)) shapeKeyValues.set(id, new Map());
+  return shapeKeyValues.get(id)!;
+}
+if (shapeKeyFixture) presetShapeKeyValues().set('旧版键组', '已移除的选项');
 const scalePreferences = new Map<string, boolean>();
 const previewFixture = new URLSearchParams(location.search).has('preview');
 const previewSeam = new URLSearchParams(location.search).has('preview-seam');
@@ -155,6 +169,14 @@ for (const [type, counter] of [['dragstart', 'nativeDragStarts'], ['gotpointerca
 const wait = (delay = 120) => new Promise(resolve => setTimeout(resolve, delay));
 function snapshot() {
   const value = structuredClone(state);
+  if (shapeKeyFixture && !state.weapon) {
+    const values = presetShapeKeyValues();
+    value.shapeKeys = { available: true, editable: !!state.bodyId && !state.suspended, rows: emptyShapeKeyFixture ? [] : [
+      { name: 'materials', available: true, options: ['A', 'B'], option: values.get('materials') },
+      { name: 'Coat', available: true, options: ['Open', 'Closed'], option: values.get('Coat') },
+      ...(values.has('旧版键组') ? [{ name: '旧版键组', available: false, options: [], option: values.get('旧版键组') }] : []),
+    ] };
+  }
   const scale = value.settings!.sections.flatMap(section => section.fields).find(field => field.id === 'reff_scale_with_panel')!;
   scale.value = scalePreferences.get(value.game + ':' + value.theme) ?? ['white', 'black', 'glass'].includes(value.theme);
   if (catalogFixture) {
@@ -192,7 +214,7 @@ function applyCondition(request: ConditionAction) {
   }
   if (request.op === 'rule_delete') { definition.rules.splice(request.rule! - 1, 1); definition.rules.forEach((rule, index) => { rule.index = index + 1; }); return; }
   const rule = definition.rules[request.rule! - 1];
-  if (request.op === 'rule_set') { rule[request.field!] = request.value as string | number; return; }
+  if (request.op === 'rule_set') { rule[request.field!] = request.value; return; }
   if (request.op === 'chain_add') { rule.chain_nodes!.push({ index: rule.chain_nodes!.length + 1, duration: 1, targets: [] }); return; }
   if (request.op === 'chain_delete') { rule.chain_nodes!.splice(request.node! - 1, 1); rule.chain_nodes!.forEach((node, index) => { node.index = index + 1; }); return; }
   const node = request.node ? rule.chain_nodes![request.node - 1] : undefined;
@@ -244,6 +266,12 @@ function applyCondition(request: ConditionAction) {
     const kind = params.kind as string;
     if (!['theme', 'mode', 'setting'].includes(kind) && params.bodyId !== state.bodyId) throw new Error('装备已变化，请重试');
     if (kind === 'condition') applyCondition(params as unknown as ConditionAction);
+    else if (kind === 'shape-key' && shapeKeyFixture) {
+      if (state.weapon || params.group !== state.group || params.preset !== state.selectedPreset) throw new Error('装备或分组已变化');
+      const group = String(params.keyGroup);
+      if (params.option === undefined) presetShapeKeyValues().delete(group);
+      else presetShapeKeyValues().set(group, params.option as ShapeKeyOption);
+    }
     else if (kind === 'theme') state.theme = params.value as Snapshot['theme'];
     else if (kind === 'setting') {
       const field = state.settings!.sections.flatMap(section => section.fields).find(field => field.id === params.id);
@@ -260,6 +288,7 @@ function applyCondition(request: ConditionAction) {
       if (field.id === 'reff_scale_with_panel') scalePreferences.set(state.game + ':' + state.theme, field.value === true);
       if (field.id === 'language') state.language = field.value === 'en' ? 'en-US' : 'zh-CN';
       if (field.id === 'portrait_enabled' && state.preview) state.preview.enabled = field.value === true;
+      if (field.id === 'dissolve_style' && params.reply === 'ack' && !new URLSearchParams(location.search).has('legacy-reply')) return { saved: true };
     } else if (kind === 'reorder-group' || kind === 'reorder-preset') {
       const direct = params.target !== undefined;
       const items: Array<Snapshot['groups'][number] | Snapshot['presets'][number]> = kind === 'reorder-group'

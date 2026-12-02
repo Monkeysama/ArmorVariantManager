@@ -49,12 +49,18 @@ def release_inputs(root):
         "AUTORUN_SOURCE": autorun,
         "REFF_PLUGIN": plugin,
         "PORTRAIT_DLL": root / "source/reframework/plugins/ArmorVariantManager_Portrait.dll",
+        "RISE_DISSOLVE_ASSETS": root / "source" / release.RISE_DISSOLVE_DIR,
+        "RISE_CUTOUT_DLL": root / "source" / release.RISE_CUTOUT_PATH,
+        "RISE_SHADER_PATCH": root / "source" / release.RISE_SHADER_PATCH_PATH,
+        "RISE_MATCAP_PATCH": root / "source" / release.RISE_MATCAP_PATCH_PATH,
+        "RISE_CUTOUT_NOTICES": root / "source/cutout-notices.txt",
         "PORTRAIT_ASSETS": root / "source/natives/STM/ArmorVariantManager/Portrait",
         "LICENSE": root / "source/LICENSE",
         "CHANGELOG": root / "source/CHANGELOG.md",
         "NATIVE_LICENSES": root / "source/reframework/plugins/source/THIRD_PARTY_LICENSES.txt",
     }
-    for key in ("PORTRAIT_DLL", "LICENSE", "CHANGELOG", "NATIVE_LICENSES"):
+    for key in ("PORTRAIT_DLL", "LICENSE", "CHANGELOG", "NATIVE_LICENSES", "RISE_CUTOUT_DLL", "RISE_SHADER_PATCH",
+                "RISE_MATCAP_PATCH", "RISE_CUTOUT_NOTICES"):
         paths[key].parent.mkdir(parents=True, exist_ok=True)
         paths[key].write_bytes(key.encode())
     paths["CHANGELOG"].write_text('# 更新日志\n\n## 未发布\n\nFuture\n\n## V1.2.3\n\n### 修复\n\n- Exact release.\n\n## V1.2.2\n\nOld\n', encoding="utf-8")
@@ -67,7 +73,15 @@ def release_inputs(root):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("not released", encoding="utf-8")
+    sample_frames = ("amber/order.tex.28", "amber/mask_01.tex.28", "silver/dye_16.tex.28",
+                     "ink/edge_31.tex.28", "ink/deposit_12.tex.28")
+    for name in sample_frames:
+        path = paths["RISE_DISSOLVE_ASSETS"] / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(name.encode())
+    (paths["RISE_DISSOLVE_ASSETS"] / "LICENSE.txt").write_text("World dissolve credit", encoding="utf-8")
     with ExitStack() as stack:
+        stack.enter_context(patch.object(release, "RISE_DISSOLVE_FILES", sample_frames))
         for name, path in paths.items():
             stack.enter_context(patch.object(release, name, path))
         stack.enter_context(redirect_stdout(io.StringIO()))
@@ -84,11 +98,17 @@ class ReleaseTests(unittest.TestCase):
         if game in ("universal", "wilds"):
             expected.add("reframework/plugins/" + release.PORTRAIT_DLL.name)
             expected.update("natives/STM/ArmorVariantManager/Portrait/" + name for name in release.PORTRAIT_FILES)
+        if game in ("universal", "rise"):
+            expected.add(release.RISE_CUTOUT_PATH.as_posix())
+            expected.add(release.RISE_SHADER_PATCH_PATH.as_posix())
+            expected.add(release.RISE_MATCAP_PATCH_PATH.as_posix())
+            expected.update((release.RISE_DISSOLVE_DIR / name).as_posix() for name in release.RISE_DISSOLVE_FILES)
         actual = {path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_file()}
         self.assertEqual(actual, expected)
         page = (directory / 'reframework/reff/plugins/monkeysama.avm/ui/dist/index.html').read_text(encoding='utf-8')
         self.assertIn('name="avm-notices"', page)
         self.assertIn('Copyright REFF', page)
+        self.assertEqual('World dissolve credit' in page, game != 'wilds')
         self.assertIn('LICENSE', page)
         self.assertNotIn('HTML comment', page)
         for path in directory.rglob('*'):
@@ -149,6 +169,27 @@ class ReleaseTests(unittest.TestCase):
                 release.main(["--game", "rise", "--output-dir", str(root / "out")])
                 directory, archive = release.release_paths(root / "out", "1.2.3", "rise")
                 self.assert_inventory(directory, archive, "rise")
+
+    def test_rise_shader_delta_is_required_and_verified_only_for_rise_targets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with release_inputs(root):
+                deltas = [(release.RISE_SHADER_PATCH, release.RISE_SHADER_PATCH_PATH),
+                          (release.RISE_MATCAP_PATCH, release.RISE_MATCAP_PATCH_PATH)]
+                for delta, _ in deltas:
+                    delta.unlink()
+                    release.ensure_inputs("wilds")
+                    for game in ("rise", "universal"):
+                        with self.assertRaisesRegex(RuntimeError, delta.name):
+                            release.ensure_inputs(game)
+                    delta.write_bytes(b"shader delta")
+                release.main(["--game", "rise", "--output-dir", str(root / "out")])
+                directory, _ = release.release_paths(root / "out", "1.2.3", "rise")
+                for delta, relative in deltas:
+                    (directory / relative).write_bytes(b"truncated")
+                    with self.assertRaisesRegex(RuntimeError, delta.name):
+                        release.verify_release(directory, "rise")
+                    (directory / relative).write_bytes(delta.read_bytes())
 
     def test_missing_shared_inputs_fail_before_creating_any_game_output(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -294,7 +335,7 @@ io.write(result, "\n")
                 target = root / "out/reframework/reff/plugins/monkeysama.avm"
                 self.assertFalse((target / "node_modules").exists())
                 self.assertFalse((target / "ui/REFF-LICENSE.txt").exists())
-                self.assertIn('Copyright (c) 2026 MK', (target / 'ui/index.html').read_text())
+                self.assertIn('Copyright (c) 2026 MK', (target / 'ui/index.html').read_text(encoding='utf-8'))
                 (target / "ui/assets/page.js").unlink()
                 with self.assertRaisesRegex(RuntimeError, "incomplete"):
                     release.verify_reff_plugin(root / "out")

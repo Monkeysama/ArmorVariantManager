@@ -321,13 +321,21 @@ test("Rise settings use actual option callbacks and transition file", function()
     transition_result = true
     assert(set(settings, "dissolve_enabled", false) and finishes == 1)
     assert(disk.writes == global_writes and transition_writes == 2)
-    S.equal(transition_saved, { enabled = false, duration = 0.42, extension = { keep = 9 } })
+    S.equal(transition_saved, { enabled = false, duration = 0.42, style = "silver", extension = { keep = 9 } })
     transition_result = false
     assert(not set(settings, "dissolve_duration", 0.8) and transition.duration == 0.42)
     assert(transition_disk.duration == 0.42)
     transition_result = true
     assert(set(settings, "dissolve_duration", 5) and transition.duration == 2 and transition_saved.duration == 2)
     assert(finishes == 1)
+
+    assert(snapshot.dissolve_style.value == "silver" and #snapshot.dissolve_style.options == 4)
+    assert(set(settings, "dissolve_style", "amber") and transition_saved.style == "amber")
+    local writes_after_style = transition_writes
+    assert(set(settings, "dissolve_style", "amber") and transition_writes == writes_after_style)
+    transition_result = false
+    assert(not set(settings, "dissolve_style", "ink") and transition.style == "amber")
+    assert(transition_disk.style == "amber" and transition_disk.extension.keep == 9)
 
     -- 原生设置沿用同一保存入口，失败时不能先结束正在进行的溶解动画。
     transition.enabled, transition_disk.enabled = true, true
@@ -340,6 +348,65 @@ test("Rise settings use actual option callbacks and transition file", function()
     transition_result = true
     transition:draw_ui(function(key) return key end)
     assert(not transition.enabled and finishes == 2 and not transition.settings_error)
+end)
+
+test("Rise dropdown and settings metadata preserve style and duration", function()
+    local saved,writes,selected,writable=nil,0,nil,true
+    local previous_imgui=imgui
+    local initial_index,slider_value
+    imgui={text_colored=function() end, checkbox=function(_,value) return false,value end,
+        slider_float=function(_,value) slider_value=value;return false,value end,
+        combo=function(label,current,labels)
+            assert(label=="dissolve_style##avm_dissolve_style")
+            S.equal(labels,{"dissolve_style_amber","dissolve_style_silver","dissolve_style_ink","dissolve_style_plain"})
+            initial_index=current
+            return selected~=nil,selected or current
+        end}
+    local function load_transition()
+        return Dissolve.new({clock=function() return 0 end, valid=function() return true end,
+            store={load=function() return S.copy(saved) end, save=function(_, data)
+                writes=writes+1
+                if not writable then return false, "disk full" end
+                saved=S.copy(data)
+                return true
+            end}})
+    end
+    local global=session("Rise",{})
+    local function check_config(config,style,index,duration)
+        saved=config
+        local t=load_transition()
+        t:draw_ui(function(key) return key end)
+        assert(t.style==style and t.duration==duration and initial_index==index and slider_value==duration)
+        local options=new(global,Rise.new({config=global.value,transition=t}))
+        local snapshot=fields(options.snapshot())
+        assert(snapshot.dissolve_style.type=="select" and snapshot.dissolve_style.value==style)
+        assert(snapshot.dissolve_duration.type=="number" and snapshot.dissolve_duration.value==duration)
+        assert(writes==0,"opening settings must not write defaults")
+        return t
+    end
+    check_config(nil,"silver",2,.9)
+    check_config({},"silver",2,.9)
+    check_config({style="unknown",duration=.42},"silver",2,.42)
+    check_config({duration=.75},"silver",2,.75)
+    check_config({style="amber"},"amber",1,.9)
+    check_config({style="silver",duration=1.35},"silver",2,1.35)
+    check_config({style="ink",duration=.67},"ink",3,.67)
+    local transition=check_config({style="plain",duration=.55,extension=7},"plain",4,.55)
+    local function select_style(index)
+        selected=index
+        transition:draw_ui(function(key) return key end)
+    end
+    select_style(3)
+    assert(transition.style=="ink" and saved.style=="ink" and saved.extension==7 and saved.duration==.55 and writes==1)
+    select_style(3)
+    assert(transition.style=="ink" and writes==1)
+    writable=false
+    select_style(2)
+    assert(transition.style=="ink" and saved.style=="ink" and transition.settings_error=="disk full")
+    writable=true
+    select_style(2)
+    assert(transition.style=="silver" and saved.style=="silver" and not transition.settings_error and writes==3)
+    imgui=previous_imgui
 end)
 
 test("optional Rise capabilities are explicit and cannot mutate global fields", function()
