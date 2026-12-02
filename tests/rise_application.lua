@@ -41,7 +41,8 @@ loaded[rise .. "Signals"] = {
 local env = setmetatable({os={clock=function() return now end},
     sdk={find_type_definition=function() return {get_method=function(_, name) return name end} end,
         hook=function(method, before) if method=="onChangedGameStatus" then hooks.scene=before end end},
-    re={on_script_reset=function(callback) hooks.reset=callback end},
+    re={on_script_reset=function(callback) hooks.reset=callback end,
+        on_pre_application_entry=function(name, callback) hooks[name]=callback end},
 }, {__index=_G})
 env.require=function(name)
     if loaded[name] then return loaded[name] end

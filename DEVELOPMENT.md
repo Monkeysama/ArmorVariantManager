@@ -31,9 +31,11 @@ ArmorVariantManager/
       ArmorVariantManager_Portrait.dll  荒野预览与姿态插件
       source/
         ArmorVariantManagerPortrait/  C++ 实现与原生离线测试
+        ArmorVariantManagerRiseCutout/ 崛起材质派生、透明贴图合成、PAK 读取及原生回归
         Shared/                       Lua/sol2 构建输入、SDK 头和许可
     reff/plugins/monkeysama.avm/       REFF 清单与已构建页面
   natives/STM/ArmorVariantManager/Portrait/  相机、资源与 RT 资产
+  natives/STM/ArmorVariantManager/Rise/Dissolve/  崛起三种风格的裁切、光边和墨线贴图
 web/                                  Vue 页面、构建脚本与网页测试夹具
 tests/                                Lua 回归、共享测试工具与发布测试
 build_release.py                      发布目录、ZIP 与库存检查
@@ -64,7 +66,7 @@ build_release.py                      发布目录、ZIP 与库存检查
 《崛起》的 `DissolveTransition` 可改用同一核心，对应关系为：`Dissolve.settings(duration, true, Dissolve.REVERSE)`；`SceneObject.call` 中的 `getMaterialsEnable` / `setMaterialsEnable` 分别改走 `material_target` / `set_material`；`tick` 改为 `update`。迁移时要确认的行为差异：
 
 - `Dissolve_Flag`：核心只改 y 分量，`DissolveTransition` 在动画期间写入 `(1, 0, 0, 0)`。
-- 材质条件：核心只要求 `Dissolve_Rate`，`DissolveTransition` 要求两个变量都存在。
+- 荒野材质通过 `Dissolve_Rate` 播放过渡。《崛起》的琥珀裂晶、银紫流光和墨染洇花支持原版 `PL_Default` 和已核对版本的 `Moon_MatCap`。原生模块读取当前装备网格的绑定姿态，为每个兼容槽生成独立的模型范围。着色器用原始顶点位置和这个范围生成三种纹样。Deferred 程序将彩边写入底色，Forward 程序将彩边合成到可见颜色。深度和阴影程序同步裁切，同时保留原材质的镂空、法线、自发光与 MatCap。其余槽沿用按像素裁切的网格或 UV 纹样，也兼容标量 `Dissolve`、贴花透明度及旧版双参数材质。
 - 部件：核心也溶解整个部件；《崛起》目前不对部件调用。
 
 ## 开发环境
@@ -125,6 +127,18 @@ Copy-Item release/build/portrait/Release/ArmorVariantManager_Portrait.dll ArmorV
 
 ## 生成发布包
 
+### 崛起材质模块
+
+`AVM_RiseCutout.dll`、`PL_Default.avmdelta` 和 `Moon_MatCap.avmdelta` 同放在 `reframework/autorun/ArmorVariantManager_Core/Games/Rise/bin/`。DLL 由 `plugins/source/ArmorVariantManagerRiseCutout/` 的同名 CMake target 构建。后两个文件只含构建各自私有主材质所需的差量。`tools/rise_material/build.py` 接受 `--template PL_Default` 或 `--template Moon_MatCap` 以及本机提取的原模板。游戏运行时核对源文件和重建结果的 SHA-256，按装备实际引用的模板独立处理。当前直接着色路径与 Steam 16.0.2.0 的资源就绪流程配套。
+
+原生入口 `request_direct(mesh, mdf, generation)` 从有效的松散资源或编号 PAK 补丁读取装备。它保留材质顺序、贴图表和作者参数，为布局匹配的槽追加 `AVM_Bounds` 和 `AVM_Effect`。成功时第四个 Lua 返回值记录实际扩展的槽，键为从 0 开始的槽号，值为该槽是否有有效的垂直高度。预热按风格跳过可直接绘制的槽，银紫对水平网格继续使用备用路径。派生材质保存到 `natives/STM/ArmorVariantManager/Rise/DirectCache/`，名称取自内容摘要。Lua 通过 `ready_material(path)` 等待主材质与贴图就绪，再在隐藏组件上检查该装备的绑定。后台贴图路径和已生成的 UV 资源继续服务自定义模板。三套原生回归为 `test_direct.py`、`test_surface.py` 和 `test_cutouts.py`。`test_direct.py --help` 给出运行实物夹具测试所需的参数。
+
+重建直接着色差量使用 Windows 版 REasy 0.7.8 的 Python、DXC 和 PySide6 环境。输入为本机提取的 `pl_default.mmtr.220427553`。顶点阶段传递模型绑定姿态的位置。三个 HLSL 文件在像素阶段读取材质范围，计算覆盖率和光边颜色。Forward 穿戴通道根据同一像素原底色与受光结果估算边缘亮度。Deferred 写入 RT1 的漫反射颜色，保留 RT0 的自发光和材质标识。构建脚本会编译相关渲染通道、检查主材质接口，并验证差量可还原完整着色器。原材质和目标材质的 SHA-256 在原生模块 DirectMaterial.cpp 中按模板记录。
+
+```powershell
+python tools/rise_material/build.py <原版主材质> <输出.avmdelta> --reasy-source <REasy源码目录> --runtime-dir <含dxcompiler.dll的运行库目录> --python-libs <PySide6所在目录>
+```
+
 `dev` 与 `main` 都保存完整源码，不再将去注释产物反向覆盖到 `main`。发布脚本不会替你构建 DLL 或网页；原生或网页变化时，先提交对应的已构建产物。
 
 发布前，将 `CHANGELOG.md` 的“未发布”内容归入实际版本，例如 `## V5.0.0`。推送 `v5.0.0` tag 后，原有 Release 工作流会检出该 tag，生成通用包，并只截取对应版本标题下的正文作为发布日志；缺少或空的版本段会中止。Release 标题保持 `ArmorVariantManager v5.0.0`，附件保持 `ArmorVariantManager-v5.0.0.zip`。手动运行工作流时同样填写已存在的 tag。
@@ -146,7 +160,7 @@ release/release-notes.md
 
 tag 的版本会写入产物中的 Lua 入口和 REFF 清单，源码不改。省略 `--tag` 时沿用 Lua 入口版本，也可用 `--version` 指定本地候选版本；`--release-notes` 提取该版本日志到包外。
 
-通用包供两款游戏使用，清单声明 `MHWILDS` 和 `MHRISE`。包内只有 Lua、独立预览 DLL、预览资产和 REFF 插件页面；不包含独立许可证、说明、更新日志、源码、测试、用户数据或 REFramework/REFF 本体。必要许可合并到页面的 `avm-notices` 元数据，源码许可文件继续保留。Lua、JavaScript、CSS 和 HTML 注释在打包副本中移除，字符串与游戏内帮助内容不变。
+通用包供两款游戏使用，清单声明 `MHWILDS` 和 `MHRISE`。包内包含 Lua、独立预览 DLL、预览资产、崛起溶解模块、着色器差量、溶解纹理和 REFF 插件页面。《崛起》专用包同样带溶解模块和差量。派生的游戏材质仅在各自安装目录生成。必要许可合并到页面的 `avm-notices` 元数据，源码许可文件继续保留。Lua、JavaScript、CSS 和 HTML 注释在打包副本中移除，字符串与游戏内帮助内容不变。
 
 同名产物已存在时默认拒绝覆盖，确认目标后才能用 `--overwrite`。旧自动化显式使用的 `--game wilds`、`--game rise`、`--game all` 仍保留原输出含义，日常构建不需要这些参数。
 

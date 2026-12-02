@@ -8,7 +8,7 @@ os.clock = function() return now end
 
 local prefix = "ArmorVariantManager_Core.Games.Rise."
 local log, directory, event_objects, fallback, reset_hook, pre_hook, post_hook
-local event_pre_hook, event_post_hook, event_hook_failure, debug_messages
+local event_pre_hook, event_post_hook, event_hook_failure, debug_messages, render_hook
 local false_pointer = {}
 local function record(name, object) log[#log + 1] = {name, object} end
 local SceneObject = {is_alive = function(object) return object and not object.dead end}
@@ -40,6 +40,8 @@ package.loaded[prefix .. "Rules"] = {
 package.loaded[prefix .. "DissolveTransition"] = {new = function(deps)
     assert(deps.valid == SceneObject.is_alive)
     return {
+        enabled = true,
+        prepare_rendering = function() record("dissolve.render") end,
         tick = function() record("dissolve.tick") end,
         abandon = function() record("dissolve.abandon") end,
         finish_all = function() record("dissolve.finish") end,
@@ -64,7 +66,13 @@ sdk = {
     end,
     to_ptr = function(value) assert(value == false); return false_pointer end,
 }
-re = {on_script_reset = function(callback) reset_hook = callback end}
+re = {
+    on_script_reset = function(callback) reset_hook = callback end,
+    on_pre_application_entry = function(name, callback)
+        assert(name == "PrepareRendering")
+        render_hook = callback
+    end,
+}
 _G.log = {debug = function(message) debug_messages[#debug_messages + 1] = message end}
 local Signals = require(prefix .. "Signals")
 local Runtime = require(prefix .. "Runtime")
@@ -147,10 +155,18 @@ assert(not runtime.is_suspended() and #log == 0)
 -- 场景钩子只置脏；下一拍先放弃动画，不触碰旧网格，也不执行更新回调。
 runtime = make()
 runtime.install_hooks()
+assert(type(render_hook) == "function")
+render_hook()
+assert(#log == 1 and log[1][1] == "dissolve.render")
+runtime.transition.enabled = false
+render_hook()
+assert(#log == 1)
+runtime.transition.enabled = true
 advance(runtime, 6)
 local call_count = #calls
 log = {}
 pre_hook({})
+render_hook()
 assert(#log == 0 and post_hook(123) == 123)
 advance(runtime, 1)
 assert(#calls == call_count and log[1][1] == "dissolve.abandon")
@@ -161,8 +177,14 @@ assert(resets[#resets] == "scene")
 advance(runtime, 1)
 assert(#calls > call_count, "new scene must resume")
 log = {}
+render_hook()
+assert(#log == 1 and log[1][1] == "dissolve.render")
+log = {}
 reset_hook()
 assert(log[1][1] == "dissolve.finish" and SceneObject.material_transition == nil)
+local stopped = #log
+render_hook()
+assert(#log == stopped, "stopped runtime must not write at render time")
 runtime = make()
 runtime.install_hooks()
 pre_hook({})

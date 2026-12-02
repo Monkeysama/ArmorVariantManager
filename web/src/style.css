@@ -263,6 +263,9 @@ body { background: transparent; }
 .field-error { color: #f3c2bd; font-size: var(--reff-font-size-xs, 12px); }
 .avm .el-input:has([aria-invalid='true']) .el-input__wrapper { box-shadow: 0 0 0 1px #e9a7a0 inset; }
 .avm .el-select { --el-select-border-color-hover: var(--avm-muted); }
+/* Keep the style rows under the pointer from the first frame, including when Popper flips upward. */
+[data-setting='dissolve_style'] .el-zoom-in-top-enter-active { opacity: 1; transform: none; transition: none; }
+[data-setting='dissolve_style'] .el-zoom-in-top-leave-active { pointer-events: none; }
 .avm .el-select__wrapper { border-radius: 2px; background: var(--avm-bg); box-shadow: 0 0 0 1px var(--avm-line) inset; }
 .avm .el-select__placeholder { color: var(--avm-ink); }
 .avm .el-select__wrapper.is-focused { box-shadow: 0 0 0 1px var(--avm-accent) inset; }

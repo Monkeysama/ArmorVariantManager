@@ -99,4 +99,14 @@ api.armor(a,preset,options)
 api.clear()
 api.armor(a,preset,options)
 assert(not a.parts[0].mesh.values[0] and not a.parts[0].mesh.values[1] and not a.parts[0].mesh.values[2])
+
+-- A reused component keeps its count while an outfit or LOD changes the names.
+-- A stale duplicate used to hide a body slot along with the intended trims.
+do
+    local m=mesh()
+    assert(binding.get(m).indices.cloth[1]==0)
+    m.names={[0]="skin","cloth","cloth"}
+    assert(binding.apply(m,{materials={cloth=false}}))
+    assert(m.values[0] and not m.values[1] and not m.values[2],"same-count rebind hid replacement skin")
+end
 print("PASS: Rise material intent, duplicate bindings, cache invalidation, actor isolation and sparse weapons")

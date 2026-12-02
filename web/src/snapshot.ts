@@ -31,6 +31,14 @@ export function normalizeImports(value: Imports): Imports {
   return { ...value, files: list(value.files, 'imports.files') };
 }
 
+export function withDissolveStyle(snapshot: Snapshot, value: string): Snapshot {
+  if (!snapshot.settings) return snapshot;
+  const sections = snapshot.settings.sections.map(section => section.id !== 'transitions' ? section : {
+    ...section, fields: section.fields.map(field => field.id === 'dissolve_style' ? { ...field, value } : field),
+  });
+  return { ...snapshot, settings: { ...snapshot.settings, sections } };
+}
+
 export function normalizeDocumentation(value: Documentation): Documentation {
   return { sections: list<DocumentationSection>(value.sections, 'documentation.sections').map(section => ({
     ...section,
