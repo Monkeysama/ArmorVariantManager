@@ -23,6 +23,7 @@ function Main.new(app)
         translate = T, edit = workspace.edit_visibility,
         owner = workspace.get_material_group_owner, global_groups = workspace.get_material_global_groups,
         in_context = workspace.is_material_in_current_context, hidden = workspace.is_globally_hidden,
+        palette = backend.palette and require("ArmorVariantManager_Core.UI.ImGui.Palette").new(app),
         body_id = workspace.get_body_id, selected = workspace.get_effective_group_presets,
         context = function()
             return {filters = view.filters, pending = state.pending,

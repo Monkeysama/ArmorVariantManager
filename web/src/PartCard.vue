@@ -4,7 +4,10 @@ import { ElButton, ElCheckbox, ElTag } from '@reff/ui';
 import type { Part, Material, Perform, Snapshot } from './types';
 import type { Translate } from './i18n';
 
-const props = defineProps<{ snapshot: Snapshot; busy: boolean; perform: Perform; t: Translate; part: Part; query: string }>();
+const props = defineProps<{ snapshot: Snapshot; busy: boolean; perform: Perform; t: Translate; part: Part; query: string;
+  canTune: boolean; tuning: string | null;
+}>();
+const emit = defineEmits<{ tune: [material: string] }>();
 
 const collapsed = shallowRef(false);
 const disabled = computed(() => props.busy || !props.snapshot.bodyId || !props.part.available);
@@ -76,9 +79,8 @@ function partId(label: string) {
         </div>
       </div>
       <div class="material-list">
+        <template v-for="material in materials" :key="material.name">
         <div
-          v-for="material in materials"
-          :key="material.name"
           class="material-row"
           :class="{ 'globally-hidden': material.hidden && !snapshot.selectionMode }"
         >
@@ -106,7 +108,14 @@ function partId(label: string) {
               >{{ groupLabel(name) }}</ElTag
             >
           </div>
+          <ElButton v-if="canTune && editable(material)" text class="tune-material" :disabled="disabled"
+            :aria-label="t('paletteEdit') + ' · ' + material.name" :aria-expanded="tuning === material.name"
+            @click="emit('tune', material.name)">
+            {{ t(tuning === material.name ? 'paletteClose' : 'paletteEdit') }}
+          </ElButton>
         </div>
+        <slot v-if="canTune && tuning === material.name" />
+        </template>
         <p v-if="!part.available" class="empty-note">{{ t('unavailable') }}</p>
         <p v-else-if="!materials.length" class="empty-note">{{ query ? t('noMatches') : t('noMaterials') }}</p>
       </div>

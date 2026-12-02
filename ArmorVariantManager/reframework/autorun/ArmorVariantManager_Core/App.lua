@@ -161,9 +161,11 @@ function App.new(options)
     -- part 为部位键（"0".."5"，武器为对象序号），参数含义见 Presets/Palette.lua 的 set。
     function app.set_preset_material_param(preset_name, part, material, param, value, component, body_id)
         if not backend.palette then return false, "此游戏暂不支持调色" end
-        if not body_id or not workspace.config then return false end
-        local owner = PresetEditor.target(workspace.config, state.group)
-        local preset = owner and owner.presets and owner.presets[preset_name]
+        if not body_id or body_id ~= state.body_id or body_id ~= workspace.get_body_id()
+            or runtime.is_suspended() or state.selecting then
+            return false, app.translate("palette_context_changed")
+        end
+        local preset = workspace.get_current_preset_data(preset_name)
         if not preset then return false, "预设已不存在" end
         local previous = deep_copy_table(preset[Palette.FIELD])
         local changed, reason = Palette.set(preset, tostring(part), material, param, value, component)
@@ -179,6 +181,7 @@ function App.new(options)
     -- 本地猎人当前装备某个部位、某个材质的 float / float4 参数（名称、类型、当前值、被覆盖时的原值）。
     function app.material_params(part, material)
         if not backend.material_params then return nil, "此游戏暂不支持调色" end
+        if type(material) ~= "string" or material == "" then return {} end
         return backend.material_params(tostring(part), material, state.weapon == true)
     end
 

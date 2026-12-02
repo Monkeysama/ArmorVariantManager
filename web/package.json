@@ -11,7 +11,8 @@
     "typecheck": "node scripts/reff.mjs typecheck",
     "dev": "node scripts/reff.mjs dev",
     "test": "node --experimental-strip-types --test tests/normalization.mjs tests/catalog-sort.mjs tests/dissolve-style.mjs",
-    "test:style-browser": "node --test tests/dissolve-style-browser.mjs"
+    "test:style-browser": "node --test tests/dissolve-style-browser.mjs",
+    "test:palette-browser": "node --test tests/palette-browser.mjs"
   },
   "dependencies": {
     "element-plus": "2.10.7",

@@ -11,7 +11,7 @@ import { useAvm } from './useAvm';
 import { useText } from './i18n';
 
 const tab = shallowRef<'parts' | 'conditions' | 'settings' | 'help'>('parts');
-const { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation, loadImports } = useAvm(computed(() => tab.value === 'help'));
+const { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation, loadImports, loadPalette } = useAvm(computed(() => tab.value === 'help'));
 const { t, english } = useText(snapshot);
 const showApplying = shallowRef(false);
 watch(busy, (applying, _, onCleanup) => {
@@ -103,7 +103,8 @@ async function dismissBackup() {
           <CatalogPane :active="true" :snapshot="snapshot" :busy="busy" :perform="perform" :load-imports="loadImports" :t="t" @notice="notice = $event" />
           <div class="detail-column"><nav class="footer-tabs" :aria-label="t('title')">
           <button v-for="item in (['parts', 'conditions', 'settings', 'help'] as const)" :key="item" :aria-current="tab === item ? 'page' : undefined" @click="tab = item">{{ t(item) }}</button>
-        </nav><MaterialsPane v-show="tab === 'parts'" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
+        </nav><MaterialsPane v-show="tab === 'parts'" :active="tab === 'parts'" :snapshot="snapshot" :busy="busy"
+          :perform="perform" :load-palette="loadPalette" :t="t" />
         <ConditionsPane v-show="tab === 'conditions'" :key="snapshot.bodyId" :world-theme="worldTheme" :conditions="snapshot.conditions" :busy="busy" :perform="perform" :t="t" />
         <SettingsPane v-show="tab === 'settings'" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
         <HelpPane v-show="tab === 'help'" :documentation="documentation" :loading="documentationLoading" :error="documentationError" :t="t" @retry="retryDocumentation" />

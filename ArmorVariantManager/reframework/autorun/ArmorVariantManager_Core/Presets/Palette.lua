@@ -10,7 +10,7 @@ Palette.COMPONENT_INDEX = { x = 1, y = 2, z = 3, w = 4 }
 Palette.RESERVED = { Dissolve_Rate = true, Dissolve_Flag = true, LIL_LightDir = true }
 
 local function is_table(value) return type(value) == "table" end
-local function finite(value) return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge end
+local function finite(value) return type(value) == "number" and math.abs(value) <= 3.4028234663852886e38 end
 local function name(value) return type(value) == "string" and value ~= "" end
 local function round(value) return math.floor(value * 1e5 + 0.5) / 1e5 end
 Palette.finite = finite

@@ -28,6 +28,7 @@ S.equal(Palette.read({palette={["0"]={cloth={LIL_LightDir={w=0}, Rough=1}}}}), {
 assert(not Palette.set(preset, "0", "cloth", "Tint", 0.2, "v"))
 assert(not Palette.set(preset, "0", "cloth", "Tint", {v=1}))
 assert(not Palette.set(preset, "0", "cloth", "Rough", 0/0))
+assert(not Palette.set(preset, "0", "cloth", "Rough", 1e100), "the value must fit an engine float")
 assert(Palette.set(preset, "0", "cloth", "Tint", nil, "y"))
 S.equal(preset.palette["0"].cloth.Tint, {x=0.2, w=1})
 assert(not Palette.set(preset, "0", "cloth", "Missing", nil))
@@ -182,6 +183,7 @@ for _, game in ipairs({"Wilds", "Rise"}) do
     local app = Fixture.new(game, {backend=backend})
     app.workspace.config = cfg
     app.workspace.state.group = "First"
+    app.workspace.state.body_id = "armor"
     if game == "Rise" then
         assert(not app.set_preset_material_param("On", "0", "cloth", "Rough", 0.5, nil, "armor"))
         assert(app.material_params("0", "cloth") == nil)
@@ -195,6 +197,10 @@ for _, game in ipairs({"Wilds", "Rise"}) do
         S.equal(cfg.groups.First.presets.On.palette["0"].cloth, {Tint={y=0.5}, Rough=0.5}, "failed save restores")
         fail = false
         assert(not app.set_preset_material_param("Missing", "0", "cloth", "Rough", 1, nil, "armor"))
+        assert(not app.set_preset_material_param("On", "0", "cloth", "Rough", 1, nil, "old"))
+        app.workspace.state.selecting = true
+        assert(not app.set_preset_material_param("On", "0", "cloth", "Rough", 1, nil, "armor"))
+        app.workspace.state.selecting = false
         assert(not app.set_preset_material_param("On", "0", "cloth", "Dissolve_Rate", 1, nil, "armor"))
         S.equal(app.material_params("0", "cloth"), {{name="0clothfalse"}})
         app.workspace.state.weapon = true
@@ -240,5 +246,51 @@ assert(not pcall(controller.action, {kind="material-param", bodyId="old", preset
     material="cloth", param="Metal"}))
 S.equal(controller.material_params({bodyId="armor", part=1, material="cloth"}).params, {{name="1:cloth"}})
 S.equal(controller.material_params({bodyId="old", part=1, material="cloth"}).params, {}, "stale equipment reads nothing")
+
+-- 原生编辑器在展开时按需读取；读写均使用真实应用接口。
+do
+    local preset, writes, reads = {}, 0, 0
+    local fail = false
+    local app = Fixture.new("Wilds", {backend={
+        palette={}, save=function() if fail then return false, "disk full" end; writes=writes+1; return true end,
+        material_params=function(part, material)
+            assert(part=="0" and material=="cloth")
+            reads=reads+1
+            return {{name="Tint",type="float4",value={0.1,0.2,0.3,1}}}
+        end,
+    }})
+    app.workspace.config = {presets={Selected=preset, Other={}}}
+    local state = app.workspace.state
+    state.presets, state.body_id = {"Selected", "Other"}, "armor"
+    local editor = require("ArmorVariantManager_Core.UI.ImGui.Palette").new(app)
+    local action, input, field, failure
+    _G.imgui = setmetatable({
+        button=function(label) return action == label end,
+        input_text=function(label, value)
+            if label=="y##palette_0_0" then field=value; return input~=nil, input or value end
+            return false, value
+        end,
+        text_colored=function(message) failure=message end,
+    },{__index=function() return function() end end})
+    function imgui.combo(_, index) return false, index end
+    editor("armor",0,"cloth",0)
+    assert(reads==0)
+    action="palette_edit##palette_0_0"; editor("armor",0,"cloth",0)
+    assert(reads==1 and tonumber(field)==0.2)
+    action="palette_save##palette_0_0y"; input="0.75"; fail=true
+    editor("armor",0,"cloth",0)
+    assert(failure=="disk full" and preset.palette==nil)
+    fail=false; input=nil
+    editor("armor",0,"cloth",0)
+    S.equal(preset.palette["0"].cloth,{Tint={y=0.75}})
+    assert(reads==1 and writes==1)
+    action="palette_remove##palette_0_0y"
+    editor("armor",0,"cloth",0)
+    assert(preset.palette==nil and writes==2)
+    state.preset_index=2
+    editor("armor",0,"cloth",0)
+    assert(app.workspace.config.presets.Other.palette==nil and reads==1)
+    _G.imgui=nil
+end
 
 print("PASS palette")

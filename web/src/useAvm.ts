@@ -1,8 +1,8 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch, type Ref } from 'vue';
 import { REFF_UI_VERSION } from '@reff/ui';
 import { createEmbeddedTransport, createReffClient, installInputFocusReporter } from '@reff-sdk/index';
-import type { Documentation, Imports, Perform, Snapshot } from './types';
-import { normalizeDocumentation, normalizeImports, normalizeSnapshot, withDissolveStyle } from './snapshot';
+import type { Documentation, Imports, PaletteParameters, PaletteTarget, Perform, Snapshot } from './types';
+import { normalizeDocumentation, normalizeImports, normalizePaletteParameters, normalizeSnapshot, withDissolveStyle } from './snapshot';
 
 export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
   const embedded = createEmbeddedTransport();
@@ -83,6 +83,11 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
     })().finally(() => { importsRead = undefined; loadDocumentation(); });
     return importsRead;
   }
+  async function loadPalette(target: PaletteTarget) {
+    const result = normalizePaletteParameters(await client.call<PaletteParameters>('monkeysama.avm.material_params', { ...target }));
+    return result.bodyId === target.bodyId && result.part === target.part && result.material === target.material
+      ? result.params : [];
+  }
   async function connect() {
     loading.value = true;
     error.value = '';
@@ -105,7 +110,8 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
       await documentationRead;
       // The picker displays list-read errors; they must not block unrelated writes.
       await importsRead?.catch(() => undefined);
-      const params = action.kind === 'mode' || action.kind === 'theme' ? action : { ...action, bodyId };
+      const params = action.kind === 'mode' || action.kind === 'theme' ? action
+        : { ...action, bodyId: action.kind === 'material-param' ? action.bodyId : bodyId };
       const style = snapshot.value?.game === 'Rise' && action.kind === 'setting' && action.id === 'dissolve_style' && typeof action.value === 'string' ? action.value : undefined;
       const value = await client.call<Snapshot | { saved: boolean }>('monkeysama.avm.action', style === undefined ? params : { ...params, reply: 'ack' });
       if (disposed) return false;
@@ -133,5 +139,5 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
     document.removeEventListener('visibilitychange', visible);
     stopInput(); client.dispose();
   });
-  return { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation: () => loadDocumentation(true), loadImports };
+  return { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation: () => loadDocumentation(true), loadImports, loadPalette };
 }

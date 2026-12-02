@@ -224,6 +224,9 @@ function Materials.new(deps)
                                                 end
                                             end
                                         end
+                                        if deps.palette then
+                                            deps.palette(body_id, part_index, mat_name, i)
+                                        end
                                     else
                                         if context.group == "" and owner then
                                             imgui.text_colored(string.format("[%d] %s (%s: %s)", i, mat_name, deps.translate("already_in_group"), owner), 0xFF804040)

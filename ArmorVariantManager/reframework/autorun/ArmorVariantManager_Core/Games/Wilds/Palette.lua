@@ -32,6 +32,7 @@ function Adapter.new(deps)
         writer.begin(actor)
         for part, wanted in pairs(overrides) do
             local part_data = context.overrides and context.overrides[part]
+            if not (part_data and next(part_data.materials or {})) then part_data = {materials=wanted} end
             for _, mesh in ipairs(meshes_of(character, slot, objects, part, part_data)) do
                 writer.apply(actor, mesh, wanted)
             end
@@ -46,6 +47,7 @@ function Adapter.new(deps)
     -- 界面读取本地猎人某个部位、某个材质的参数；找不到网格或材质时返回空表。
     function self.inspect(character, slot, objects, part, material, part_data)
         local actor = actor_key(character, slot)
+        if not (part_data and next(part_data.materials or {})) then part_data = {materials={[material]=true}} end
         for _, mesh in ipairs(meshes_of(character, slot, objects, part, part_data)) do
             local params = writer.inspect(actor, mesh, material)
             if #params > 0 then return params end

@@ -1,5 +1,6 @@
--- 可传入已解压发布包的 autorun 目录，默认仍验证开发源码。
+-- 可传入已解压发布包的 autorun 目录及候选版本，默认验证开发源码。
 local autorun = arg[1] or "ArmorVariantManager/reframework/autorun"
+local expected_version = arg[2] or "5.0.3"
 local host_package_path = package.path
 package.path = autorun .. "/?.lua;" .. package.path
 local startup_package_path = package.path
@@ -218,7 +219,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         assert(snapshot().gameDisplayHeight==nil,"display size can be unavailable during initialization")
         imgui.get_display_size=nil
         assert(current.game==(game=="mhrise" and "Rise" or "Wilds") and current.bodyId=="armor")
-        assert(current.version=="5.0.3", "both games expose the finalized release version")
+        assert(current.version==expected_version, "both games expose the finalized release version")
         assert(current.theme=="white" and current.parts[1].materials[1].name=="cloth")
         assert(current.parts[1].materials[1].editable and current.parts[1].materials[1].owner==nil)
         local function send(kind,args)

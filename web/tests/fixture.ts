@@ -1,4 +1,4 @@
-import type { ConditionAction, ConditionDefinition, ConditionField, ConditionRule, Conditions, ImportFile, ShapeKeyOption, Snapshot } from '../src/types';
+import type { ConditionAction, ConditionDefinition, ConditionField, ConditionRule, Conditions, ImportFile, PaletteComponent, PaletteValues, ShapeKeyOption, Snapshot } from '../src/types';
 import { settingsFor } from './settings-schema';
 import { documentationFor } from './documentation-fixture';
 
@@ -73,6 +73,11 @@ const initial: Snapshot = {
   })), theme: 'white', language: 'zh-CN', selectionMode: false, selectionGlobal: false, pending: {}, conditions: wildsConditions(), settings: settingsFor('Wilds'),
 };
 let state = structuredClone(initial);
+const paletteFixture = new URLSearchParams(location.search).has('palette');
+const paletteValues = new Map<string, Record<string, Record<string, PaletteValues>>>();
+function paletteKey(preset: string) { return JSON.stringify([state.bodyId, state.group, preset]); }
+let slowPaletteRead = false;
+const paletteReads: Record<string, unknown>[] = [];
 const shapeKeyValues = new Map<string, Map<string, ShapeKeyOption>>();
 const shapeKeyFixture = new URLSearchParams(location.search).has('shape-keys');
 const emptyShapeKeyFixture = new URLSearchParams(location.search).has('empty-sks');
@@ -159,7 +164,7 @@ const importFiles: ImportFile[] = [
 ];
 let status: HTMLOutputElement | undefined;
 const sortInput = { nativeDragStarts: 0, captures: 0, releases: 0 };
-function renderStatus() { if (status) status.textContent = JSON.stringify({ polls, peak, calls, documents, imports, layouts, sortInput, previewCalls, previewRegistrations, previewRemovals }); }
+function renderStatus() { if (status) status.textContent = JSON.stringify({ polls, peak, calls, documents, imports, paletteReads, layouts, sortInput, previewCalls, previewRegistrations, previewRemovals }); }
 for (const [type, counter] of [['dragstart', 'nativeDragStarts'], ['gotpointercapture', 'captures'], ['lostpointercapture', 'releases']] as const) {
   document.addEventListener(type, event => {
     if (!(event.target instanceof Element) || !event.target.closest('.catalog-list')) return;
@@ -169,6 +174,13 @@ for (const [type, counter] of [['dragstart', 'nativeDragStarts'], ['gotpointerca
 const wait = (delay = 120) => new Promise(resolve => setTimeout(resolve, delay));
 function snapshot() {
   const value = structuredClone(state);
+  if (paletteFixture && state.game === 'Wilds') {
+    value.palette = { editable: !!state.bodyId && !state.selectionMode && !state.suspended,
+      presets: Object.fromEntries(state.presets.flatMap(preset => {
+        const values = paletteValues.get(paletteKey(preset.name));
+        return values ? [[preset.name, structuredClone(values)]] : [];
+      })) };
+  }
   if (shapeKeyFixture && !state.weapon) {
     const values = presetShapeKeyValues();
     value.shapeKeys = { available: true, editable: !!state.bodyId && !state.suspended, rows: emptyShapeKeyFixture ? [] : [
@@ -236,6 +248,19 @@ function applyCondition(request: ConditionAction) {
     previewCalls.push(params); if (previewCalls.length > 50) previewCalls.shift(); renderStatus();
     return { ...state.preview, status: params.visible ? state.preview?.status : 'preview_disabled' };
   }
+  if (method === 'monkeysama.avm.material_params' && paletteFixture) {
+    const entry = { ...params, resolved: false };
+    paletteReads.push(entry); renderStatus();
+    const { bodyId, part, material } = params;
+    const parameters = state.bodyId === bodyId && material !== 'body_lining' ? [
+      { name: 'BaseColor', type: 'float4', value: [0.4, 0.5, 0.6, 1] },
+      { name: 'Roughness', type: 'float', value: 0.3 },
+    ] : null;
+    const delay = slowPaletteRead ? 1200 : 80; slowPaletteRead = false;
+    await wait(delay);
+    entry.resolved = true; renderStatus();
+    return { bodyId, part, material, params: parameters };
+  }
   if (!['monkeysama.avm.snapshot', 'monkeysama.avm.action', 'monkeysama.avm.documentation', 'monkeysama.avm.imports'].includes(method)) throw new Error(`Fixture: unknown method ${method}`);
   active += 1; peak = Math.max(active, peak);
   try {
@@ -266,6 +291,24 @@ function applyCondition(request: ConditionAction) {
     const kind = params.kind as string;
     if (!['theme', 'mode', 'setting'].includes(kind) && params.bodyId !== state.bodyId) throw new Error('装备已变化，请重试');
     if (kind === 'condition') applyCondition(params as unknown as ConditionAction);
+    else if (kind === 'material-param' && paletteFixture) {
+      if (params.group !== state.group || params.preset !== state.selectedPreset || state.selectionMode) throw new Error('装备或分组已变化');
+      const key = paletteKey(String(params.preset));
+      const preset = paletteValues.get(key) ?? {};
+      paletteValues.set(key, preset);
+      const material = (preset[String(params.part)] ??= {})[String(params.material)] ??= {};
+      const param = String(params.param);
+      if (params.component) {
+        const component = params.component as PaletteComponent;
+        const current = material[param];
+        const vector = typeof current === 'object' ? current : {};
+        if (typeof params.value === 'number') vector[component] = params.value;
+        else delete vector[component];
+        if (Object.keys(vector).length) material[param] = vector;
+        else delete material[param];
+      } else if (typeof params.value === 'number') material[param] = params.value;
+      else delete material[param];
+    }
     else if (kind === 'shape-key' && shapeKeyFixture) {
       if (state.weapon || params.group !== state.group || params.preset !== state.selectedPreset) throw new Error('装备或分组已变化');
       const group = String(params.keyGroup);
@@ -365,6 +408,7 @@ if (new URLSearchParams(location.search).has('controls')) {
   toolbar.style.cssText = 'padding:8px;display:flex;gap:8px;flex-wrap:wrap;background:#ddd;color:#111;font:12px sans-serif';
   const add = (name: string, action: () => void) => { const button = document.createElement('button'); button.textContent = name; button.onclick = action; toolbar.append(button); };
   add('Fail next action', () => { failNext = true; });
+  if (paletteFixture) add('Slow next palette', () => { slowPaletteRead = true; });
   add('Backup pending', () => { state.backupPending = true; });
   add('Other equipment', () => { state.bodyId = 'ch03_002_0000'; });
   add('Fail next help', () => { failNextDocumentation = true; });

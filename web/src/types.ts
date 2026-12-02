@@ -35,6 +35,20 @@ export interface DocumentationSection { id: string; title: string; heading?: str
 export interface Documentation { sections: DocumentationSection[] }
 export interface ImportFile { path: string; name: string }
 export interface Imports { bodyId: string; files: ImportFile[] }
+export type PaletteComponent = 'x' | 'y' | 'z' | 'w';
+export type PaletteValue = number | Partial<Record<PaletteComponent, number>>;
+export type PaletteValues = Record<string, PaletteValue>;
+export interface PaletteParameter {
+  name: string; type: 'float' | 'float4'; value?: number | number[]; original?: number | number[];
+}
+export interface PaletteTarget { bodyId: string; part: number; material: string }
+export interface PaletteParameters extends PaletteTarget {
+  params: PaletteParameter[]; reason?: string;
+}
+export interface PaletteSnapshot {
+  editable: boolean;
+  presets: Record<string, Record<string, Record<string, PaletteValues>>> | null;
+}
 export interface Preview { available: boolean; enabled: boolean; status: string; error?: string }
 export type ShapeKeyOption = string | 0;
 export interface ShapeKeyRow { name: string; available: boolean; options: string[]; option?: ShapeKeyOption }
@@ -51,6 +65,7 @@ export interface Snapshot {
   settings?: Settings;
   preview?: Preview;
   shapeKeys?: ShapeKeyEditor;
+  palette?: PaletteSnapshot;
 }
 export interface ConditionAction {
   kind: 'condition';
@@ -63,6 +78,7 @@ export type Action =
   | { kind: 'mode'; weapon: boolean }
   | { kind: 'theme'; value: PanelTheme }
   | { kind: 'setting'; id: string; value?: SettingValue }
+  | ({ kind: 'material-param'; preset: string; group: string; param: string; component?: PaletteComponent; value?: number } & PaletteTarget)
   | { kind: 'shape-key'; preset: string; group: string; keyGroup: string; option?: ShapeKeyOption }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; offset: -1 | 1 }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; target: string; after: boolean; group: string; weapon: boolean }
