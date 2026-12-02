@@ -259,34 +259,52 @@ for _, game in ipairs({"Wilds", "Rise"}) do
     app.shape_keys.push = function() error("must stay stopped") end
     app.update_shape_keys()
 
-    local Editor = require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys")
-    local draw = Editor.new(app)
+    app.session.pending = function() return false end
+    app.height = nil
+    local draw = require("ArmorVariantManager_Core.UI.ImGui.Presets").new(app, {})
     app.workspace.state.presets, app.workspace.state.preset_index = {"Plain"}, 1
-    app.shape_keys = ShapeKeyLink.new({api=function() return fake_sks() end})
+    local sks = fake_sks()
+    app.shape_keys = ShapeKeyLink.new({api=function() return sks end})
     local previous_imgui = imgui
-    local choice, shown, ui_error
-    imgui = {
-        tree_node=function(label) return label == "sks_link##sks_editor" end,
-        tree_pop=function() end, text=function() end, set_next_item_width=function() end,
+    local choice, shown, ui_error, binding, choose_group
+    imgui = setmetatable({
+        begin_table=function() return true end,
+        text=function(message)
+            if message:find("^sks_binding ") then binding = message end
+        end,
         text_colored=function(message) ui_error = message end,
         combo=function(label, index, labels)
-            if label == "##sks_option_1" then
+            if label == "##sks_option" then
                 shown = labels[index]
                 return choice ~= nil, choice or index
             end
+            if label == "##group_selector" and choose_group then
+                for i, name in ipairs(labels) do
+                    if name == choose_group then choose_group = nil; return true, i end
+                end
+                error("missing group row " .. choose_group)
+            end
             return false, index
         end,
-    }
+    }, {__index=function() return function() end end})
+    choose_group = "Hair [SKS]"; draw(body)
+    assert(not choose_group and app.workspace.state.group == "" and app.workspace.state.preset_index == 1)
     choice = 4; draw(body)
-    assert(cfg.presets.Plain.sks.Hair == "Long" and shown == "sks_inherit")
+    assert(cfg.presets.Plain.sks.Hair == "Long" and shown == "sks_inherit"
+        and binding == "sks_binding main_list / Plain")
     fail = true
     choice = 2; draw(body)
     assert(cfg.presets.Plain.sks.Hair == "Long" and shown == "Long" and ui_error == "sks_save_failed")
     fail = false
     draw(body); assert(cfg.presets.Plain.sks.Hair == 0)
     choice = 1; draw(body); assert(cfg.presets.Plain.sks == nil)
+    choose_group, choice = "main_list", nil
+    draw(body)
+    assert(app.workspace.state.presets[app.workspace.state.preset_index] == "Plain")
     cfg.presets.Plain.sks = {Removed="Old"}
     app.shape_keys = {available=function() return false end, view=function() return {available=false, groups={}} end}
+    choose_group = "Removed [SKS]"; draw(body)
+    choice = 1
     draw(body)
     assert(shown == "Old · sks_missing_option" and cfg.presets.Plain.sks == nil)
     imgui = previous_imgui
@@ -307,6 +325,9 @@ assert(snap.available and snap.editable and snap.reason == nil)
 assert(snap.blockedBy == "OtherPlugin")
 S.equal(snap.presets, {A={Hair="Long"}})
 S.equal(snap.rows, {{name="Hair", available=true, options={"Long"}, option="Long"}})
+context.selected = nil
+S.equal(reff.snapshot(context).rows, {{name="Hair", available=true, options={"Long"}}},
+    "keys are listed before a saved armor preset is selected")
 context.group, context.selected = "G", "C"
 snap = reff.snapshot(context)
 S.equal(snap.presets, {C={Coat=0}})

@@ -33,6 +33,7 @@ const zh = {
   sksLink: 'SKS 键组联动', sksInherit: '不指定', sksOff: '关闭键组', sksMissingOption: '已失效',
   sksNoGroups: '请在猎人的 SKS 捏脸配置里创建键组。', sksUnavailable: 'ShapeKeySystem 当前不可用。',
   sksBlocked: 'SKS 选择由其他插件控制',
+  sksOptions: '选项', sksBinding: '绑定到', sksChoosePreset: '先选择一个已保存的防具预设。',
 };
 type Key = keyof typeof zh;
 const en: Record<Key, string> = {
@@ -67,6 +68,7 @@ const en: Record<Key, string> = {
   sksLink: 'SKS key groups', sksInherit: 'No override', sksOff: 'Turn group off', sksMissingOption: 'Unavailable',
   sksNoGroups: 'Create a key group in the hunter’s SKS sculpt configuration.', sksUnavailable: 'ShapeKeySystem is unavailable.',
   sksBlocked: 'SKS selection controlled by',
+  sksOptions: 'Options', sksBinding: 'Binding to', sksChoosePreset: 'Select a saved armor preset first.',
 };
 export type Translate = (key: Key) => string;
 export function useText(snapshot: Ref<Snapshot | null>) {

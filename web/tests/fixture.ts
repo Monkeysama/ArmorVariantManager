@@ -172,6 +172,7 @@ function snapshot() {
     const values = presetShapeKeyValues();
     value.shapeKeys = { available: true, editable: !!state.bodyId && !state.suspended, rows: [
       { name: 'materials', available: true, options: ['A', 'B'], option: values.get('materials') },
+      { name: 'Coat', available: true, options: ['Open', 'Closed'], option: values.get('Coat') },
       ...(values.has('旧版键组') ? [{ name: '旧版键组', available: false, options: [], option: values.get('旧版键组') }] : []),
     ] };
   }

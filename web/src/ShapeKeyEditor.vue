@@ -1,49 +1,57 @@
 <script setup lang="ts">
-import { ElOption, ElSelect } from '@reff/ui';
+import { computed } from 'vue';
 import type { Translate } from './i18n';
 import type { Perform, ShapeKeyEditor, ShapeKeyOption, ShapeKeyRow } from './types';
 
-const props = defineProps<{ editor: ShapeKeyEditor; preset: string; group: string; disabled: boolean; perform: Perform; t: Translate }>();
+const props = defineProps<{
+  editor: ShapeKeyEditor; row: ShapeKeyRow; preset?: string; group: string; groupLabel: string;
+  disabled: boolean; perform: Perform; t: Translate;
+}>();
 
-function missingOption(row: ShapeKeyRow) {
-  return row.option !== undefined && (!row.available || (typeof row.option === 'string' && !row.options.includes(row.option)));
-}
+const choices = computed(() => {
+  const { row, t } = props;
+  const result: { label: string; option?: ShapeKeyOption; unavailable?: boolean }[] = [{ label: t('sksInherit') }];
+  if (row.available) {
+    result.push({ label: t('sksOff'), option: 0 });
+    for (const option of row.options) result.push({ label: option, option });
+  }
+  if (row.option !== undefined && !result.some(choice => choice.option === row.option)) {
+    const label = row.option === 0 ? t('sksOff') : row.option;
+    result.push({ label: `${label} · ${t('sksMissingOption')}`, option: row.option, unavailable: true });
+  }
+  return result;
+});
 
-function save(row: ShapeKeyRow, option: ShapeKeyOption | '') {
-  return props.perform({
-    kind: 'shape-key', preset: props.preset, group: props.group, keyGroup: row.name,
-    ...(option !== '' ? { option } : {}),
-  });
+function save(option?: ShapeKeyOption) {
+  if (!props.preset || option === props.row.option) return;
+  return props.perform({ kind: 'shape-key', preset: props.preset, group: props.group, keyGroup: props.row.name,
+    ...(option !== undefined ? { option } : {}) });
 }
 </script>
 
 <template>
-  <details class="shape-key-editor">
-    <summary>{{ t('sksLink') }}</summary>
-    <div class="shape-key-fields">
-      <p v-if="!editor.available" class="empty-note">{{ t('sksUnavailable') }}</p>
-      <p v-else-if="!editor.rows.length" class="empty-note">{{ t('sksNoGroups') }}</p>
-      <p v-if="editor.blockedBy" class="empty-note" role="status">{{ t('sksBlocked') }} · {{ editor.blockedBy }}</p>
-      <p v-if="editor.failure" class="empty-note" role="alert">{{ editor.failure }}</p>
-      <label v-for="row in editor.rows" :key="row.name" class="condition-select">
-        <span class="field-label">{{ row.name }}</span>
-        <ElSelect :model-value="row.option ?? ''" :aria-label="row.name" :teleported="false" :empty-values="[null, undefined]"
-          :disabled="disabled || (row.available && !editor.editable)" @change="value => save(row, value)">
-          <ElOption value="" :label="t('sksInherit')" />
-          <ElOption v-if="row.available" :value="0" :label="t('sksOff')" />
-          <ElOption v-for="option in row.options" :key="option" :value="option" :label="option" />
-          <ElOption v-if="missingOption(row)" :value="row.option!" disabled
-            :label="`${row.option === 0 ? t('sksOff') : row.option} · ${t('sksMissingOption')}`" />
-        </ElSelect>
-      </label>
-    </div>
-  </details>
+  <div class="pane-heading sks-heading"><h2>{{ row.name }} · {{ t('sksOptions') }}</h2></div>
+  <p v-if="preset" class="sks-binding">
+    <span>{{ t('sksBinding') }}</span>
+    <strong>{{ groupLabel }} / {{ preset }}</strong>
+  </p>
+  <p v-else class="empty-note">{{ t('sksChoosePreset') }}</p>
+  <p v-if="!editor.available" class="empty-note">{{ t('sksUnavailable') }}</p>
+  <p v-if="editor.blockedBy" class="empty-note" role="status">{{ t('sksBlocked') }} · {{ editor.blockedBy }}</p>
+  <p v-if="editor.failure" class="empty-note" role="alert">{{ editor.failure }}</p>
+  <div class="catalog-list sks-options" role="group" :aria-label="row.name">
+    <button v-for="choice in choices" :key="choice.option ?? ''" type="button" class="catalog-row preset-row"
+      :aria-pressed="choice.option === row.option"
+      :disabled="disabled || !preset || choice.unavailable || (row.available && !editor.editable)"
+      @click="save(choice.option)">
+      <span class="row-name" :title="choice.label">{{ choice.label }}</span>
+    </button>
+  </div>
 </template>
 
 <style scoped>
-.shape-key-editor { margin-top: 10px; border-top: 1px solid var(--avm-line); flex-shrink: 0; min-width: 0; }
-.shape-key-editor summary { padding-block: 6px; cursor: pointer; }
-.shape-key-fields { display: grid; gap: 8px; padding: 2px; }
-.shape-key-fields .field-label, .shape-key-fields .empty-note { overflow-wrap: anywhere; }
-.shape-key-fields .empty-note { margin: 0; }
+.sks-heading, .sks-binding { overflow-wrap: anywhere; }
+.sks-binding { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 0 0 8px; color: var(--avm-muted); }
+.sks-binding strong { color: var(--avm-ink); font-weight: 600; }
+.sks-options .catalog-row { flex-shrink: 0; }
 </style>

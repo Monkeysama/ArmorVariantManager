@@ -9,7 +9,7 @@ function Presets.new(app, view)
     local get_ground_clipping_settings = app.height and app.height.get
     local set_ground_clipping_settings = app.height and app.height.set
     local manual_import = app.manual_import
-    local draw_shape_keys = require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys").new(app)
+    local sks_editor = require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys").new(app)
     local manual_selector = {files={}, names={}, index=1, open=false, error=""}
     local function draw_manual_import(body_id)
         if not manual_import or state.weapon then return end
@@ -82,6 +82,16 @@ function Presets.new(app, view)
                     if gname == state.group then current_group_combo_index = i + 1; break end
                 end
             end
+            local avm_group_count = #full_group_list
+            local sks_rows, sks_status = sks_editor.context(body_id)
+            local sks_row
+            for _, row in ipairs(sks_rows) do
+                full_group_list[#full_group_list + 1] = row.name .. " [SKS]"
+                if row.name == sks_editor.group then
+                    sks_row, current_group_combo_index = row, #full_group_list
+                end
+            end
+            if sks_editor.group and not sks_row then sks_editor.select(nil) end
 
             -- 2. 预设与分组选择 (左右分区布局)
             if imgui.begin_table("PresetsLayout", 2, 512) then
@@ -90,7 +100,7 @@ function Presets.new(app, view)
                 -- 第一行
                 imgui.table_next_row()
                 imgui.table_next_column()
-                imgui.text(T("preset") .. ":")
+                imgui.text(T(sks_row and "sks_link" or "preset") .. ":")
                 imgui.table_next_column()
                 imgui.text(T("group") .. ":")
 
@@ -98,7 +108,9 @@ function Presets.new(app, view)
                 imgui.table_next_row()
                 imgui.table_next_column()
                 imgui.set_next_item_width(-1)
-                if #state.presets > 0 then
+                if sks_row then
+                    sks_editor.draw(sks_row, sks_status, body_id, state.group == "" and T("main_list") or state.group)
+                elseif #state.presets > 0 then
                     local changed_idx, idx = imgui.combo("##preset_selector", state.preset_index, state.presets)
                     if changed_idx then
                         state.preset_index = idx
@@ -115,7 +127,19 @@ function Presets.new(app, view)
                 imgui.set_next_item_width(-1)
                 local changed_g, g_idx = imgui.combo("##group_selector", current_group_combo_index, full_group_list)
                 if changed_g then
-                    workspace.select_group((g_idx == 1) and "" or state.groups[g_idx - 1])
+                    local row = sks_rows[g_idx - avm_group_count]
+                    if row then
+                        sks_editor.select(row.name)
+                        view.sort_mode = nil
+                    else
+                        local name = g_idx == 1 and "" or state.groups[g_idx - 1]
+                        if not sks_editor.group or name ~= state.group then workspace.select_group(name) end
+                        sks_editor.select(nil)
+                    end
+                end
+                if sks_editor.group then
+                    imgui.end_table()
+                    return
                 end
 
                 -- 第三行
@@ -284,7 +308,6 @@ function Presets.new(app, view)
                 if view.auto_find_log ~= "" then imgui.text_colored(view.auto_find_log, 0xFF00FFFF) end
             end
             draw_manual_import(body_id)
-            draw_shape_keys(body_id)
 
             -- 陷地修复放在预设、分组及自动查找按钮和结果提示下方。
             if app.height and not state.weapon then
