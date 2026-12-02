@@ -2,6 +2,7 @@
 import { computed, shallowRef, watch } from 'vue';
 import { ElButton, ElCheckbox, ElInput, ElTag } from '@reff/ui';
 import ImportPresetPane from './ImportPresetPane.vue';
+import ShapeKeyEditor from './ShapeKeyEditor.vue';
 import type { Imports, Perform, Snapshot } from './types';
 import type { Translate } from './i18n';
 import { useCatalogSort, type CatalogList } from './useCatalogSort';
@@ -20,6 +21,10 @@ const groups = computed(() => [
 const customGroups = computed(() => groups.value.filter(item => item.name !== '' && !item.global));
 const group = computed(() => props.snapshot.groups.find(item => item.name === props.snapshot.group));
 const selected = computed(() => props.snapshot.presets.find(item => item.name === props.snapshot.selectedPreset));
+const sksGroup = shallowRef<string | null>(null);
+const sksRows = computed(() => !props.snapshot.bodyId || props.snapshot.weapon || props.snapshot.selectionMode || props.snapshot.suspended
+  ? [] : props.snapshot.shapeKeys?.rows ?? []);
+const activeSks = computed(() => sksRows.value.find(row => row.name === sksGroup.value));
 const selectionCount = computed(() => Object.values(props.snapshot.pending).reduce((total, part) => total + Object.values(part).filter(Boolean).length, 0));
 const showGlobalHint = computed(() => !props.snapshot.selectionGlobal && props.snapshot.parts.some(part =>
   part.materials.some(material => material.owner),
@@ -29,9 +34,14 @@ watch([() => props.snapshot.bodyId, () => props.snapshot.group], () => { confirm
 watch([() => props.snapshot.game, () => props.snapshot.bodyId, () => props.snapshot.weapon, () => props.snapshot.selectionMode], () => {
   groupName.value = '';
 });
+watch([() => props.snapshot.game, () => props.snapshot.bodyId, () => props.snapshot.weapon, () => props.snapshot.group,
+  () => props.snapshot.selectedPreset, () => props.snapshot.suspended, () => props.snapshot.selectionMode], () => {
+  sksGroup.value = null;
+});
+watch(activeSks, row => { if (!row) sksGroup.value = null; });
 
 function sortable(list: CatalogList, name: string) {
-  return props.active && !props.snapshot.suspended && !disabled.value
+  return props.active && !activeSks.value && !props.snapshot.suspended && !disabled.value
     && (list === 'group' ? customGroups.value : props.snapshot.presets).some(item => item.name === name);
 }
 const { begin: beginDrag, cancel: cancelDrag, acceptClick, rowClass } = useCatalogSort({ sortable,
@@ -39,7 +49,7 @@ const { begin: beginDrag, cancel: cancelDrag, acceptClick, rowClass } = useCatal
     name, target, after, group: props.snapshot.group, weapon: props.snapshot.weapon }),
 });
 watch([() => props.snapshot.game, () => props.snapshot.bodyId, () => props.snapshot.weapon, () => props.snapshot.group,
-  () => props.snapshot.selectionMode, () => props.snapshot.suspended, () => props.busy, () => props.active], cancelDrag, { flush: 'sync' });
+  () => props.snapshot.selectionMode, () => props.snapshot.suspended, () => props.busy, () => props.active, sksGroup], cancelDrag, { flush: 'sync' });
 
 async function moveWithKey(event: KeyboardEvent, list: CatalogList, name: string) {
   if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || !sortable(list, name)) return;
@@ -55,7 +65,15 @@ async function startGroup() {
 }
 
 async function chooseGroup(name: string) {
+  if (activeSks.value) {
+    sksGroup.value = null;
+    if (name === props.snapshot.group) return;
+  }
   if (await props.perform({ kind: 'group', name })) presetName.value = '';
+}
+function chooseSksGroup(name: string) {
+  confirmation.value = null;
+  sksGroup.value = name;
 }
 async function choosePreset(name: string) {
   if (await props.perform({ kind: 'preset', name })) presetName.value = name;
@@ -82,11 +100,11 @@ async function remove() {
 
 <template>
   <section class="pane groups-pane" :aria-label="t('groups')">
-    <div class="pane-heading"><h2>{{ t('groups') }}</h2><span class="count">{{ snapshot.groups.length }}</span></div>
+    <div class="pane-heading"><h2>{{ t('groups') }}</h2><span class="count">{{ groups.length + sksRows.length }}</span></div>
     <div class="catalog-list" @dragstart.prevent>
       <div v-for="item in groups" :key="item.name" class="sortable-row" :class="rowClass('group', item.name)"
         data-sort-list="group" :data-sort-name="item.name">
-      <button class="catalog-row" :aria-pressed="snapshot.group === item.name" :disabled="disabled"
+      <button class="catalog-row" :aria-pressed="!activeSks && snapshot.group === item.name" :disabled="disabled"
         :draggable="false" :data-sortable="sortable('group', item.name)" :aria-keyshortcuts="item.name && !item.global ? 'Alt+ArrowUp Alt+ArrowDown' : undefined"
         @pointerdown="beginDrag($event, 'group', item.name)"
         @keydown="moveWithKey($event, 'group', item.name)" @click="acceptClick($event) && chooseGroup(item.name)">
@@ -94,8 +112,14 @@ async function remove() {
         <svg v-if="item.name && !item.global" class="drag-handle" viewBox="0 0 16 16" :aria-label="t('sort')" role="img"><path d="M5 3h1m4 0h1M5 8h1m4 0h1M5 13h1m4 0h1" /></svg>
       </button>
       </div>
+      <div v-if="sksRows.length" class="sks-group-list" role="group" :aria-label="t('sksLink')">
+        <button v-for="row in sksRows" :key="row.name" class="catalog-row" :aria-pressed="activeSks?.name === row.name"
+          :disabled="disabled" @click="chooseSksGroup(row.name)">
+          <span class="row-name" :title="row.name">{{ row.name }}</span><span class="row-tag">SKS</span>
+        </button>
+      </div>
     </div>
-    <div class="pane-actions"><strong class="action-heading">{{ t('groupActions') }}</strong>
+    <div v-if="!activeSks" class="pane-actions"><strong class="action-heading">{{ t('groupActions') }}</strong>
       <ElButton v-if="!snapshot.selectionMode" class="new-group-button" :disabled="disabled" @click="startGroup">{{ t('newGroup') }}</ElButton>
       <template v-else>
         <p class="field-note">{{ t('selected') }} {{ selectionCount }} · {{ t(showGlobalHint ? 'selectionNeedsGlobal' : 'selectionHelp') }}</p>
@@ -115,7 +139,11 @@ async function remove() {
       </div>
     </div>
   </section>
-  <section class="pane presets-pane" :aria-label="t('presets')">
+  <section class="pane presets-pane" :aria-label="t(activeSks ? 'sksOptions' : 'presets')">
+    <ShapeKeyEditor v-if="activeSks && snapshot.shapeKeys" :row="activeSks" :editor="snapshot.shapeKeys"
+      :preset="selected?.name" :group="snapshot.group" :group-label="group?.label ?? t('main')"
+      :disabled="disabled" :perform="perform" :t="t" />
+    <template v-else>
     <div class="pane-heading"><h2>{{ group?.label ?? t('main') }} · {{ t('presets') }}</h2><span class="count">{{ snapshot.presets.length }}</span></div>
 
     <div class="catalog-list" @dragstart.prevent>
@@ -149,7 +177,12 @@ async function remove() {
       </div>
 
     </form>
+    </template>
     <Teleport to="#file-tools"><ImportPresetPane v-if="snapshot.game === 'Rise' && snapshot.canImport" :snapshot="snapshot" :busy="busy" :perform="perform" :load-imports="loadImports" :t="t" @imported="presetName = ''" />
 <ElButton :disabled="disabled" @click="perform({ kind: 'find' })">{{ t('find') }}</ElButton></Teleport>
   </section>
 </template>
+
+<style scoped>
+.sks-group-list { flex-shrink: 0; margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--avm-line); }
+</style>

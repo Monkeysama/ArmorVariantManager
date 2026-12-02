@@ -116,6 +116,7 @@ app = require("ArmorVariantManager_Core.App").new({
     global_settings=global_settings, translate=T, version=version, author=author,
 })
 app.height = require(game.prefix .. "HeightEditor").new(app)
+app.shape_keys = require("ArmorVariantManager_Core.Runtime.ShapeKeyLink").new()
 if game.wilds then
     app.portrait, app.preview = require(game.prefix .. "Portrait").connect(global_config, {
         suspended=runtime.is_suspended,
@@ -138,6 +139,7 @@ local frame_callbacks = {
 re.on_frame(function()
     runtime.tick(frame_callbacks)
     if dissolve and not runtime.is_suspended() then dissolve.update() end
+    app.update_shape_keys()
 end)
 -- 脚本重置时播完溶解并还原材质变量，不留下半溶解的材质。
 if dissolve then re.on_script_reset(dissolve.finish) end

@@ -1,0 +1,149 @@
+local ShapeKeyLink = {}
+
+-- AVM → ShapeKeySystem（SKS）键组联动：把本地猎人当前生效预设里的键组选项交给 SKS。
+-- 只调用 _G.ShapeKeySystemAPI 的公开接口，不选捏脸配置，也不写形态键数值。
+ShapeKeyLink.OWNER = "ArmorVariantManager"
+-- SKS 的空字符串角色 ID 指向猎人（荒野的旧 ID，崛起的唯一角色）。
+local hunter = {actor=""}
+
+local function call_error(ok, code)
+    return ok and (code or "E_FAILED") or "E_CALL"
+end
+
+local function hunter_selection(sks)
+    local ok, selection, code = pcall(sks.selection, hunter)
+    if not ok then return nil, "E_CALL" end
+    return selection, code
+end
+
+-- deps.api() 可替换接口来源，供离线测试使用。
+function ShapeKeyLink.new(deps)
+    deps = deps or {}
+    local link = {}
+    local api_ref, listener, failure
+    local attempts = {}
+
+    -- SKS 每次扫描后可能换了捏脸配置，失败的键组下次推送时重试。
+    local function on_scan()
+        for _, attempt in pairs(attempts) do
+            if attempt.error then attempt.retry = true end
+        end
+    end
+
+    local function api()
+        local value = deps.api and deps.api() or rawget(_G, "ShapeKeySystemAPI")
+        if type(value) ~= "table" or type(value.select_group_option) ~= "function"
+            or type(value.clear_selection) ~= "function" or type(value.selection) ~= "function" then value = nil end
+        if value ~= api_ref then
+            if listener and type(api_ref.off) == "function" then pcall(api_ref.off, listener) end
+            api_ref, listener, failure, attempts = value, nil, nil, {}
+            if value and type(value.on) == "function" then
+                local ok, id = pcall(value.on, "scan", on_scan)
+                if ok then listener = id end
+            end
+        end
+        return value
+    end
+
+    local function writable(sks)
+        local selection, code = hunter_selection(sks)
+        if code then
+            failure = code
+            return false
+        end
+        -- SKS v1.1 每个角色只有一份选择。写入会改整份记录的 owner，必须等其他来源释放。
+        if selection and selection.owner ~= ShapeKeyLink.OWNER then
+            attempts = {}
+            return false
+        end
+        return true, selection
+    end
+
+    local function send_changes(sks, want)
+        for group, option in pairs(want) do
+            local attempt = attempts[group]
+            if not attempt or attempt.option ~= option or attempt.retry then
+                if not writable(sks) then return false end
+                local ok, done, code = pcall(sks.select_group_option, ShapeKeyLink.OWNER, group,
+                    option == 0 and 0 or option, hunter)
+                attempts[group] = {option=option, error=not (ok and done) and call_error(ok, code) or nil}
+            end
+        end
+        return true
+    end
+
+    -- want = { [键组] = 选项名 | 0 }；nil 表示本帧不动 SKS（场景切换、角色不在或结果未就绪）。
+    -- 失效或不再需要的键组回到捏脸配置。SKS 只能清除整份选择，清除后重发仍需要且由 AVM 管理的键组。
+    function link.push(want)
+        if type(want) ~= "table" then return end
+        local sks = api()
+        if not sks then return end
+        failure = nil
+        for group in pairs(attempts) do
+            if want[group] == nil then attempts[group] = nil end
+        end
+        if not send_changes(sks, want) then return end
+        local allowed, selection = writable(sks)
+        if not allowed or not selection then return end
+        local held = selection.groups or {}
+        for group in pairs(held) do
+            local attempt = attempts[group]
+            if want[group] == nil or (attempt and attempt.error) then
+                local ok, done, code = pcall(sks.clear_selection, ShapeKeyLink.OWNER, hunter)
+                if not (ok and done) then
+                    failure = call_error(ok, code)
+                    return
+                end
+                for name in pairs(held) do
+                    if attempts[name] and not attempts[name].error then attempts[name] = nil end
+                end
+                send_changes(sks, want)
+                return
+            end
+        end
+    end
+
+    -- 给界面读取的只读状态。available 为 false 时其他字段为空。
+    -- groups：SKS 当前捏脸配置的键组 { name, options, value }，value 为生效选项名或 0；
+    -- sent：SKS 接受的 AVM 选择；errors：发送失败或当前配置缺少的键组；blockedBy：当前持有选择的其他来源。
+    function link.view()
+        local sks = api()
+        local view = { available = sks ~= nil, groups = {}, sent = {}, errors = {}, failure = link.failure or failure }
+        if not sks then return view end
+        if type(sks.key_groups) == "function" then
+            local ok, list = pcall(sks.key_groups, hunter)
+            for _, item in ipairs(ok and type(list) == "table" and list or {}) do
+                if type(item) == "table" and type(item.name) == "string" and item.name ~= "" then
+                    local options, value = {}, 0
+                    for index, option in ipairs(type(item.options) == "table" and item.options or {}) do
+                        if type(option) == "string" then
+                            options[#options + 1] = option
+                            if item.value == index then value = option end
+                        end
+                    end
+                    view.groups[#view.groups + 1] = { name = item.name, options = options, value = value }
+                end
+            end
+        end
+        for group, attempt in pairs(attempts) do view.errors[group] = attempt.error end
+        local selection, code = hunter_selection(sks)
+        view.failure = view.failure or code
+        if selection and selection.owner == ShapeKeyLink.OWNER then
+            for group, option in pairs(selection.groups or {}) do view.sent[group] = option end
+            -- SKS 先收下未扫描角色的选择，应用时才报告跳过的键组。
+            for _, group in ipairs(selection.skipped or {}) do
+                view.sent[group] = nil
+                view.errors[group] = view.errors[group] or "E_NOT_FOUND"
+            end
+        elseif selection then
+            view.blockedBy = selection.owner
+        end
+        return view
+    end
+
+    function link.available() return api() ~= nil end
+
+    return link
+end
+
+return ShapeKeyLink

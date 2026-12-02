@@ -36,6 +36,9 @@ export interface Documentation { sections: DocumentationSection[] }
 export interface ImportFile { path: string; name: string }
 export interface Imports { bodyId: string; files: ImportFile[] }
 export interface Preview { available: boolean; enabled: boolean; status: string; error?: string }
+export type ShapeKeyOption = string | 0;
+export interface ShapeKeyRow { name: string; available: boolean; options: string[]; option?: ShapeKeyOption }
+export interface ShapeKeyEditor { available: boolean; editable: boolean; rows: ShapeKeyRow[]; blockedBy?: string; failure?: string }
 export interface Snapshot {
   game: 'Wilds' | 'Rise'; version: string; bodyId: string; weapon: boolean; suspended: boolean;
   gameDisplayHeight?: number;
@@ -47,6 +50,7 @@ export interface Snapshot {
   conditions: Conditions | null;
   settings?: Settings;
   preview?: Preview;
+  shapeKeys?: ShapeKeyEditor;
 }
 export interface ConditionAction {
   kind: 'condition';
@@ -59,6 +63,7 @@ export type Action =
   | { kind: 'mode'; weapon: boolean }
   | { kind: 'theme'; value: PanelTheme }
   | { kind: 'setting'; id: string; value?: SettingValue }
+  | { kind: 'shape-key'; preset: string; group: string; keyGroup: string; option?: ShapeKeyOption }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; offset: -1 | 1 }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; target: string; after: boolean; group: string; weapon: boolean }
   | { kind: 'group' | 'preset' | 'save' | 'delete-preset' | 'default' | 'delete-group'; name: string }
