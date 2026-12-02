@@ -27,7 +27,8 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         end
         return data
     end
-    app.process = Processor.new({
+    app.palette = require("ArmorVariantManager_Core.Games.Wilds.Palette").new({meshes=runtime.meshes})
+    local process = Processor.new({
         identify = function(character, slot)
             if slot == "armor" then return equipment.body_id(character) end
             return equipment.weapon_id(character)
@@ -37,11 +38,19 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
             if not appearance.overrides[id] then appearance.defaults(id) end
         end,
         resolve = appearance.resolve,
-        apply = function(character, slot, objects, result)
+        apply = function(character, slot, objects, result, _, id, config)
             if slot == "armor" then armor(dissolve and dissolve.settings_for(tostring(character), false), character, result)
             else materials.weapon(character, objects, result) end
+            local context = appearance.state:peek(tostring(character), slot, id, config)
+            if context then app.palette.apply(character, slot, objects, context, config) end
         end,
     })
+    function app.process(character)
+        local seen = process(character)
+        if not seen.armor then app.palette.apply(character, "armor") end
+        if not seen.weapon then app.palette.apply(character, "weapon") end
+        return seen
+    end
 
     -- 即时切换覆盖同装备角色，并补入扫描尚未发现的本地菜单演员。
     function app.refresh(id)
@@ -96,8 +105,6 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         return true
     end
 
-    -- 调色在材质开关写入之后应用：按处理器本帧处理过的槽位，读取同一份角色上下文。
-    app.palette = require("ArmorVariantManager_Core.Games.Wilds.Palette").new({meshes=runtime.meshes})
     local function slot_context(character, slot)
         local id, objects
         if slot == "armor" then id = equipment.body_id(character)
@@ -106,16 +113,6 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         local context = config and appearance.state:peek(tostring(character), slot, id, config)
         return context, config, objects
     end
-    local process = app.process
-    app.process = function(character)
-        local seen = process(character)
-        for slot in pairs(seen) do
-            local context, config, objects = slot_context(character, slot)
-            if context then app.palette.apply(character, slot, objects, context, config) end
-        end
-        return seen
-    end
-
     -- 界面读取本地猎人当前装备某个部位、某个材质的参数。
     function app.material_params(part, material, weapon)
         local character = runtime.actors.local_player()

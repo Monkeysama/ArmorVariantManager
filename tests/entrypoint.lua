@@ -16,6 +16,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         if name:match("^ArmorVariantManager") then package.loaded[name] = nil end
     end
     local frames, draws, resets, errors, imports = {}, {}, {}, {}, {}
+    local check_palette_reset
     local expected_errors = 0
     local action, writes, applied, captures = nil, {}, {}, 0
     local native_file_index = 1
@@ -718,6 +719,10 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             frames[1]()
             assert(rough[0]==0.5,"a released override restores the original")
             assert(data["ArmorVariantManager/armor.json"].presets.Tinted.palette==nil)
+            send("material-param",{preset="Tinted",group="",part=0,material="cloth",param="Rough",value=0.9})
+            frames[1]()
+            assert(rough[0]==0.9)
+            check_palette_reset=true
         else
             assert(snapshot().palette==nil and not pcall(send,"material-param",
                 {preset="Show",group="",part=0,material="cloth",param="Rough",value=1}),"Rise has no palette yet")
@@ -749,6 +754,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         end
     else assert(not handlers,"native core still starts without REFF") end
     for _, fn in ipairs(resets) do fn() end
+    if check_palette_reset then assert(rough[0]==0.5,"actual script-reset callbacks restore active palette") end
     if game == "unknown" then
         assert(#errors==1 and #frames==0 and #draws==1)
         for name in pairs(imports) do assert(not name:find("Games%.")) end

@@ -93,15 +93,15 @@ assert(m.writes == 2 and writer.active("hunter"))
 writer.apply("hunter", m, {cloth={Rough=0.8, Tint={x=0.2}}})
 assert(m.writes == 2, "unchanged targets are not rewritten")
 m.materials[0].values[2] = 0.1
-m.materials[0].values[1] = {x=0.9, y=1, z=0.25, w=1}
+m.materials[0].values[1] = {x=0.9, y=0.65, z=0.25, w=1}
 writer.apply("hunter", m, {cloth={Rough=0.8, Tint={x=0.2}}})
 assert(m.materials[0].values[2] == 0.8, "another plugin's write to a covered parameter is undone")
-S.equal(tint(m), {0.2, 1, 0.25, 1}, "uncovered components keep their current value")
+S.equal(tint(m), {0.2, 0.65, 0.25, 1}, "uncovered components keep their current value")
 writer.apply("hunter", m, {cloth={Tint={y=0.3}}})
 assert(m.materials[0].values[2] == 0.5, "a released float goes back to the original")
 S.equal(tint(m), {1, 0.3, 0.25, 1}, "a released component goes back; the new one is written")
 writer.apply("hunter", m, nil)
-S.equal(tint(m), {1, 1, 0.25, 1})
+S.equal(tint(m), {1, 0.65, 0.25, 1}, "restore the value present when AVM first took control of Y")
 local writes = m.writes
 writer.apply("hunter", m, nil)
 assert(m.writes == writes, "nothing left to restore")
@@ -125,7 +125,23 @@ writer.begin("hunter"); writer.finish("hunter")
 assert(not writer.active("hunter"))
 writer.apply("hunter", fresh, {metal={Metal=0.1}})
 writer.reset()
-assert(not writer.active("hunter"))
+assert(not writer.active("hunter") and fresh.materials[0].values[3] == 0.25,
+    "reset restores tracked live geometry before forgetting it")
+
+-- An SDK setter refusal keeps the old value queued for restoration.
+local flaky = mesh({"cloth"})
+local original_call, refuse = flaky.call, false
+function flaky:call(method, ...)
+    if refuse and method == "setMaterialFloat" then return false end
+    return original_call(self, method, ...)
+end
+writer.apply("hunter", flaky, {cloth={Rough=0.9}})
+refuse = true
+writer.restore("hunter")
+assert(writer.active("hunter") and flaky.materials[0].values[2] == 0.9)
+refuse = false
+writer.restore("hunter")
+assert(not writer.active("hunter") and flaky.materials[0].values[2] == 0.5)
 
 -- 荒野接入：按上下文解算；没有覆盖也没有写过的参数时不查网格。
 local lookups = 0
@@ -139,13 +155,18 @@ local armor_config = {default_preset="Base", presets={Base={palette={["0"]={clot
 adapter.apply(character, "armor", nil, {groups={}, overrides={}}, {presets={Plain={}}, default_preset="Plain"})
 assert(lookups == 0, "characters without palette entries are skipped")
 adapter.apply(character, "armor", nil, {groups={}, overrides={["0"]={materials={}}}}, armor_config)
-assert(lookups == 6 and armor_mesh.materials[0].values[2] == 0.9)
+assert(lookups == 1 and armor_mesh.materials[0].values[2] == 0.9, "only the affected part is scanned")
 local weapon_config = {default_preset="W", presets={W={palette={["1"]={blade={Metal=0.3}}}}}}
 adapter.apply(character, "weapon", {{mesh=mesh({"grip"})}, {mesh=weapon_mesh}}, {groups={}}, weapon_config)
 assert(weapon_mesh.materials[0].values[3] == 0.3, "weapon parts are object indices")
 S.equal(adapter.inspect(character, "armor", nil, "0", "cloth")[2], {name="Rough", type="float", value=0.9, original=0.5})
+local before_release = lookups
 adapter.apply(character, "armor", nil, {groups={}, overrides={}}, {presets={}})
 assert(armor_mesh.materials[0].values[2] == 0.5, "removing the preset restores the original")
+for _ = 1, 3 do adapter.apply(character, "armor", nil, {groups={}, overrides={}}, {presets={}}) end
+assert(lookups == before_release, "releasing the last override does not scan any part")
+local Compose = require("ArmorVariantManager_Core.Presets.Compose")
+S.equal(Compose.merge_into({}, armor_config.presets.Base), {}, "palette is not a visibility part")
 adapter.reset()
 
 -- 业务接口：写盘失败恢复原值；不支持调色的后端拒绝；覆盖保存沿用调色。

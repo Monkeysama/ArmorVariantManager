@@ -135,6 +135,7 @@ local frame_callbacks = {
         retain=function(seen)
             appearance.state:retain(seen)
             if dissolve then dissolve.retain(seen) end
+            if palette then palette.retain(seen) end
         end,
         update=app.workspace.update,
 }
@@ -145,4 +146,5 @@ re.on_frame(function()
 end)
 -- 脚本重置时播完溶解并还原材质变量，不留下半溶解的材质。
 if dissolve then re.on_script_reset(dissolve.finish) end
+if palette then re.on_script_reset(palette.reset) end
 re.on_draw_ui(draw)
