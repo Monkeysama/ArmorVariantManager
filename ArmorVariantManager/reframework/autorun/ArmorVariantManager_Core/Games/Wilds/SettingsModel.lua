@@ -15,6 +15,14 @@ function Model.new(deps)
             { id = "scanner_batch_size", label = "scanner_batch_size", type = "number",
                 default = defaults.scanner_batch_size, min = 10, max = 1000, step = 10, integer = true },
         } }
+    -- 界面切换的溶解过渡；条件规则的溶解由各规则自己的字段决定。
+    model.sections[#model.sections + 1] = { id = "dissolve", label = "ui_dissolve_title",
+        description = "ui_dissolve_desc", scope = "global", fields = {
+            { id = "ui_dissolve_enabled", label = "ui_dissolve_enabled", type = "boolean",
+                default = defaults.ui_dissolve_enabled },
+            { id = "ui_dissolve_time", label = "ui_dissolve_time", type = "number",
+                default = defaults.ui_dissolve_time, min = 0, max = 30, step = 0.1 },
+        } }
     local function preview()
         return deps.get_portrait_preview and deps.get_portrait_preview()
     end
@@ -50,7 +58,11 @@ function Model.new(deps)
     model.sections[#model.sections + 1] = { id = "preview", label = "preview_title", scope = "global", fields = fields }
     function model.on_saved(id)
         if id == "portrait_enabled" then return preview().set_enabled(config.portrait_enabled)
-        elseif id:match("^portrait_camera%.") then return preview().set_camera_settings(config.portrait_camera) end
+        elseif id:match("^portrait_camera%.") then return preview().set_camera_settings(config.portrait_camera)
+        elseif deps.transition and (id == "ui_dissolve_enabled" and not config.ui_dissolve_enabled
+            or id == "ui_dissolve_time" and config.ui_dissolve_time == 0) then
+            return deps.transition.finish_ui()
+        end
     end
     return model
 end
