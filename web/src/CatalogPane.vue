@@ -118,8 +118,6 @@ async function remove() {
           <span class="row-name" :title="row.name">{{ row.name }}</span><span class="row-tag">SKS</span>
         </button>
       </div>
-      <p v-else-if="snapshot.bodyId && !snapshot.weapon && !snapshot.selectionMode && !snapshot.suspended && snapshot.shapeKeys?.available"
-        class="empty-note">{{ t('sksNoGroups') }}</p>
     </div>
     <div v-if="!activeSks" class="pane-actions"><strong class="action-heading">{{ t('groupActions') }}</strong>
       <ElButton v-if="!snapshot.selectionMode" class="new-group-button" :disabled="disabled" @click="startGroup">{{ t('newGroup') }}</ElButton>

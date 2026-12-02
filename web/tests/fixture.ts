@@ -75,6 +75,7 @@ const initial: Snapshot = {
 let state = structuredClone(initial);
 const shapeKeyValues = new Map<string, Map<string, ShapeKeyOption>>();
 const shapeKeyFixture = new URLSearchParams(location.search).has('shape-keys');
+const emptyShapeKeyFixture = new URLSearchParams(location.search).has('empty-sks');
 function presetShapeKeyValues() {
   const id = JSON.stringify([state.group, state.selectedPreset]);
   if (!shapeKeyValues.has(id)) shapeKeyValues.set(id, new Map());
@@ -170,7 +171,7 @@ function snapshot() {
   const value = structuredClone(state);
   if (shapeKeyFixture && !state.weapon) {
     const values = presetShapeKeyValues();
-    value.shapeKeys = { available: true, editable: !!state.bodyId && !state.suspended, rows: [
+    value.shapeKeys = { available: true, editable: !!state.bodyId && !state.suspended, rows: emptyShapeKeyFixture ? [] : [
       { name: 'materials', available: true, options: ['A', 'B'], option: values.get('materials') },
       { name: 'Coat', available: true, options: ['Open', 'Closed'], option: values.get('Coat') },
       ...(values.has('旧版键组') ? [{ name: '旧版键组', available: false, options: [], option: values.get('旧版键组') }] : []),

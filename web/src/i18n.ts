@@ -31,7 +31,7 @@ const zh = {
   conditionTest: '游戏内测试', testHp: 'HP（%）', setHp: '设置 HP', testDamage: '受击测试（减少 25 HP）', noConditions: '当前装备没有可用条件。',
   applyValue: '保存', validNumber: '请输入有效数值',
   sksLink: 'SKS 键组联动', sksInherit: '不指定', sksOff: '关闭键组', sksMissingOption: '已失效',
-  sksNoGroups: '请在猎人的 SKS 捏脸配置里创建键组。', sksUnavailable: 'ShapeKeySystem 当前不可用。',
+  sksUnavailable: 'ShapeKeySystem 当前不可用。',
   sksBlocked: 'SKS 选择由其他插件控制',
   sksOptions: '选项', sksBinding: '绑定到', sksChoosePreset: '先选择一个已保存的防具预设。',
 };
@@ -66,7 +66,7 @@ const en: Record<Key, string> = {
   conditionTest: 'In-game test', testHp: 'HP (%)', setHp: 'Set HP', testDamage: 'Damage test (−25 HP)', noConditions: 'No conditions available for this equipment.',
   applyValue: 'Save', validNumber: 'Enter a valid number',
   sksLink: 'SKS key groups', sksInherit: 'No override', sksOff: 'Turn group off', sksMissingOption: 'Unavailable',
-  sksNoGroups: 'Create a key group in the hunter’s SKS sculpt configuration.', sksUnavailable: 'ShapeKeySystem is unavailable.',
+  sksUnavailable: 'ShapeKeySystem is unavailable.',
   sksBlocked: 'SKS selection controlled by',
   sksOptions: 'Options', sksBinding: 'Binding to', sksChoosePreset: 'Select a saved armor preset first.',
 };
