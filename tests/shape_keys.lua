@@ -53,28 +53,35 @@ S.equal(ShapeKeys.resolve({presets={}}, {}), {})
 S.equal(ShapeKeys.resolve(nil, {}), {})
 
 -- 假 SKS：记录调用，返回值与公开接口一致。
-local function fake_sks(options)
-    options = options or {}
-    local sks = {calls={}, listeners={}, picks={}, missing=options.missing or {}}
-    function sks.select_group_option(owner, group, option)
-        assert(owner == "ArmorVariantManager")
+local function fake_sks()
+    local sks = {calls={}, listeners={}, picks={}, missing={}, skipped={}}
+    local function hunter(opts) assert(opts and opts.actor == "", "use the local hunter while SKS edits an NPC") end
+    function sks.select_group_option(owner, group, option, opts)
+        hunter(opts)
+        assert(type(option) == "string" or math.type(option) == "integer")
         sks.calls[#sks.calls + 1] = {"select", group, option}
-        if sks.missing[group] then return false, "E_NOT_FOUND", "missing" end
+        if sks.missing[group] == option then return false, "E_NOT_FOUND", "missing" end
+        sks.owner = owner
         sks.picks[group] = option
         return true, nil, nil, {applied=true}
     end
-    if not options.no_clear then
-        function sks.clear_selection(owner)
-            sks.calls[#sks.calls + 1] = {"clear"}
-            sks.picks = {}
-            return true
-        end
+    function sks.clear_selection(owner, opts)
+        hunter(opts)
+        sks.calls[#sks.calls + 1] = {"clear"}
+        if sks.clear_failure then return false, "E_CLEAR" end
+        if sks.owner == owner then sks.owner, sks.picks = nil, {} end
+        return true
     end
     function sks.on(event, fn) sks.listeners[event] = fn; return 1 end
-    function sks.key_groups()
+    function sks.off(id) assert(id == 1); sks.listeners.scan = nil end
+    function sks.key_groups(opts)
+        hunter(opts)
         return {{name="Hair", value=2, options={"Short", "Long"}}, {name="Coat", value=0, options={"Open"}}, {name=""}}
     end
-    function sks.selection() return {owner="ArmorVariantManager", skipped={"Gone"}} end
+    function sks.selection(opts)
+        hunter(opts)
+        if sks.owner then return {owner=sks.owner, groups=S.copy(sks.picks), skipped=sks.skipped} end
+    end
     return sks
 end
 local function calls(sks)
@@ -92,9 +99,11 @@ S.equal(link.view(), {available=false, groups={}, sent={}, errors={}})
 current = fake_sks()
 link.push(nil)
 S.equal(calls(current), {}, "nil keeps SKS untouched")
-link.push({Hair="Long", Coat=0})
+link.push({Hair="Long", Coat=0.0})
 local first = calls(current)
 assert(#first == 2)
+S.equal(link.view().groups, {{name="Hair", options={"Short", "Long"}, value="Long"},
+    {name="Coat", options={"Open"}, value=0}})
 link.push({Hair="Long", Coat=0})
 S.equal(calls(current), {}, "unchanged groups are not resent")
 link.push({Hair="Short", Coat=0})
@@ -107,22 +116,58 @@ S.equal(calls(current), {{"clear"}})
 link.push({})
 S.equal(calls(current), {})
 
--- 没有 clear_selection 的旧版 SKS 发 0；失败的键组不发还原。
-current = fake_sks({no_clear=true, missing={Gone=true}})
-link.push({Hair="Long", Gone="X"})
+-- 新预设的选项被删除时，保留其他仍生效的键组，旧发型回到捏脸配置。
+current = fake_sks()
+link.push({Hair="Long", Coat="Open"})
 calls(current)
+current.missing.Hair = "Removed"
+link.push({Hair="Removed", Coat="Open"})
 local view = link.view()
-assert(view.available and view.errors.Gone == "E_NOT_FOUND" and view.sent.Hair == "Long")
-S.equal(view.groups, {{name="Hair", options={"Short", "Long"}, value="Long"}, {name="Coat", options={"Open"}, value=0}})
-link.push({Gone="X"})
-S.equal(calls(current), {{"select", "Hair", 0}})
-link.push({Gone="X"})
+assert(view.errors.Hair == "E_NOT_FOUND" and view.sent.Hair == nil)
+S.equal(current.picks, {Coat="Open"})
+S.equal(calls(current), {{"select", "Hair", "Removed"}, {"clear"}, {"select", "Coat", "Open"}})
+link.push({Hair="Removed", Coat="Open"})
 S.equal(calls(current), {}, "failed groups wait for the next SKS scan")
-current.missing.Gone = nil
+current.missing.Hair = nil
 current.listeners.scan()
-link.push({Gone="X"})
-S.equal(calls(current), {{"select", "Gone", "X"}})
-assert(link.view().errors.Gone == "E_NOT_FOUND", "groups SKS skipped are reported")
+link.push({Hair="Removed", Coat="Open"})
+S.equal(calls(current), {{"select", "Hair", "Removed"}})
+current.skipped = {"Hair"}
+assert(link.view().errors.Hair == "E_NOT_FOUND", "groups SKS skipped are reported")
+current.skipped = {}
+
+current.clear_failure = true
+link.push({Coat="Open"})
+assert(link.view().failure == "E_CLEAR" and current.picks.Hair == "Removed")
+current.clear_failure = false
+link.push({Coat="Open"})
+assert(link.view().failure == nil and current.picks.Hair == nil and current.picks.Coat == "Open")
+
+-- SKS 的选项记录按角色共享。已有其他来源或之后被其他来源接管时，AVM 等待对方释放。
+local active_api = current
+current = fake_sks()
+local hunter = {actor=""}
+assert(current.select_group_option("OtherPlugin", "OtherGroup", "Other", hunter))
+calls(current)
+link.push({Hair="Long"})
+link.push({})
+S.equal(calls(current), {}, "AVM must not take over or clear an existing foreign selection")
+S.equal(current.picks, {OtherGroup="Other"})
+assert(link.view().blockedBy == "OtherPlugin" and active_api.listeners.scan == nil)
+assert(current.clear_selection("OtherPlugin", hunter))
+calls(current)
+link.push({Hair="Long"})
+S.equal(calls(current), {{"select", "Hair", "Long"}})
+assert(current.select_group_option("OtherPlugin", "OtherGroup", "Other", hunter))
+calls(current)
+link.push({Hair="Short"})
+link.push({})
+S.equal(calls(current), {}, "AVM must not reclaim a foreign selection")
+assert(current.owner == "OtherPlugin" and current.picks.OtherGroup == "Other")
+assert(current.clear_selection("OtherPlugin", hunter))
+calls(current)
+link.push({Hair="Short"})
+S.equal(calls(current), {{"select", "Hair", "Short"}})
 
 -- SKS 重置换了接口表：全部重发。
 local replaced = fake_sks()
@@ -133,9 +178,20 @@ current = fake_sks()
 current.select_group_option = function() error("boom") end
 link.push({Hair="Long"})
 assert(link.view().errors.Hair == "E_CALL")
+current = {select_group_option=function() error("must not write without ownership and release APIs") end}
+assert(not link.available())
+link.push({Hair="Long"})
 
 -- 业务接口：设置写盘失败恢复原值，覆盖保存带上联动，本地猎人的解算结果。
 for _, game in ipairs({"Wilds", "Rise"}) do
+    local materials = require("ArmorVariantManager_Core.Games." .. game .. ".Presets")
+    local base = {["0"]={materials={cloth=true}}}
+    local linked = {["0"]={materials={cloth=false}}, sks={materials="Long", mesh_enabled=0}}
+    local expected = {["0"]={materials={cloth=false}}}
+    S.equal(materials.merge_into({}, linked), expected, game .. " manual material composition ignores SKS metadata")
+    S.equal(materials.merge(base, linked), expected, game .. " conditional material composition ignores SKS metadata")
+    S.equal(materials.merge_global_into({}, linked), expected, game .. " global material composition ignores SKS metadata")
+    S.equal(ShapeKeys.read(linked), {materials="Long", mesh_enabled=0})
     local normalized = require("ArmorVariantManager_Core.Config.Normalize").apply(S.copy(config),
         require("ArmorVariantManager_Core.Games." .. game .. ".Config"))
     S.equal(normalized.presets.Base.sks, config.presets.Base.sks, game .. " normalize keeps the field")
@@ -190,7 +246,11 @@ for _, game in ipairs({"Wilds", "Rise"}) do
     player = {}
 
     local pushes, pushed = 0, false
-    app.shape_keys = {push=function(want) pushes, pushed = pushes + 1, want end}
+    app.shape_keys = {available=function() return false end,
+        push=function(want) pushes, pushed = pushes + 1, want end}
+    app.update_shape_keys()
+    assert(pushes == 0, "without a compatible SKS API the frame skips the linkage")
+    app.shape_keys.available = function() return true end
     app.update_shape_keys()
     assert(pushes == 1 and pushed == nil, "new player object is not resolved yet")
     app.shape_keys.push = function() error("broken") end
@@ -201,7 +261,8 @@ for _, game in ipairs({"Wilds", "Rise"}) do
 end
 
 -- REFF：快照只读，操作走控制器的装备校验。
-local link_view = {available=true, groups={{name="Hair", options={"Long"}, value=0}}, sent={Hair="Long"}, errors={}}
+local link_view = {available=true, groups={{name="Hair", options={"Long"}, value=0}}, sent={Hair="Long"}, errors={},
+    blockedBy="OtherPlugin"}
 local writes = {}
 local reff = ReffShapeKeys.new({
     view=function() return link_view end,
@@ -211,6 +272,7 @@ local reff_config = {presets={A=with({Hair="Long"}), B={}}, groups={G={presets={
 local context = {id="armor", config=reff_config, group="", weapon=false, suspended=false}
 local snap = reff.snapshot(context)
 assert(snap.available and snap.editable and snap.reason == nil)
+assert(snap.blockedBy == "OtherPlugin")
 S.equal(snap.presets, {A={Hair="Long"}})
 context.group = "G"
 S.equal(reff.snapshot(context).presets, {C={Coat=0}})

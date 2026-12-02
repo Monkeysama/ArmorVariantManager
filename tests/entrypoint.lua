@@ -667,10 +667,17 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         do
             -- SKS 键组联动经真实入口：预设设置写入 JSON，本地猎人选中后每帧发送，取消后交还捏脸配置。
             local picks, cleared = {}, 0
+            local function hunter(opts) assert(opts and opts.actor=="") end
             _G.ShapeKeySystemAPI = {
-                select_group_option=function(_,group,option) picks[group]=option; return true end,
-                clear_selection=function() cleared=cleared+1; picks={}; return true end,
-                key_groups=function() return {{name="Hair",value=1,options={"Short","Long"}}} end,
+                select_group_option=function(_,group,option,opts)
+                    hunter(opts); picks[group]=option; return true
+                end,
+                clear_selection=function(_,opts) hunter(opts); cleared=cleared+1; picks={}; return true end,
+                key_groups=function(opts) hunter(opts); return {{name="Hair",value=1,options={"Short","Long"}}} end,
+                selection=function(opts)
+                    hunter(opts)
+                    if next(picks) then return {owner="ArmorVariantManager",groups=S.copy(picks)} end
+                end,
             }
             send("group",{name=""})
             send("save",{name="Linked"})

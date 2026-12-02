@@ -213,14 +213,16 @@ function App.new(options)
         if not config then return {} end
         local context = appearance.state:peek(tostring(character), "armor", id, config)
         if not context then return nil end
-        return ShapeKeys.resolve(config, context.groups, context.targets)
+        return ShapeKeys.resolve(config, context.groups, context.targets, appearance.groups[id])
     end
 
     -- 联动是可选能力：出错后停止推送并保留原因给界面，不影响材质应用。
     function app.update_shape_keys()
         local link = app.shape_keys
         if not link or link.failure then return end
-        local ok, reason = pcall(function() link.push(app.shape_key_selection()) end)
+        local ok, reason = pcall(function()
+            if link.available() then link.push(app.shape_key_selection()) end
+        end)
         if not ok then link.failure = tostring(reason) end
     end
 

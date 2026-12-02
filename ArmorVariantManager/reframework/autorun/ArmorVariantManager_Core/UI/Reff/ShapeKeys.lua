@@ -11,12 +11,12 @@ function ReffShapeKeys.new(deps)
     --   reason     不可编辑的原因键：sks_missing / armor_only / unavailable
     --   groups     SKS 当前捏脸配置的键组 { name, options, value }
     --   presets    当前分组中带联动设置的预设 { [预设名] = { [键组] = 选项名 | 0 } }
-    --   sent / errors / failure  见 ShapeKeyLink.view
+    --   sent / errors / failure / blockedBy  见 ShapeKeyLink.view
     function self.snapshot(context)
         local view = deps.view()
         local armor = context.id ~= nil and not context.weapon and not context.suspended
         local result = { available = view.available, editable = view.available and armor, groups = view.groups,
-            presets = {}, sent = view.sent, errors = view.errors, failure = view.failure }
+            presets = {}, sent = view.sent, errors = view.errors, failure = view.failure, blockedBy = view.blockedBy }
         if not view.available then result.reason = "sks_missing"
         elseif not armor then result.reason = context.weapon and "armor_only" or "unavailable" end
         local owner = armor and context.config and (context.group == "" and context.config

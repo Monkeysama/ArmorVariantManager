@@ -70,19 +70,20 @@ local function find(owner, name, fallback)
 end
 
 -- 与 Selection.compose 的覆盖顺序一致：主列表、普通组、规则目标、全局组，后写的键组覆盖先写的。
--- groups 是角色解算后的各组预设名，targets 是本次条件规则命中的预设名（可省略）。
-function ShapeKeys.resolve(config, groups, targets)
+-- 主列表和普通组取手动基线，全局组取角色解算后的选择（含规则替换）。
+function ShapeKeys.resolve(config, groups, targets, manual)
     local result = {}
     if type(config) ~= "table" then return result end
     groups = groups or {}
+    manual = manual or groups
     local function merge(preset)
         for group, option in pairs(ShapeKeys.read(preset)) do result[group] = option end
     end
     local order = ordered_groups(config)
-    merge(find(config, groups[""], true))
+    merge(find(config, manual[""], true))
     for _, name in ipairs(order) do
         local group = config.groups[name]
-        if not group.is_global then merge(find(group, groups[name], true)) end
+        if not group.is_global then merge(find(group, manual[name], true)) end
     end
     if targets then
         merge(find(config, targets[""], false))
