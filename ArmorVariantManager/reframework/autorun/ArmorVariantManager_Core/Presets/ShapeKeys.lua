@@ -19,6 +19,23 @@ function ShapeKeys.read(preset)
     return result
 end
 
+-- 保留已失效的绑定行，方便在界面取消关联。
+function ShapeKeys.editor_rows(groups, values)
+    local rows, available, missing = {}, {}, {}
+    for _, group in ipairs(groups) do
+        rows[#rows + 1] = {name=group.name, options=group.options, available=true, option=values[group.name]}
+        available[group.name] = true
+    end
+    for name in pairs(values) do
+        if not available[name] then missing[#missing + 1] = name end
+    end
+    table.sort(missing)
+    for _, name in ipairs(missing) do
+        rows[#rows + 1] = {name=name, options={}, available=false, option=values[name]}
+    end
+    return rows
+end
+
 -- option 为 nil 时移除该键组；字段清空后删除，保持未使用联动的预设与旧格式一致。
 function ShapeKeys.set(preset, group, option)
     if type(preset) ~= "table" then return false, "预设不存在" end

@@ -1,4 +1,4 @@
-import type { ConditionDefinition, ConditionField, ConditionNode, ConditionRule, Conditions, ConditionTarget, Documentation, DocumentationEntry, DocumentationSection, Imports, Material, Part, SettingField, Settings, SettingsSection, Snapshot } from './types';
+import type { ConditionDefinition, ConditionField, ConditionNode, ConditionRule, Conditions, ConditionTarget, Documentation, DocumentationEntry, DocumentationSection, Imports, Material, Part, SettingField, Settings, SettingsSection, ShapeKeyRow, Snapshot } from './types';
 
 function list<T>(value: unknown, field: string): T[] {
   if (Array.isArray(value)) return value;
@@ -7,12 +7,16 @@ function list<T>(value: unknown, field: string): T[] {
   throw new Error(`Invalid snapshot: ${field} must be an array`);
 }
 export function normalizeSnapshot(value: Snapshot): Snapshot {
+  const shapeKeys = value.shapeKeys;
   return {
     ...value,
     backupPending: value.backupPending ?? false,
     canImport: value.canImport ?? false,
     conditions: value.conditions ? normalizeConditions(value.conditions) : null,
     ...(value.settings !== undefined ? { settings: normalizeSettings(value.settings) } : {}),
+    ...(shapeKeys ? { shapeKeys: { ...shapeKeys, rows: list<ShapeKeyRow>(shapeKeys.rows ?? null, 'shapeKeys.rows').map(row => ({
+      ...row, options: list<string>(row.options, 'shapeKeys.options'),
+    })) } } : {}),
     groups: list(value.groups, 'groups'),
     presets: list(value.presets, 'presets'),
     parts: list<Part>(value.parts, 'parts').map(part => ({

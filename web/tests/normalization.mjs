@@ -25,6 +25,14 @@ test('preserves material ownership and read-only state without requiring new fie
   assert.deepEqual(result.parts[0].materials, materials);
 });
 
+test('normalizes SKS editor rows from Lua and preserves an explicit off option', () => {
+  const base = { groups: [], presets: [], parts: [] };
+  assert.equal(normalizeSnapshot(base).shapeKeys, undefined);
+  assert.deepEqual(normalizeSnapshot({ ...base, shapeKeys: { available: true, rows: null } }).shapeKeys.rows, []);
+  const shapeKeys = { available: true, editable: true, rows: [{ name: 'old', available: false, options: {}, option: 0 }] };
+  assert.deepEqual(normalizeSnapshot({ ...base, shapeKeys }).shapeKeys.rows, [{ name: 'old', available: false, options: [], option: 0 }]);
+});
+
 test('normalizes import lists and preserves display names, backup markers and exact action paths', () => {
   const snapshot = { groups: [], presets: [], parts: [] };
   assert.equal(normalizeSnapshot(snapshot).canImport, false);

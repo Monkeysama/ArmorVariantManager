@@ -2,6 +2,7 @@
 import { computed, shallowRef, watch } from 'vue';
 import { ElButton, ElCheckbox, ElInput, ElTag } from '@reff/ui';
 import ImportPresetPane from './ImportPresetPane.vue';
+import ShapeKeyEditor from './ShapeKeyEditor.vue';
 import type { Imports, Perform, Snapshot } from './types';
 import type { Translate } from './i18n';
 import { useCatalogSort, type CatalogList } from './useCatalogSort';
@@ -149,6 +150,10 @@ async function remove() {
       </div>
 
     </form>
+    <ShapeKeyEditor v-if="snapshot.bodyId && !snapshot.weapon && !snapshot.selectionMode && selected
+      && snapshot.shapeKeys && (snapshot.shapeKeys.available || snapshot.shapeKeys.rows.length)"
+      :editor="snapshot.shapeKeys" :preset="selected.name" :group="snapshot.group"
+      :disabled="disabled || snapshot.suspended" :perform="perform" :t="t" />
     <Teleport to="#file-tools"><ImportPresetPane v-if="snapshot.game === 'Rise' && snapshot.canImport" :snapshot="snapshot" :busy="busy" :perform="perform" :load-imports="loadImports" :t="t" @imported="presetName = ''" />
 <ElButton :disabled="disabled" @click="perform({ kind: 'find' })">{{ t('find') }}</ElButton></Teleport>
   </section>

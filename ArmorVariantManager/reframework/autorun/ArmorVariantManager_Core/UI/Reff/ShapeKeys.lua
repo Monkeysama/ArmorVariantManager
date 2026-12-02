@@ -11,6 +11,7 @@ function ReffShapeKeys.new(deps)
     --   reason     不可编辑的原因键：sks_missing / armor_only / unavailable
     --   groups     SKS 当前捏脸配置的键组 { name, options, value }
     --   presets    当前分组中带联动设置的预设 { [预设名] = { [键组] = 选项名 | 0 } }
+    --   rows       当前所选预设的编辑行，包含已失效的绑定
     --   sent / errors / failure / blockedBy  见 ShapeKeyLink.view
     function self.snapshot(context)
         local view = deps.view()
@@ -25,6 +26,8 @@ function ReffShapeKeys.new(deps)
             local values = ShapeKeys.read(preset)
             if next(values) then result.presets[name] = values end
         end
+        local selected = owner and owner.presets and owner.presets[context.selected]
+        result.rows = selected and ShapeKeys.editor_rows(view.groups, result.presets[context.selected] or {}) or {}
         return result
     end
 

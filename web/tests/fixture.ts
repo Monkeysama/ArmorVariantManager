@@ -1,4 +1,4 @@
-import type { ConditionAction, ConditionDefinition, ConditionField, ConditionRule, Conditions, ImportFile, Snapshot } from '../src/types';
+import type { ConditionAction, ConditionDefinition, ConditionField, ConditionRule, Conditions, ImportFile, ShapeKeyOption, Snapshot } from '../src/types';
 import { settingsFor } from './settings-schema';
 import { documentationFor } from './documentation-fixture';
 
@@ -73,6 +73,14 @@ const initial: Snapshot = {
   })), theme: 'white', language: 'zh-CN', selectionMode: false, selectionGlobal: false, pending: {}, conditions: wildsConditions(), settings: settingsFor('Wilds'),
 };
 let state = structuredClone(initial);
+const shapeKeyValues = new Map<string, Map<string, ShapeKeyOption>>();
+const shapeKeyFixture = new URLSearchParams(location.search).has('shape-keys');
+function presetShapeKeyValues() {
+  const id = JSON.stringify([state.group, state.selectedPreset]);
+  if (!shapeKeyValues.has(id)) shapeKeyValues.set(id, new Map());
+  return shapeKeyValues.get(id)!;
+}
+if (shapeKeyFixture) presetShapeKeyValues().set('旧版键组', '已移除的选项');
 const scalePreferences = new Map<string, boolean>();
 const previewFixture = new URLSearchParams(location.search).has('preview');
 const previewSeam = new URLSearchParams(location.search).has('preview-seam');
@@ -160,6 +168,13 @@ for (const [type, counter] of [['dragstart', 'nativeDragStarts'], ['gotpointerca
 const wait = (delay = 120) => new Promise(resolve => setTimeout(resolve, delay));
 function snapshot() {
   const value = structuredClone(state);
+  if (shapeKeyFixture && !state.weapon) {
+    const values = presetShapeKeyValues();
+    value.shapeKeys = { available: true, editable: !!state.bodyId && !state.suspended, rows: [
+      { name: 'materials', available: true, options: ['A', 'B'], option: values.get('materials') },
+      ...(values.has('旧版键组') ? [{ name: '旧版键组', available: false, options: [], option: values.get('旧版键组') }] : []),
+    ] };
+  }
   const scale = value.settings!.sections.flatMap(section => section.fields).find(field => field.id === 'reff_scale_with_panel')!;
   scale.value = scalePreferences.get(value.game + ':' + value.theme) ?? ['white', 'black', 'glass'].includes(value.theme);
   if (catalogFixture) {
@@ -249,6 +264,12 @@ function applyCondition(request: ConditionAction) {
     const kind = params.kind as string;
     if (!['theme', 'mode', 'setting'].includes(kind) && params.bodyId !== state.bodyId) throw new Error('装备已变化，请重试');
     if (kind === 'condition') applyCondition(params as unknown as ConditionAction);
+    else if (kind === 'shape-key' && shapeKeyFixture) {
+      if (state.weapon || params.group !== state.group || params.preset !== state.selectedPreset) throw new Error('装备或分组已变化');
+      const group = String(params.keyGroup);
+      if (params.option === undefined) presetShapeKeyValues().delete(group);
+      else presetShapeKeyValues().set(group, params.option as ShapeKeyOption);
+    }
     else if (kind === 'theme') state.theme = params.value as Snapshot['theme'];
     else if (kind === 'setting') {
       const field = state.settings!.sections.flatMap(section => section.fields).find(field => field.id === params.id);

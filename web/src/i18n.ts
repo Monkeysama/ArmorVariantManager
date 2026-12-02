@@ -30,6 +30,9 @@ const zh = {
   chainNodes: '链式节点', chainNode: '节点', addNode: '新增节点', removeNode: '移除节点', nodeDuration: '持续时间（秒）', noNodes: '添加节点，按顺序设置每一步的持续时间与目标。',
   conditionTest: '游戏内测试', testHp: 'HP（%）', setHp: '设置 HP', testDamage: '受击测试（减少 25 HP）', noConditions: '当前装备没有可用条件。',
   applyValue: '保存', validNumber: '请输入有效数值',
+  sksLink: 'SKS 键组联动', sksInherit: '不指定', sksOff: '关闭键组', sksMissingOption: '已失效',
+  sksNoGroups: '请在猎人的 SKS 捏脸配置里创建键组。', sksUnavailable: 'ShapeKeySystem 当前不可用。',
+  sksBlocked: 'SKS 选择由其他插件控制',
 };
 type Key = keyof typeof zh;
 const en: Record<Key, string> = {
@@ -61,6 +64,9 @@ const en: Record<Key, string> = {
   chainNodes: 'Chain nodes', chainNode: 'Node', addNode: 'Add node', removeNode: 'Remove node', nodeDuration: 'Duration (seconds)', noNodes: 'Add nodes to set the duration and targets for each step.',
   conditionTest: 'In-game test', testHp: 'HP (%)', setHp: 'Set HP', testDamage: 'Damage test (−25 HP)', noConditions: 'No conditions available for this equipment.',
   applyValue: 'Save', validNumber: 'Enter a valid number',
+  sksLink: 'SKS key groups', sksInherit: 'No override', sksOff: 'Turn group off', sksMissingOption: 'Unavailable',
+  sksNoGroups: 'Create a key group in the hunter’s SKS sculpt configuration.', sksUnavailable: 'ShapeKeySystem is unavailable.',
+  sksBlocked: 'SKS selection controlled by',
 };
 export type Translate = (key: Key) => string;
 export function useText(snapshot: Ref<Snapshot | null>) {

@@ -9,6 +9,7 @@ function Presets.new(app, view)
     local get_ground_clipping_settings = app.height and app.height.get
     local set_ground_clipping_settings = app.height and app.height.set
     local manual_import = app.manual_import
+    local draw_shape_keys = require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys").new(app)
     local manual_selector = {files={}, names={}, index=1, open=false, error=""}
     local function draw_manual_import(body_id)
         if not manual_import or state.weapon then return end
@@ -283,6 +284,7 @@ function Presets.new(app, view)
                 if view.auto_find_log ~= "" then imgui.text_colored(view.auto_find_log, 0xFF00FFFF) end
             end
             draw_manual_import(body_id)
+            draw_shape_keys(body_id)
 
             -- 陷地修复放在预设、分组及自动查找按钮和结果提示下方。
             if app.height and not state.weapon then

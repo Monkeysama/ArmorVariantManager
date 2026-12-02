@@ -258,6 +258,38 @@ for _, game in ipairs({"Wilds", "Rise"}) do
     assert(app.shape_keys.failure and app.shape_keys.failure:find("broken"))
     app.shape_keys.push = function() error("must stay stopped") end
     app.update_shape_keys()
+
+    local Editor = require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys")
+    local draw = Editor.new(app)
+    app.workspace.state.presets, app.workspace.state.preset_index = {"Plain"}, 1
+    app.shape_keys = ShapeKeyLink.new({api=function() return fake_sks() end})
+    local previous_imgui = imgui
+    local choice, shown, ui_error
+    imgui = {
+        tree_node=function(label) return label == "sks_link##sks_editor" end,
+        tree_pop=function() end, text=function() end, set_next_item_width=function() end,
+        text_colored=function(message) ui_error = message end,
+        combo=function(label, index, labels)
+            if label == "##sks_option_1" then
+                shown = labels[index]
+                return choice ~= nil, choice or index
+            end
+            return false, index
+        end,
+    }
+    choice = 4; draw(body)
+    assert(cfg.presets.Plain.sks.Hair == "Long" and shown == "sks_inherit")
+    fail = true
+    choice = 2; draw(body)
+    assert(cfg.presets.Plain.sks.Hair == "Long" and shown == "Long" and ui_error == "sks_save_failed")
+    fail = false
+    draw(body); assert(cfg.presets.Plain.sks.Hair == 0)
+    choice = 1; draw(body); assert(cfg.presets.Plain.sks == nil)
+    cfg.presets.Plain.sks = {Removed="Old"}
+    app.shape_keys = {available=function() return false end, view=function() return {available=false, groups={}} end}
+    draw(body)
+    assert(shown == "Old · sks_missing_option" and cfg.presets.Plain.sks == nil)
+    imgui = previous_imgui
 end
 
 -- REFF：快照只读，操作走控制器的装备校验。
@@ -269,13 +301,16 @@ local reff = ReffShapeKeys.new({
     set=function(name, group, option, id) writes[#writes + 1] = {name, group, option, id}; return true end,
 })
 local reff_config = {presets={A=with({Hair="Long"}), B={}}, groups={G={presets={C=with({Coat=0})}}}}
-local context = {id="armor", config=reff_config, group="", weapon=false, suspended=false}
+local context = {id="armor", config=reff_config, group="", selected="A", weapon=false, suspended=false}
 local snap = reff.snapshot(context)
 assert(snap.available and snap.editable and snap.reason == nil)
 assert(snap.blockedBy == "OtherPlugin")
 S.equal(snap.presets, {A={Hair="Long"}})
-context.group = "G"
-S.equal(reff.snapshot(context).presets, {C={Coat=0}})
+S.equal(snap.rows, {{name="Hair", available=true, options={"Long"}, option="Long"}})
+context.group, context.selected = "G", "C"
+snap = reff.snapshot(context)
+S.equal(snap.presets, {C={Coat=0}})
+S.equal(snap.rows[2], {name="Coat", available=false, options={}, option=0})
 context.weapon = true
 snap = reff.snapshot(context)
 assert(not snap.editable and snap.reason == "armor_only")
