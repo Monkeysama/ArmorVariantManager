@@ -27,14 +27,25 @@ const heightUnavailableReason = computed(() => {
   const reason = fields[0]?.reason;
   return reason && fields.every((field) => field.disabled && field.reason === reason) ? reason : undefined;
 });
+const filter = computed(() => query.value.trim().toLowerCase());
 const shown = computed(() => {
-  const filter = query.value.trim().toLowerCase();
   return props.snapshot.parts.filter(
     (part) =>
       (selectedIndex.value === null || part.index === selectedIndex.value) &&
-      (!filter || part.materials.some((material) => material.name.toLowerCase().includes(filter))),
+      (!filter.value || part.materials.some((material) => material.name.toLowerCase().includes(filter.value))),
   );
 });
+watch([() => props.canTune, () => props.tuning, shown], () => {
+  if (!props.canTune || props.tuning) return;
+  for (const part of shown.value) {
+    if (!part.available) continue;
+    const first = part.materials.find(material => material.editable !== false && material.name.toLowerCase().includes(filter.value));
+    if (first) {
+      emit('tune', part.index, first.name);
+      return;
+    }
+  }
+}, { flush: 'post' });
 </script>
 <template>
   <section class="materials-pane">

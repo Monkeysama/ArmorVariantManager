@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId } from 'vue';
-import { ElButton } from '@reff/ui';
+import { ElButton, ElColorPicker } from '@reff/ui';
 import type { Translate } from './i18n';
 import type { PaletteComponent, PaletteParameter, PaletteValue } from './types';
 
@@ -12,7 +12,8 @@ const props = defineProps<{
   t: Translate;
 }>();
 const id = useId();
-const components = ['x', 'y', 'z', 'w'] as const;
+const rgbComponents = ['x', 'y', 'z'] as const;
+const components = [...rgbComponents, 'w'] as const;
 const drafts = shallowRef<Partial<Record<'scalar' | PaletteComponent, string>>>({});
 const invalid = shallowRef(false);
 const edited = computed(() => Object.keys(drafts.value).length > 0);
@@ -25,6 +26,21 @@ const entries = computed(() => {
   return components.map((component, index) => ({ key: component, component,
     saved: vector?.[component], baseline: Array.isArray(baseline) ? baseline[index] : undefined }));
 });
+const color = computed(() => '#' + entries.value.slice(0, 3).map(entry => {
+  const value = Number(drafts.value[entry.key] ?? entry.saved ?? entry.baseline ?? 0);
+  const channel = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+  return Math.round(channel * 255).toString(16).padStart(2, '0');
+}).join(''));
+function chooseColor(value: string | null) {
+  if (!value || !/^#[0-9a-f]{6}$/i.test(value)) return;
+  const next = { ...drafts.value };
+  rgbComponents.forEach((component, index) => {
+    const start = 1 + index * 2;
+    next[component] = String(Number((parseInt(value.slice(start, start + 2), 16) / 255).toFixed(5)));
+  });
+  drafts.value = next;
+  invalid.value = false;
+}
 function label(component?: PaletteComponent) {
   return component ? props.param.name + ' ' + component.toUpperCase() : props.param.name;
 }
@@ -62,14 +78,20 @@ async function remove(key: 'scalar' | PaletteComponent, component?: PaletteCompo
 </script>
 
 <template>
-  <form class="palette-parameter" :aria-labelledby="id + '-name'" @submit.prevent="submit">
+  <form class="palette-parameter" :class="{ 'has-color': param.type === 'float4' }" :aria-labelledby="id + '-name'" @submit.prevent="submit">
     <div class="parameter-name">
       <strong :id="id + '-name'">{{ param.name }}</strong>
       <ElButton v-if="edited" native-type="submit" :disabled="busy">{{ t('applyValue') }}</ElButton>
     </div>
     <div class="parameter-values" :class="{ 'parameter-vector': param.type === 'float4' }">
+      <div v-if="param.type === 'float4'" class="parameter-color">
+        <ElColorPicker class="parameter-swatch" :model-value="color" color-format="hex" append-to=".avm"
+          popper-class="palette-color-popover" :persistent="false"
+          :aria-label="t('paletteColor') + ' · ' + param.name" :disabled="busy" @change="chooseColor" />
+        <label :for="id + '-x'">X</label>
+      </div>
       <div v-for="entry in entries" :key="entry.key" class="parameter-value" :class="{ overridden: entry.saved !== undefined }">
-        <label v-if="entry.component" :for="id + '-' + entry.key">{{ entry.component.toUpperCase() }}</label>
+        <label v-if="entry.component && entry.component !== 'x'" :for="id + '-' + entry.key">{{ entry.component.toUpperCase() }}</label>
         <div class="parameter-input">
           <input :id="id + '-' + entry.key" type="text" inputmode="decimal" spellcheck="false"
             :aria-label="label(entry.component)" :aria-invalid="invalid && drafts[entry.key] !== undefined ? true : undefined"
@@ -90,14 +112,22 @@ async function remove(key: 'scalar' | PaletteComponent, component?: PaletteCompo
 </template>
 
 <style scoped>
-.palette-parameter { display: grid; grid-template-columns: minmax(8em, 35%) minmax(0, 1fr); min-height: 38px;
+.palette-parameter { --palette-swatch-size: min(var(--avm-control-height), 2em);
+  --palette-leading: calc(var(--palette-swatch-size) + 1.4em + 7px);
+  display: grid; grid-template-columns: minmax(8em, 35%) minmax(0, 1fr); min-height: 38px;
   align-items: center; padding: 5px 0; gap: 6px 12px; border-bottom: 1px solid var(--avm-line); }
 .parameter-name { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; min-width: 0; overflow-wrap: anywhere; }
 .parameter-name strong { font-weight: 500; }
 .parameter-values { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 5px; }
-.parameter-vector { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.parameter-vector { position: relative; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .parameter-value { display: flex; min-width: 0; align-items: center; gap: 4px; color: var(--avm-muted); font-variant-numeric: tabular-nums; }
-.parameter-value label { font-size: var(--reff-font-size-xs, 12px); }
+.has-color .parameter-name { padding-inline-end: calc(var(--palette-leading) - 12px); }
+.parameter-color { position: absolute; inset-inline-end: 100%; inset-block-start: 0; margin-inline-end: 4px;
+  display: flex; gap: 4px; align-items: center; min-height: calc(var(--avm-control-height) + 2px); }
+.parameter-swatch { height: var(--palette-swatch-size); }
+.parameter-swatch :deep(.el-color-picker__trigger) { width: var(--palette-swatch-size); height: var(--palette-swatch-size); padding: 2px; }
+:global(.palette-color-popover .el-color-dropdown__link-btn) { display: none; }
+.parameter-color label, .parameter-value label { font-size: var(--reff-font-size-xs, 12px); color: var(--avm-muted); }
 .parameter-input { display: flex; flex: 1; min-width: 0; align-items: stretch; background: var(--avm-bg); border: 1px solid var(--avm-line); border-radius: 2px; }
 .parameter-input:focus-within { box-shadow: inset 0 0 0 1px var(--avm-ink); }
 .overridden .parameter-input { border-color: var(--avm-muted); }
@@ -112,12 +142,16 @@ async function remove(key: 'scalar' | PaletteComponent, component?: PaletteCompo
 @container (max-width: 33em) {
   .palette-parameter { grid-template-columns: minmax(0, 1fr); }
   .parameter-name { justify-content: space-between; }
+  .has-color .parameter-name { padding-inline-end: 0; }
+  .parameter-values { margin-inline-start: var(--palette-leading); }
 }
 @container (max-width: 21em) {
   .parameter-vector { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 500px) {
   .palette-parameter { grid-template-columns: minmax(0, 1fr); }
+  .has-color .parameter-name { padding-inline-end: 0; }
+  .parameter-values { margin-inline-start: var(--palette-leading); }
   .parameter-vector { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>

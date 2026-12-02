@@ -93,7 +93,8 @@ function tuneMaterial(part: number, material: string) {
   paletteTarget.value = { bodyId: current.bodyId, part, material };
 }
 watch([() => snapshot.value?.bodyId, () => snapshot.value?.weapon, () => snapshot.value?.group,
-  () => snapshot.value?.selectedPreset, () => tab.value, paletteReady], () => { paletteTarget.value = null; });
+  () => snapshot.value?.selectedPreset, paletteReady], () => { paletteTarget.value = null; });
+watch(tab, value => { if (value !== 'parts') setPaletteMode(false); });
 watch(paletteTargetAvailable, available => { if (!available) paletteTarget.value = null; });
 watch(paletteAvailable, available => { if (!available) setPaletteMode(false); });
 const restoreConfirmation = shallowRef(false);
@@ -146,7 +147,7 @@ async function dismissBackup() {
           </div>
           <MaterialPalette v-if="paletteTarget" :target="paletteTarget" :part-label="palettePart?.label" :group="snapshot.group"
             :preset="snapshot.selectedPreset" :values="paletteValues" :busy="busy" :load="loadPalette" :perform="perform" :t="t"
-            @back="paletteTarget = null" />
+            @back="setPaletteMode(false)" />
         </div>
       </template>
       </div>

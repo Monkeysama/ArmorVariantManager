@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue';
+import { computed, shallowRef, watch } from 'vue';
 import { ElButton, ElCheckbox, ElTag } from '@reff/ui';
 import type { Part, Material, Perform, Snapshot } from './types';
 import type { Translate } from './i18n';
@@ -10,6 +10,7 @@ const props = defineProps<{ snapshot: Snapshot; busy: boolean; perform: Perform;
 const emit = defineEmits<{ tune: [material: string] }>();
 
 const collapsed = shallowRef(false);
+watch(() => props.tuning, material => { if (material !== null) collapsed.value = false; });
 const disabled = computed(() => props.busy || !props.snapshot.bodyId || !props.part.available);
 const materials = computed(
   () => props.part.materials.filter((item) => item.name.toLowerCase().includes(props.query.trim().toLowerCase())) ?? [],

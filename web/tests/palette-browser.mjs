@@ -31,9 +31,14 @@ test('tuning is opt-in and switching the workspace preserves the preset', async 
   assert.equal(await leather.count(), 0);
   assert.deepEqual((await fixtureStatus(page)).paletteReads, []);
   await mode.click();
-  await leather.waitFor();
-  await groups.waitFor();
-  await presets.waitFor();
+  const first = page.getByRole('button', { name: 'head_body_leather', exact: true });
+  await page.getByRole('region', { name: '材质参数 · head_body_leather', exact: true }).waitFor();
+  assert.equal(await first.getAttribute('aria-pressed'), 'true');
+  assert.equal((await fixtureStatus(page)).paletteReads[0].material, 'head_body_leather');
+  const indexed = await page.locator('.material-picker button').allTextContents();
+  assert.deepEqual(indexed.slice(0, 5), [
+    'head_body_leather', 'head_body_lining', 'head_cape_outer', 'head_metal_trim', 'head_guild_emblem',
+  ]);
   await leather.click();
   await editor.getByRole('textbox', { name: 'BaseColor X', exact: true }).waitFor();
   await groups.waitFor({ state: 'hidden' });
@@ -44,13 +49,18 @@ test('tuning is opt-in and switching the workspace preserves the preset', async 
   assert.equal(await editor.getByRole('combobox').count(), 0);
   await editor.getByRole('textbox', { name: 'Roughness', exact: true }).waitFor();
   await editor.getByRole('textbox', { name: 'EmissiveIntensity', exact: true }).waitFor();
+  assert.deepEqual(await editor.locator('.parameter-name strong').allTextContents(),
+    ['BaseColor', 'Roughness', 'EmissiveIntensity']);
   assert.ok(await page.getByRole('checkbox', { name: '显示材质 · body_leather' }).isChecked());
   assert.deepEqual((await fixtureStatus(page)).calls, [], 'picking a material must not toggle visibility');
   await editor.getByRole('button', { name: '返回分组', exact: true }).click();
   await groups.waitFor();
   await presets.locator('[data-sort-name="无外套"] button[aria-pressed="true"]').waitFor();
-  await leather.click();
+  assert.equal(await mode.getByRole('checkbox').isChecked(), false);
+  await page.getByRole('button', { name: '身体', exact: true }).click();
+  await mode.click();
   await editor.waitFor();
+  assert.equal(await leather.getAttribute('aria-pressed'), 'true');
   await mode.click();
   await editor.waitFor({ state: 'hidden' });
   await presets.waitFor();
@@ -98,6 +108,7 @@ test('edits all visible parameters and batches the changed vector components', a
   assert.equal(Object.hasOwn(removed, 'value'), false);
   await editor.getByRole('button', { name: '返回分组' }).click();
   await page.locator('[data-sort-name="内衬"] button').click();
+  await mode.click();
   await leather.click();
   await y.waitFor();
   assert.equal(await y.inputValue(), '0.5');
@@ -110,10 +121,9 @@ test('edits all visible parameters and batches the changed vector components', a
 
 test('switches materials during a slow read and fits the narrow layout', async t => {
   const { page, mode } = await open(t, 390);
-  await mode.click();
   await page.getByRole('button', { name: 'Slow next palette', exact: true }).click();
+  await mode.click();
   const leather = page.getByRole('button', { name: 'body_leather', exact: true });
-  await leather.click();
   await page.getByRole('button', { name: 'body_lining', exact: true }).click();
   const lining = page.getByRole('region', { name: '材质参数 · body_lining', exact: true });
   await lining.getByText('此材质没有可调参数。').waitFor();
@@ -131,3 +141,43 @@ test('switches materials during a slow read and fits the narrow layout', async t
   await mode.waitFor({ state: 'hidden' });
   await editor.waitFor({ state: 'hidden' });
 });
+
+
+for (const width of [1280, 390]) {
+  test(`color picker edits RGB independently of W and aligns the X input at ${width}px`, async t => {
+    const { page, mode } = await open(t, width);
+    await page.getByRole('button', { name: '身体', exact: true }).click();
+    await mode.click();
+    const editor = page.getByRole('region', { name: '材质参数 · body_leather', exact: true });
+    const box = name => editor.getByRole('textbox', { name, exact: true });
+    const x = box('BaseColor X');
+    await x.waitFor();
+    const picker = editor.getByRole('button', { name: '选择颜色 · BaseColor', exact: true });
+    const pickerBounds = await picker.boundingBox();
+    const xBounds = await x.boundingBox();
+    const scalarBounds = await box('Roughness').boundingBox();
+    assert.ok(pickerBounds && xBounds && scalarBounds);
+    assert.ok(pickerBounds.x + pickerBounds.width <= xBounds.x);
+    assert.ok(Math.abs(xBounds.x - scalarBounds.x) <= 1, 'X and scalar inputs share a left edge');
+    const w = box('BaseColor W');
+    await w.fill('0.37');
+    await w.press('Enter');
+    await editor.getByRole('button', { name: '取消覆盖 · BaseColor W', exact: true }).waitFor();
+
+    await picker.click();
+    const dropdown = page.locator('.el-color-picker__panel:visible');
+    const hex = dropdown.locator('.el-color-dropdown__value input');
+    await hex.fill('#336699');
+    await dropdown.locator('.el-color-dropdown__btn').click();
+    await dropdown.waitFor({ state: 'hidden' });
+    assert.equal(await x.inputValue(), '0.2');
+    assert.equal(await box('BaseColor Y').inputValue(), '0.4');
+    assert.equal(await box('BaseColor Z').inputValue(), '0.6');
+    assert.equal(await w.inputValue(), '0.37');
+    assert.equal((await fixtureStatus(page)).calls.length, 1, 'color selection only changes the draft');
+    await x.press('Enter');
+    await editor.getByRole('button', { name: '取消覆盖 · BaseColor X', exact: true }).waitFor();
+    assert.deepEqual((await fixtureStatus(page)).calls.at(-1).value, { x: 0.2, y: 0.4, z: 0.6 });
+    assert.equal(await w.inputValue(), '0.37');
+  });
+}

@@ -112,6 +112,8 @@ writer.apply("hunter", m, {metal={Metal=0.7}})
 local params = writer.inspect("hunter", m, "metal")
 S.equal(params, {{name="Metal", type="float", value=0.7, original=0.0}, {name="Rough", type="float", value=0.5},
     {name="Tint", type="float4", value={1, 1, 1, 1}}})
+S.equal(writer.inspect("hunter", m, "metal", true), {params[3], params[2], params[1]},
+    "mesh order preserves original shader parameter indices")
 S.equal(writer.inspect("hunter", m, "missing"), {})
 
 -- 换装：本帧没出现的网格被丢弃；新网格实例重新记录原值。
@@ -178,7 +180,9 @@ for _, game in ipairs({"Wilds", "Rise"}) do
         capture=function() return {["0"]={materials={cloth=true}}} end}
     if game == "Wilds" then
         backend.palette = {}
-        backend.material_params = function(part, material, weapon) return {{name=part .. material .. tostring(weapon)}} end
+        backend.material_params = function(part, material, weapon, mesh_order)
+            return {{name=part .. material .. tostring(weapon), mesh_order=mesh_order}}
+        end
     end
     local app = Fixture.new(game, {backend=backend})
     app.workspace.config = cfg
@@ -203,6 +207,7 @@ for _, game in ipairs({"Wilds", "Rise"}) do
         app.workspace.state.selecting = false
         assert(not app.set_preset_material_param("On", "0", "cloth", "Dissolve_Rate", 1, nil, "armor"))
         S.equal(app.material_params("0", "cloth"), {{name="0clothfalse"}})
+        S.equal(app.material_params("0", "cloth", true), {{name="0clothfalse",mesh_order=true}})
         app.workspace.state.weapon = true
         S.equal(app.material_params(1, "blade"), {{name="1bladetrue"}})
         app.workspace.state.weapon = false
@@ -216,7 +221,10 @@ end
 local writes_seen = {}
 local reff = ReffPalette.new({
     set=function(...) writes_seen[#writes_seen + 1] = {...}; return true end,
-    params=function(part, material) return {{name=part .. ":" .. material}} end,
+    params=function(part, material, mesh_order)
+        assert(mesh_order == true, "REFF requests the original mesh order")
+        return {{name=part .. ":" .. material}}
+    end,
 })
 local context = {id="armor", config=config, group="First", suspended=false}
 S.equal(reff.snapshot(context).presets, {On={["0"]={cloth={Tint={y=0.5}}}}, Off={["0"]={cloth={Rough=0.9}}}})

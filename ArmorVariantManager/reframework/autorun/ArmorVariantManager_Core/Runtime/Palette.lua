@@ -155,13 +155,14 @@ function Writer.new(deps)
     end
 
     -- 给界面读取：只列出 float / float4，原值中未被接管的分量沿用当前值。
-    function writer.inspect(actor, mesh, material)
+    function writer.inspect(actor, mesh, material, mesh_order)
         local result = {}
         for index = 0, (try(call, mesh, "get_MaterialNum") or 0) - 1 do
             if try(call, mesh, "getMaterialName", index) == material then
                 local state = actors[actor] and actors[actor][mesh]
                 local slot = state and state.slots[index]
-                for param, var in pairs(Writer.variables(mesh, index)) do
+                local vars = Writer.variables(mesh, index)
+                for param, var in pairs(vars) do
                     if not Palette.RESERVED[param] then
                         local value = Writer.read(mesh, index, var)
                         local original = slot and slot.material == material and slot.original[param] or nil
@@ -173,10 +174,13 @@ function Writer.new(deps)
                             value=value, original=original}
                     end
                 end
+                table.sort(result, function(a, b)
+                    if mesh_order then return vars[a.name].index < vars[b.name].index end
+                    return a.name < b.name
+                end)
                 break
             end
         end
-        table.sort(result, function(a, b) return a.name < b.name end)
         return result
     end
 

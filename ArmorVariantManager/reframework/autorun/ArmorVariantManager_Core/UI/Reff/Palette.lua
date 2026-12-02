@@ -2,7 +2,7 @@ local Palette = require("ArmorVariantManager_Core.Presets.Palette")
 local ReffPalette = {}
 
 -- 调色的界面数据与操作；参数分组、含义和控件布局由网页决定。
--- deps.set(preset, part, material, param, value, component, body_id)、deps.params(part, material)。
+-- deps.set(preset, part, material, param, value, component, body_id)、deps.params(part, material, mesh_order)。
 function ReffPalette.new(deps)
     local self = {}
 
@@ -35,7 +35,7 @@ function ReffPalette.new(deps)
         local result = { bodyId = context.id or "", part = request.part, material = request.material, params = {} }
         if not context.id or context.suspended or context.selecting or type(request.material) ~= "string"
             or (type(request.part) ~= "number" and type(request.part) ~= "string") then return result end
-        local params, reason = deps.params(tostring(request.part), request.material)
+        local params, reason = deps.params(tostring(request.part), request.material, true)
         result.params, result.reason = params or {}, reason
         return result
     end

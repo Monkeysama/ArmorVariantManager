@@ -179,10 +179,10 @@ function App.new(options)
     end
 
     -- 本地猎人当前装备某个部位、某个材质的 float / float4 参数（名称、类型、当前值、被覆盖时的原值）。
-    function app.material_params(part, material)
+    function app.material_params(part, material, mesh_order)
         if not backend.material_params then return nil, "此游戏暂不支持调色" end
         if type(material) ~= "string" or material == "" then return {} end
-        return backend.material_params(tostring(part), material, state.weapon == true)
+        return backend.material_params(tostring(part), material, state.weapon == true, mesh_order)
     end
 
     -- 将备份写回主配置文件，成功后同步工作区。

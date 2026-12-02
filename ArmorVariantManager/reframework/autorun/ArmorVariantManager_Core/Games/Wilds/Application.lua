@@ -114,13 +114,13 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         return context, config, objects
     end
     -- 界面读取本地猎人当前装备某个部位、某个材质的参数。
-    function app.material_params(part, material, weapon)
+    function app.material_params(part, material, weapon, mesh_order)
         local character = runtime.actors.local_player()
         if not character then return {} end
         local slot = weapon and "weapon" or "armor"
         local context, _, objects = slot_context(character, slot)
         local part_data = context and context.overrides and context.overrides[part]
-        return app.palette.inspect(character, slot, objects, part, material, part_data)
+        return app.palette.inspect(character, slot, objects, part, material, part_data, mesh_order)
     end
 
     return app

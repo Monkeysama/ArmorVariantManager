@@ -45,11 +45,11 @@ function Adapter.new(deps)
     end
 
     -- 界面读取本地猎人某个部位、某个材质的参数；找不到网格或材质时返回空表。
-    function self.inspect(character, slot, objects, part, material, part_data)
+    function self.inspect(character, slot, objects, part, material, part_data, mesh_order)
         local actor = actor_key(character, slot)
         if not (part_data and next(part_data.materials or {})) then part_data = {materials={[material]=true}} end
         for _, mesh in ipairs(meshes_of(character, slot, objects, part, part_data)) do
-            local params = writer.inspect(actor, mesh, material)
+            local params = writer.inspect(actor, mesh, material, mesh_order)
             if #params > 0 then return params end
         end
         return {}
