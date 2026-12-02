@@ -538,6 +538,88 @@ for _, getter in ipairs({"get_Material", "getMesh"}) do
 end
 broken_holder, missing = nil, nil
 local Styles = require("ArmorVariantManager_Core.Games.Rise.DissolveStyle")
+do
+    local brush = Styles.new({vector=vector})
+    local private = "ArmorVariantManager/Rise/DirectCache/d1_"..string.rep("a6",32)..".mdf2"
+    local outfit = {path=private,reads=0,writes=0,order={"AVM_Bounds","AVM_Effect"},
+        effects={[0]=vector(2,.43,-.6,1.4), [1]=vector(3,.2,.1,.8)}}
+    function outfit:call(method,slot,index,value)
+        if method=="getMaterialVariableNum" then return 2 end
+        if method=="getMaterialVariableName" then return self.order[index+1] end
+        if method=="getMaterialVariableType" then return 4 end
+        if method=="getMaterialFloat4" then
+            if self.order[index+1]=="AVM_Bounds" then return vector(1,2,3,1) end
+            return self.effects[slot]
+        end
+        if method=="get_Material" then
+            self.reads=self.reads+1
+            return {call=function(_,getter) assert(getter=="get_ResourcePath");return self.path end}
+        end
+        if method=="getMaterialTextureNum" then return 0 end
+        assert(method=="setMaterialFloat4" and self.order[index+1]=="AVM_Effect")
+        if self.fail then error("material temporarily unavailable") end
+        self.writes=self.writes+1
+        self.effects[slot]=value
+    end
+    local function expect(x,y,z,w)
+        local v=outfit.effects[0]
+        assert(v.x==x and v.y==y and v.z==z and v.w==w)
+        local neighbor=outfit.effects[1]
+        assert(neighbor.x==3 and neighbor.y==.2 and neighbor.z==.1 and neighbor.w==.8)
+    end
+
+    -- Warming a currently animating slot may see another frame's custom
+    -- values. It may neither reset them nor acquire the private MDF.
+    brush:warm(outfit,0,"silver")
+    assert(outfit.reads==0 and outfit.writes==0)
+    local state=assert(brush:bind(outfit,0,"silver"))
+    assert(outfit.reads==1 and outfit.writes==0)
+    assert(brush:apply(state,.25))
+    expect(1,.75,-.6,1.4)
+    brush:warm(outfit,0,"amber")
+    assert(outfit.writes==1 and outfit.reads==1)
+    outfit.fail=true
+    assert(not pcall(brush.restore,brush,state))
+    outfit.fail=nil
+    brush:restore(state)
+    expect(0,0,-.6,1.4)
+    brush:restore(state)
+    local neutral=assert(brush:bind(outfit,0,"ink"))
+    brush:apply(neutral,0)
+    assert(outfit.reads==1 and outfit.writes==2)
+
+    -- Hand back a stale slot before its first animation frame. An alternate
+    -- on-disk spelling must identify the same engine resource.
+    outfit.path=("natives/STM/"..private..".23"):gsub("/","\\")
+    outfit.effects[0]=vector(0,.52,-.75,.9)
+    brush:apply(assert(brush:bind(outfit,0,"amber")),0)
+    expect(0,0,-.75,.9)
+
+    -- A previous amber effect must disengage when silver takes its flat
+    -- geometry fallback. Prewarming that same fallback still does no writes.
+    outfit.effects[0]=vector(2,.5,-.2,0)
+    local before=outfit.writes
+    brush:warm(outfit,0,"silver")
+    expect(2,.5,-.2,0)
+    assert(brush:bind(outfit,0,"silver")==nil)
+    expect(0,0,-.2,0)
+    assert(outfit.writes==before+1)
+
+    -- Incomplete hashes, other authors' paths and reordered properties do
+    -- not authorize taking ownership of the pre-existing animation state.
+    for _,path in ipairs({private:gsub("a6%.mdf2$", ".mdf2"),"player/coat.mdf2",private}) do
+        outfit.path=path
+        if path==private then outfit.order={"AVM_Effect","AVM_Bounds"} end
+        outfit.effects[0]=vector(3,.21,-.6,1.4)
+        local external=assert(brush:bind(outfit,0,"amber"))
+        local writes=outfit.writes
+        brush:apply(external,0)
+        assert(writes==outfit.writes)
+        brush:apply(external,.5)
+        brush:restore(external)
+        expect(3,.21,-.6,1.4)
+    end
+end
 local dark = Styles.new({vector = vector})
 local black = "natives\\STM\\Systems\\Rendering\\NullBlack.tex.28"
 local authored = "player/custom.tex"

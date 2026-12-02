@@ -3,6 +3,7 @@
 local Module = {}
 local Cutouts = require("ArmorVariantManager_Core.Games.Rise.CutoutCache")
 local Holders = require("ArmorVariantManager_Core.Games.Rise.ResourceHolder")
+local Direct = require("ArmorVariantManager_Core.Games.Rise.DirectMaterial")
 local styles = {amber = true, silver = true, ink = true}
 local direct_styles = {silver=1, amber=2, ink=3}
 local white_masks = {
@@ -70,6 +71,12 @@ local function texture_path(holder)
     return (path:lower():gsub("\\", "/"):gsub("^natives/stm/", ""):gsub("%.tex%.28$", ".tex"))
 end
 
+local function is_private_mdf(mesh)
+    local holder = mesh:call("get_Material")
+    local path = holder and holder:call("get_ResourcePath")
+    return Direct.is_private_path(path)
+end
+
 function Module.new(deps)
     deps = deps or {}
     local load = deps.load_texture or load_texture
@@ -134,22 +141,37 @@ function Module.new(deps)
         end
     end
 
-    local function inspect(mesh, slot, style, keep)
+    local function inspect(mesh, slot, style, keep, binding)
         if not styles[style] then return nil end
         -- Only AVM's derived MDF declares this pair. Bounds remain zero on
         -- slots whose original bind pose the native worker could not read.
-        local direct, bounds
+        local direct, bounds, bounds_index
         local variable_count=mesh:call("getMaterialVariableNum",slot)
         for i=math.max(0,variable_count-2),variable_count-1 do
             local name=mesh:call("getMaterialVariableName",slot,i)
             if (name=="AVM_Effect" or name=="AVM_Bounds") and mesh:call("getMaterialVariableType",slot,i)==4 then
                 local v=mesh:call("getMaterialFloat4",slot,i)
-                if name=="AVM_Effect" then direct={index=i,x=v.x,y=v.y,z=v.z,w=v.w}
-                else bounds=v.w end
+                if v and name=="AVM_Effect" then direct={index=i,x=v.x,y=v.y,z=v.z,w=v.w}
+                elseif v then bounds,bounds_index=v.w,i end
             end
         end
-        if direct and bounds and bounds>0 and (style~="silver" or direct.w>0) then
-            return {mesh=mesh,slot=slot,style=style,direct=direct}
+        if direct and bounds then
+            -- A private MDF starts with zero style and progress. A streamed or
+            -- interrupted binding may still contain the preceding animation.
+            -- Look up ownership only when taking over a non-neutral value.
+            if binding and (direct.x~=0 or direct.y~=0)
+                and bounds_index==variable_count-2 and direct.index==variable_count-1 then
+                local ok,private=pcall(is_private_mdf,mesh)
+                if ok and private then direct.x,direct.y,direct.changed=0,0,true end
+            end
+            if bounds>0 and (style~="silver" or direct.w>0) then
+                return {mesh=mesh,slot=slot,style=style,direct=direct}
+            end
+            -- Silver falls back on a flat mesh. Disarm the preceding direct
+            -- style before the new texture/scalar animation uses this slot.
+            if direct.changed then
+                mesh:call("setMaterialFloat4",slot,direct.index,vector(0,0,direct.z,direct.w))
+            end
         end
         local ok, count = pcall(mesh.call, mesh, "getMaterialTextureNum", slot)
         if not ok or type(count) ~= "number" or count <= 0 then return nil end
@@ -273,7 +295,7 @@ function Module.new(deps)
     end
 
     function self:bind(mesh, slot, style)
-        local s = inspect(mesh, slot, style, retain)
+        local s = inspect(mesh, slot, style, retain, true)
         if s and (s.surface or s.cutout) then s.pending = not self:prepare_cutout(s) end
         return s
     end

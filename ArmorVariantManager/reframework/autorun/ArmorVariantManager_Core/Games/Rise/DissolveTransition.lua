@@ -41,6 +41,29 @@ function Module.new(deps)
     local batch
     local warmed = setmetatable({}, {__mode = "k"})
     local warm_queue = {}
+    -- The renderer can reattach a private material after a preset has finished,
+    -- including across a Lua reset. Observe worn components independently of
+    -- prewarming so an idle hunter also recovers with styled fades disabled.
+    local observed = setmetatable({}, {__mode = "k"})
+    local next_inspection = 0
+    local function observe(mesh)
+        if direct and direct.recover_idle and observed[mesh]==nil then observed[mesh]=0 end
+    end
+    local function recover_idle(now,busy)
+        if not direct.recover_idle or now<next_inspection then return end
+        next_inspection=now+.1
+        local oldest,mesh=math.huge,nil
+        for candidate,due in pairs(observed) do
+            if due<=now and due<oldest then mesh,oldest=candidate,due end
+        end
+        if not mesh then return end
+        if not valid(mesh) then observed[mesh]=nil;return end
+        observed[mesh]=now+1
+        if busy[mesh] then return end
+        for _,r in pairs(requests) do if r.mesh==mesh then return end end
+        local ok,why=pcall(direct.recover_idle,direct,mesh)
+        if not ok and log then log.warn("AVM Rise idle material: "..tostring(why)) end
+    end
     local function warm_key(mesh)
         if direct and direct.warm_key then
             local ok,tag=pcall(direct.warm_key,direct,mesh)
@@ -56,6 +79,7 @@ function Module.new(deps)
         if status=="unavailable" then job.tag=warm_key(job.mesh) end
     end
     function st:notice_mesh(mesh, count)
+        if count>0 then observe(mesh) end
         if not self.enabled or self.style=="plain" or count<=0 or not styles.warm then return end
         local tag=warm_key(mesh)
         local prior=warmed[mesh]
@@ -361,6 +385,7 @@ function Module.new(deps)
         end
     end
     function st:set_material_enabled(mesh,index,enabled)
+        observe(mesh)
         enabled=enabled==true
         local k=key(mesh,index)
         local queued=requests[k]
@@ -401,6 +426,7 @@ function Module.new(deps)
             local busy={}
             for _,s in pairs(self.active) do busy[s.mesh]=true end
             direct:tick(busy)
+            recover_idle(clock(),busy)
             if not self.enabled then
                 if next(requests) or next(self.active) then self:finish_all() end
                 return

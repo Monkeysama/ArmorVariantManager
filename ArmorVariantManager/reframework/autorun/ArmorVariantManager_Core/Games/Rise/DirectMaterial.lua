@@ -31,6 +31,7 @@ local function catalog(mesh)
     local slots={}
     for i=0,mesh:call("get_MaterialNum")-1 do
         local s={name=mesh:call("getMaterialName",i),visible=mesh:call("getMaterialsEnable",i),vars={},tex={}}
+        assert(type(s.name)=="string" and s.name~="" and type(s.visible)=="boolean","material slot is unreadable")
         for j=0,mesh:call("getMaterialVariableNum",i)-1 do
             local kind=mesh:call("getMaterialVariableType",i,j)
             local name=mesh:call("getMaterialVariableName",i,j)
@@ -51,28 +52,46 @@ local function catalog(mesh)
     end
     return slots
 end
-local function replay(mesh,slots)
-    assert(#slots==mesh:call("get_MaterialNum"),"material count changed")
+local function same_layout(mesh,slots)
+    if #slots~=mesh:call("get_MaterialNum") then return false end
+    for n,s in ipairs(slots) do
+        local name=assert(mesh:call("getMaterialName",n-1),"material name unavailable")
+        if name~=s.name then return false end
+    end
+    return true
+end
+local function bound(mesh,model,material)
+    local m,r=identity(mesh)
+    return m==model and r==material and ready(mesh)
+end
+local function replay(mesh,slots,model,material)
+    -- Validate the entire table before the first write. An LOD can reuse
+    -- the leading names while replacing skin or cloth slots further down.
+    if not same_layout(mesh,slots) then return false end
+    local function write(method,...)
+        assert(bound(mesh,model,material),"material changed during override replay")
+        mesh:call(method,...)
+    end
     for n,s in ipairs(slots) do
         local i=n-1
-        assert(mesh:call("getMaterialName",i)==s.name,"material order changed")
-        if s.visible~=mesh:call("getMaterialsEnable",i) then mesh:call("setMaterialsEnable",i,s.visible) end
+        if s.visible~=mesh:call("getMaterialsEnable",i) then write("setMaterialsEnable",i,s.visible) end
         for j=0,mesh:call("getMaterialVariableNum",i)-1 do
             local v=s.vars[mesh:call("getMaterialVariableName",i,j)]
             if v then
                 assert(v[1]==mesh:call("getMaterialVariableType",i,j),"material parameter type changed")
-                local getter,write=table.unpack(methods[v[1]])
+                local getter,set=table.unpack(methods[v[1]])
                 local current=mesh:call(getter,i,j)
                 if (v[1]==4 and not matches(current,v[2])) or (v[1]~=4 and current~=v[2]) then
-                    mesh:call(write,i,j,v[2])
+                    write(set,i,j,v[2])
                 end
             end
         end
         for j=0,mesh:call("getMaterialTextureNum",i)-1 do
             local h=s.tex[mesh:call("getMaterialTextureName",i,j)]
-            if h and ptr(mesh:call("getMaterialTexture",i,j))~=ptr(h) then mesh:call("setMaterialTexture",i,j,h) end
+            if h and ptr(mesh:call("getMaterialTexture",i,j))~=ptr(h) then write("setMaterialTexture",i,j,h) end
         end
     end
+    return true
 end
 local function dispose_probe(j)
     if j.probe_go then
@@ -94,18 +113,82 @@ local function release(j)
     if j.resource then j.resource:release();j.resource=nil end
 end
 local function check_slots(original, candidate)
-    local count=original:call("get_MaterialNum")
-    assert(count==candidate:call("get_MaterialNum"),"private MDF changed slot count")
-    for i=0,count-1 do
-        assert(original:call("getMaterialName",i)==candidate:call("getMaterialName",i),"private MDF changed slot order")
+    local slots={}
+    for i=0,candidate:call("get_MaterialNum")-1 do
+        slots[i+1]={name=assert(candidate:call("getMaterialName",i),"private MDF material name unavailable")}
     end
+    assert(same_layout(original,slots),"private MDF changed slot order or count")
+    return slots
+end
+local function direct_control(mesh,slot)
+    local count=mesh:call("getMaterialVariableNum",slot)
+    if count>=2 and mesh:call("getMaterialVariableName",slot,count-2)=="AVM_Bounds" and
+        mesh:call("getMaterialVariableName",slot,count-1)=="AVM_Effect" and
+        mesh:call("getMaterialVariableType",slot,count-2)==4 and mesh:call("getMaterialVariableType",slot,count-1)==4 then
+        return count-1
+    end
+end
+function M.is_private_path(path)
+    if type(path)~="string" then return false end
+    path=path:lower():gsub("\\","/"):gsub("^natives/stm/",""):gsub("%.mdf2%.23$",".mdf2")
+    local hash=path:match("^armorvariantmanager/rise/directcache/d1_(%x+)%.mdf2$")
+    return hash~=nil and #hash==64
+end
+local function inspect_controls(mesh,model,material,reset,allowed)
+    local changed,coverage=0,{}
+    if not ready(mesh) then return changed end
+    for i=0,mesh:call("get_MaterialNum")-1 do
+        if not allowed or allowed[i]~=nil then
+            local control=direct_control(mesh,i)
+            if control then
+                local bounds=mesh:call("getMaterialFloat4",i,control-1)
+                local value=mesh:call("getMaterialFloat4",i,control)
+                if not bounds or not value then return changed end
+                if bounds.w>0 then coverage[i]=value.w>0 end
+                if reset and (value.x~=0 or value.y~=0) then
+                    if not bound(mesh,model,material) then return changed end
+                    mesh:call("setMaterialFloat4",i,control,Vector4f.new(0,0,value.z,value.w))
+                    changed=changed+1
+                end
+            end
+        end
+    end
+    if bound(mesh,model,material) then return changed,coverage end
+    return changed
 end
 
 function M.new(valid,clock)
     local jobs={}
     local misses=setmetatable({},{__mode="k"})
     local checked={}
+    local observed=setmetatable({},{__mode="k"})
     local self={}
+    local function observe_material(mesh,model,material,holder)
+        local path=holder:call("get_ResourcePath")
+        if type(path)~="string" or path=="" then return end
+        local r=observed[mesh]
+        if r and r.model==model and r.material==material and r.path==path then return r end
+        r={model=model,material=material,path=path,private=M.is_private_path(path)}
+        observed[mesh]=r
+        return r
+    end
+    -- The caller also excludes live animations and queued visibility requests.
+    -- A delayed engine update can reapply stale controls after a clean scan.
+    function self:recover_idle(mesh)
+        if jobs[mesh] or not valid(mesh) then return 0 end
+        local model,material,_,holder=identity(mesh)
+        if model==0 or material==0 then return 0 end
+        local record=observe_material(mesh,model,material,holder)
+        if not record or not record.private then return 0 end
+        local now=clock()
+        if record.next_scan and now<record.next_scan then return 0 end
+        local changed,coverage=inspect_controls(mesh,model,material,true)
+        if coverage then
+            record.coverage=coverage
+            record.next_scan=now+(changed>0 and .25 or 1)
+        end
+        return changed
+    end
     local function forget(mesh,j)
         release(j)
         jobs[mesh]=nil
@@ -114,36 +197,41 @@ function M.new(valid,clock)
         misses[mesh]=j.tag
         forget(mesh,j)
     end
+    local function retire_model(mesh,j,model,material)
+        -- The replacement model may temporarily inherit our private MDF.
+        -- Its own overrides and geometry now belong to the replacement.
+        if j.touched and material~=0 and material==ptr(j.private) then
+            local _,coverage=inspect_controls(mesh,model,material,true,j.coverage)
+            if not coverage then return false end
+        end
+        forget(mesh,j)
+        return true
+    end
     local function rollback(mesh,j)
         j.want_return=true
-        if valid(mesh) then
-            local model,mdf=identity(mesh)
-            if j.touched and (model==0 or mdf==0) then return end
-            -- A submitted forward bind can still expose the original MDF for
-            -- several frames. Nothing has been restored until it acknowledges.
-            if j.phase=="binding" and j.submitted and model==j.model and mdf==j.source then return end
-            if model==j.model and mdf==ptr(j.private) and mdf~=0 and not j.return_sent then
-                if j.phase=="active" then
-                    if not ready(mesh) then return end
-                    j.saved=catalog(mesh)
-                end
-                j.phase="returning"
-                mesh:call(setter,j.original)
-                j.return_sent=true
-            elseif model~=j.model or (mdf~=j.source and mdf~=ptr(j.private)) or
-                (not j.touched and j.phase~="returning") then
-                forget(mesh,j)
-                return
+        if not valid(mesh) or not j.touched then forget(mesh,j);return end
+        local model,mdf=identity(mesh)
+        if model==0 or mdf==0 then return end
+        if model~=j.model then retire_model(mesh,j,model,mdf);return end
+        if mdf==j.source then
+            if j.phase=="binding" and j.submitted then return end
+            -- Only our submitted return may bring its saved overrides back.
+            if j.phase~="returning" then forget(mesh,j);return end
+        elseif mdf~=ptr(j.private) then forget(mesh,j);return
+        elseif not j.return_sent then
+            if not ready(mesh) then return end
+            if j.phase=="active" then
+                j.saved=catalog(mesh)
+                if not bound(mesh,model,mdf) then return end
             end
-            if j.touched and mdf==j.source then j.phase="returning" end
-            if j.phase=="returning" and ready(mesh) then
-                local model_id,material_id=identity(mesh)
-                if model_id==j.model and material_id==j.source then
-                    replay(mesh,j.saved)
-                    forget(mesh,j)
-                end
-            end
-        else forget(mesh,j) end
+            j.phase="returning"
+            mesh:call(setter,j.original)
+            j.return_sent=true
+        end
+        if j.phase=="returning" and bound(mesh,model,j.source) then
+            replay(mesh,j.saved,model,j.source)
+            forget(mesh,j)
+        end
     end
     -- Warm the CPU cache without replacing the live equipment. The game only
     -- receives a private MDF when a styled transition is actually requested.
@@ -167,8 +255,18 @@ function M.new(valid,clock)
             return "pending"
         end
         local tag=tostring(model).."/"..tostring(source)
+        local record=observe_material(mesh,model,source,sh)
+        if not record then return "pending" end
+        if record.private then
+            if not record.coverage then
+                local _,coverage=inspect_controls(mesh,model,source,false)
+                if not coverage then return "pending" end
+                record.coverage=coverage
+            end
+            return "ready",record.coverage
+        end
         if misses[mesh]==tag then return "unavailable" end
-        local path,status,reason,coverage=Cache.request_direct(mh:call("get_ResourcePath"),sh:call("get_ResourcePath"),tag)
+        local path,status,reason,coverage=Cache.request_direct(mh:call("get_ResourcePath"),record.path,tag)
         if status=="unavailable" then misses[mesh]=tag end
         return status,coverage
     end
@@ -178,7 +276,9 @@ function M.new(valid,clock)
             if not valid(mesh) then forget(mesh,j);return "unavailable" end
             local model,source=identity(mesh)
             if model==0 or source==0 then return "pending",j.model,j.source end
-            if model~=j.model or (source~=j.source and source~=ptr(j.private)) or
+            if model~=j.model then
+                if not retire_model(mesh,j,model,source) then return "pending",model,source end
+            elseif (source~=j.source and source~=ptr(j.private)) or
                 (j.phase=="active" and source~=ptr(j.private)) then
                 forget(mesh,j)
             else
@@ -192,8 +292,14 @@ function M.new(valid,clock)
         local model,source,mh,sh=identity(mesh)
         if model==0 or source==0 then return "unavailable" end
         local tag=tostring(model).."/"..tostring(source)
+        local record=observe_material(mesh,model,source,sh)
+        if not record then return "pending",model,source end
+        if record.private then
+            record.next_scan=nil
+            return "ready",model,source
+        end
         if misses[mesh]==tag then return "unavailable" end
-        local a,b=mh:call("get_ResourcePath"),sh:call("get_ResourcePath")
+        local a,b=mh:call("get_ResourcePath"),record.path
         local path,status,_,coverage=Cache.request_direct(a,b,tag)
         if status=="unavailable" then misses[mesh]=tag;return status end
         jobs[mesh]={model=model,source=source,tag=tag,a=a,b=b,path=path,coverage=coverage,phase="load",since=clock(),used=clock()}
@@ -213,7 +319,8 @@ function M.new(valid,clock)
         if j.phase=="returning" or j.want_return then rollback(mesh,j);return end
         local model,source,mh,sh=identity(mesh)
         if model==0 or source==0 then return end
-        if model~=j.model or (source~=j.source and source~=ptr(j.private)) then forget(mesh,j);return end
+        if model~=j.model then retire_model(mesh,j,model,source);return end
+        if source~=j.source and source~=ptr(j.private) then forget(mesh,j);return end
         if j.phase=="active" then
             if source~=ptr(j.private) then forget(mesh,j);return end
             if busy or not ready(mesh) then j.used=now
@@ -238,23 +345,26 @@ function M.new(valid,clock)
             j.private=assert(Holders.retain(j.resource,material_type.."Holder"))
             j.original=assert(Holders.snapshot(sh,material_type.."Holder"))
             j.model_holder=assert(Holders.snapshot(mh,"via.render.MeshResourceHolder"))
-            if checked[j.path] then j.phase="bind"
+            j.layout=checked[j.path]
+            if j.layout then j.phase="bind"
             else probe(j);j.phase="probe" end
             return
         end
         if j.phase=="probe" then
-            if not ready(j.probe) then return end
+            if not ready(j.probe) or not ready(mesh) then return end
             local model_id,private_id=identity(j.probe)
             if model_id==0 or private_id==0 then return end
             assert(model_id==j.model and private_id==ptr(j.private),"private material check lost its resources")
-            check_slots(mesh,j.probe)
+            j.layout=check_slots(mesh,j.probe)
+            checked[j.path]=j.layout
             dispose_probe(j)
-            checked[j.path]=true
             j.phase="bind"
         end
         if j.phase=="bind" then
             if busy or not ready(mesh) then return end
+            if not same_layout(mesh,j.layout) then unavailable(mesh,j);return end
             j.saved=catalog(mesh)
+            if not bound(mesh,j.model,j.source) then return end
             j.phase="binding"
             j.touched=true
             mesh:call(setter,j.private)
@@ -265,7 +375,7 @@ function M.new(valid,clock)
             if model~=j.model then return end
         end
         if j.phase=="binding" and source==ptr(j.private) and ready(mesh) then
-            replay(mesh,j.saved)
+            assert(replay(mesh,j.saved,model,source),"private MDF layout changed during binding")
             j.phase="active";j.used=now
         end
     end

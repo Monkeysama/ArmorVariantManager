@@ -10,14 +10,19 @@ function Binding.get(mesh)
     local count=SceneObject.call(mesh,'get_MaterialNum')
     if type(count)~='number' then return nil end
     local entry=meshes[mesh]
-    if entry and entry.count==count then return entry end
+    if entry and entry.count==count then
+        local same=true
+        for i=0,count-1 do
+            if SceneObject.call(mesh,'getMaterialName',i)~=entry.materials[i+1].name then same=false;break end
+        end
+        if same then return entry end
+    end
     entry={count=count,materials={},indices={}}
     for index=0,count-1 do
         local name=SceneObject.call(mesh,'getMaterialName',index)
-        if name then
-            entry.materials[#entry.materials+1]={name=name,index=index}
-            local list=entry.indices[name] or {};entry.indices[name]=list;list[#list+1]=index
-        end
+        if not name or name=="" then meshes[mesh]=nil;return nil end
+        entry.materials[index+1]={name=name,index=index}
+        local list=entry.indices[name] or {};entry.indices[name]=list;list[#list+1]=index
     end
     meshes[mesh]=entry
     return entry

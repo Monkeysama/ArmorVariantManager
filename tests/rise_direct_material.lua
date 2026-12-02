@@ -37,7 +37,10 @@ local function materials(names,private)
         -- A cloned MDF starts from its file defaults, including texture holders
         -- which can be mutated by the game when it substitutes the resource.
         local vars={{"UseFilm",0,true},{"Emissive_intensity",1,.2},{"S_col_R",4,Vector4f.new(.4,.3,.2,1)}}
-        if private then table.insert(vars,1,{"AVM_Effect",4,Vector4f.new(0,0,0,0)}) end
+        if private then
+            vars[#vars+1]={"AVM_Bounds",4,Vector4f.new(0,0,0,1)}
+            vars[#vars+1]={"AVM_Effect",4,Vector4f.new(0,0,0,1)}
+        end
         slots[#slots+1]={name=name,shown=true,vars=vars,texture=holder(40)}
     end
     return slots
@@ -147,6 +150,77 @@ local function activate(d,m)
     for _=1,4 do d:tick({}) end
     assert(d:request(m)=="ready" and m.mdf.native==30)
     preserved(m,.7,41)
+end
+
+-- A Lua restart can leave several resident private MDFs without any native
+-- request or live transition. The field capture contained 5+8+6 stuck slots.
+do
+    local d=setup()
+    resources[30].path="natives\\STM\\ArmorVariantManager\\Rise\\DirectCache\\d1_"..string.rep("A",64)..".mdf2.23"
+    for _,n in ipairs({5,8,6}) do
+        fixture.private_names={}
+        for i=1,n+2 do fixture.private_names[i]="part"..i end
+        local m=make_mesh(false);m:replace(30)
+        local visible={}
+        for i,s in ipairs(m.slots) do
+            s.shown=i%2==0;visible[i]=s.shown
+            variable(s,"AVM_Effect")[3]=Vector4f.new(1+i%3,.4,-i,i)
+        end
+        -- One authored lookalike is reversed and another is the wrong type.
+        local a=m.slots[n+1].vars
+        a[#a-1],a[#a]=a[#a],a[#a-1]
+        variable(m.slots[n+2],"AVM_Bounds")[2]=1
+        local scans=0
+        local call=m.call
+        function m:call(method,...)
+            if method=="getMaterialVariableNum" then scans=scans+1 end
+            return call(self,method,...)
+        end
+        m.ready=false;assert(d:recover_idle(m)==0 and m.writes==0)
+        m.ready=true;assert(d:recover_idle(m)==n and m.writes==n and #m.binds==0)
+        local initial_scans=scans
+        assert(d:recover_idle(m)==0 and scans==initial_scans)
+        for i,s in ipairs(m.slots) do
+            local v=variable(s,"AVM_Effect")[3]
+            assert(s.shown==visible[i] and s.texture.native==40 and v.z==-i and v.w==i)
+            if i<=n then assert(v.x==0 and v.y==0) else assert(v.x~=0) end
+        end
+        clock=clock+1.1;assert(d:recover_idle(m)==0)
+        variable(m.slots[1],"AVM_Effect")[3]=Vector4f.new(2,.6,-1,1)
+        clock=clock+1.1;assert(d:recover_idle(m)==1,"a late asynchronous write must not survive a clean scan")
+        local warm,coverage=d:warm(m)
+        assert(warm=="ready" and coverage[0] and coverage[n]==nil)
+        local status,model,material=d:request(m)
+        assert(status=="ready" and model==10 and material==30 and #cache.calls==0)
+        assert(#m.binds==0 and d:clear(),"an already-bound private MDF needs no rebinding")
+        local actual_path=resources[30].path
+        resources[30].path="player/other_mod.mdf2"
+        local control=variable(m.slots[1],"AVM_Effect")
+        control[3]=Vector4f.new(2,.2,0,1)
+        assert(d:recover_idle(m)==0 and control[3].y==.2,"recheck the live path even when native ids match")
+        resources[30].path=actual_path
+    end
+end
+do
+    local d,m=setup()
+    for _,bad in ipairs({"player/d1_"..string.rep("1",64)..".mdf2",
+                         "ArmorVariantManager/Rise/DirectCache/d1_"..string.rep("1",63)..".mdf2",
+                         "ArmorVariantManager/Rise/DirectCache/d1_"..string.rep("g",64)..".mdf2"}) do
+        local other=make_mesh(false);other:replace(30);resources[30].path=bad
+        variable(other.slots[1],"AVM_Effect")[3]=Vector4f.new(3,.6,0,1)
+        assert(d:recover_idle(other)==0 and other.writes==0)
+    end
+    local path="ArmorVariantManager/Rise/DirectCache/d1_"..string.rep("f",64)..".mdf2"
+    resources[30].path=path
+    local loader=package.loaded[prefix.."CutoutCache"]
+    local request=loader.request_direct
+    loader.request_direct=function() return path,"ready",nil,{[0]=true} end
+    activate(d,m)
+    local fx=variable(m.slots[1],"AVM_Effect")
+    fx[3]=Vector4f.new(3,.4,-1,1)
+    assert(d:recover_idle(m)==0 and fx[3].x==3,"an active material owner protects its control")
+    loader.request_direct=request
+    d:clear()
 end
 
 -- CPU preparation, GPU residency, hidden probe, busy transitions and live
@@ -286,6 +360,64 @@ do
     d:clear();d:tick({});assert(m.mdf.native==30 and resources[30].released==0)
     m.ready=true;d:tick({});assert(m.mdf.native==20 and resources[30].released==1)
     preserved(m,.63,42)
+end
+
+-- The engine can return to the exact same original asset on its own when
+-- rebuilding an outfit. No outstanding return from AVM owns that new state.
+do
+    local d,m=setup();activate(d,m);m:replace(20);mark(m,.32,42)
+    local writes=m.writes
+    assert(d:clear() and m.writes==writes,"do not replay onto an unsolicited source MDF")
+    preserved(m,.32,42)
+end
+
+-- A different LOD layout may appear only once the deferred return finishes.
+-- Discover the different last slot before modifying even the matching first one.
+do
+    local d,m=setup();activate(d,m);m.defer_return=true;d:clear()
+    fixture.original_names={"coat","skin"}
+    m:replace(20);local writes=m.writes;d:tick({})
+    assert(m.writes==writes and m.slots[1].shown and m.slots[1].texture.native==40,"partial stale replay")
+    assert(d:clear() and resources[30].released==1)
+end
+
+-- An LOD/model reload can leave the old private MDF attached. Clear only its
+-- authored transition control, preserving the new model's dye and visibility.
+do
+    local d,m=setup();cache.coverage={[0]=true};activate(d,m);resource(11,"player/coat.mesh");m.model.native=11
+    local effect=variable(m.slots[1],"AVM_Effect")
+    effect[3]=Vector4f.new(2,.43,-.6,1.4)
+    local unrelated=variable(m.slots[2],"AVM_Effect")
+    unrelated[3]=Vector4f.new(3,.2,.1,.8)
+    mark(m,.28,42);m.ready=false;d:tick({})
+    assert(resources[30].released==0 and effect[3].x==2)
+    m.ready=true;d:tick({})
+    assert(effect[3].x==0 and effect[3].y==0 and effect[3].z==-.6 and effect[3].w==1.4,"stale direct clip")
+    assert(unrelated[3].x==3 and unrelated[3].y==.2,"unedited authored slot must not be reset")
+    assert(m.model.native==11 and m.mdf.native==30 and #m.binds==1 and resources[30].released==1)
+    preserved(m,.28,42)
+end
+
+-- Outfit streaming can finish during the native reads that build the
+-- snapshot, before either the forward or the return setter gets called.
+for _,stage in ipairs({"bind","return"}) do
+    local d,m=setup()
+    if stage=="return" then activate(d,m) else d:request(m);d:tick({}) end
+    local call=m.call
+    function m:call(method,...)
+        local result=call(self,method,...)
+        if method=="getMaterialTexture" then
+            self.call=call
+            self:replace(21)
+            mark(self,.37,42)
+        end
+        return result
+    end
+    local count=#m.binds
+    if stage=="return" then d:clear() else d:tick({}) end
+    d:tick({})
+    assert(#m.binds==count and m.mdf.native==21,"resource changed during "..stage.." snapshot")
+    preserved(m,.37,42)
 end
 
 -- A late original bind or replay failure cannot authorize overwriting a third

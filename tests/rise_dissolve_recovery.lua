@@ -1,7 +1,7 @@
 package.path = "ArmorVariantManager/reframework/autorun/?.lua;" .. package.path
 local Transition = require("ArmorVariantManager_Core.Games.Rise.DissolveTransition")
 
-local function fixture()
+local function fixture(direct)
     local mesh = {
         slots = {
             [0] = {name="cloth", visible=true, coverage=.8, texture="cloth.tex"},
@@ -46,7 +46,7 @@ local function fixture()
         if mesh.lock_texture then error("texture binding busy") end
         s.slot.texture = s.original
     end
-    local fade = Transition.new({styles=style, valid=function() return true end, clock=function() return mesh.time end})
+    local fade = Transition.new({styles=style,direct=direct,valid=function() return true end,clock=function() return mesh.time end})
     fade.duration = 1
     fade:set_material_enabled(mesh,0,false)
     mesh.time = .5
@@ -136,4 +136,46 @@ for _,t in ipairs({.6,.7}) do
     assert(mesh.reads.getMaterialName == 2)
 end
 assert(fade:finish_all() and not next(fade.active))
+
+-- A late engine rebind can revive old private parameters after all animation
+-- and direct jobs are gone. Check idle components even in ordinary/off mode,
+-- without touching an active slot or polling every frame.
+for _,mode in ipairs({"off","plain"}) do
+    local now,visited=10,{}
+    local mesh={alive=true,dirty=true}
+    local direct={tick=function() end,clear=function() return true end}
+    function direct:recover_idle(m)
+        visited[#visited+1]=m
+        m.dirty=false
+    end
+    local fade=Transition.new({direct=direct,styles={},valid=function(m)return m.alive end,
+        clock=function()return now end})
+    fade.enabled=mode~="off"
+    fade.style="plain"
+    fade:notice_mesh(mesh,1)
+    fade:tick()
+    assert(#visited==1 and not mesh.dirty)
+    mesh.dirty=true
+    for i=1,20 do fade:notice_mesh(mesh,1);fade:tick() end
+    assert(#visited==1 and mesh.dirty,"idle inspection must be rate limited")
+    fade:abandon()
+    now=12;fade:tick()
+    assert(#visited==2 and not mesh.dirty,"a surviving mesh can reattach its old private material")
+    mesh.alive=false;now=14;fade:tick()
+    assert(#visited==2,"a retired mesh must not receive any writes")
+end
+do
+    local visits=0
+    local direct={tick=function() end,clear=function() return true end,
+        request=function() return "unavailable" end,recover_idle=function() visits=visits+1 end}
+    local mesh,fade=fixture(direct)
+    assert(visits==0 and next(fade.active),"do not disarm an active part")
+    mesh.time=2;fade:tick();mesh.time=4;fade:tick()
+    assert(visits==1 and not next(fade.active))
+    direct.request=function() return "pending",200,100 end
+    direct.matches_source=function() return true end
+    fade:set_material_enabled(mesh,0,true)
+    mesh.time=6;fade:tick()
+    assert(visits==1 and fade:has_requests(),"a queued preset still owns its part")
+end
 print("PASS: Rise transient resource recovery, disabled/scene cleanup retries and shared mesh queries")
