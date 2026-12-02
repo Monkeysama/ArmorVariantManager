@@ -1,0 +1,88 @@
+// Start the REFF fixture with npm run dev, then run npm run test:style-browser.
+// Playwright drives the installed Edge. AVM_BROWSER_CHANNEL and AVM_FIXTURE_URL are optional.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { chromium } from 'playwright-core';
+
+let browser;
+before(async () => { browser = await chromium.launch({ channel: process.env.AVM_BROWSER_CHANNEL || 'msedge' }); });
+after(async () => { await browser?.close(); });
+
+for (const legacy of [false, true]) {
+  test(`a single option click survives late polls and ${legacy ? 'legacy snapshots' : 'save receipts'}`, async t => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    t.after(() => page.close());
+    page.setDefaultTimeout(7000);
+    const url = new URL('/tests/fixture.html?controls', process.env.AVM_FIXTURE_URL || 'http://127.0.0.1:5178');
+    if (legacy) url.searchParams.set('legacy-reply', '');
+    await page.goto(url.href);
+    await page.getByRole('button', { name: 'English / Rise', exact: true }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const field = page.locator('[data-setting="dissolve_style"]');
+    const combo = field.getByRole('combobox', { name: 'Dissolve Style', exact: true });
+    const trigger = field.locator('.el-select__wrapper');
+    const option = name => field.getByRole('option', { name, exact: true }).locator('span');
+    const styleCalls = () => page.locator('#fixture-controls output').evaluate(el =>
+      JSON.parse(el.textContent).calls.filter(call => call.id === 'dissolve_style').map(call => call.value));
+    await combo.waitFor();
+    assert.equal((await trigger.innerText()).trim(), 'Silver Moon');
+    await page.evaluate(() => {
+      const original = window.reffNativeCall;
+      const race = window.styleRace = { focus: [], clicked: 0 };
+      window.addEventListener('message', ({ data }) => {
+        if (data?.method === 'ui.input.focus') race.focus.push({ id: data.params.inputId, active: data.params.active });
+      });
+      document.addEventListener('pointerdown', event => {
+        if (event.isTrusted && event.target.closest('[data-setting="dissolve_style"] [role="option"]')) race.clicked++;
+      }, true);
+      window.reffNativeCall = async (method, params) => {
+        if (method === 'monkeysama.avm.snapshot' && !race.releasePoll) {
+          const before = await original(method, params);
+          await new Promise(resolve => { race.releasePoll = resolve; });
+          return before;
+        }
+        if (method === 'monkeysama.avm.action' && params.id === 'dissolve_style' && !race.releaseSave) {
+          await new Promise(resolve => { race.releaseSave = resolve; });
+        }
+        return original(method, params);
+      };
+    });
+    await trigger.click();
+    await option('Ink Bloom').waitFor();
+    // Keep the list open across a real background poll, then choose with one physical pointer gesture.
+    await page.waitForFunction(() => !!window.styleRace.releasePoll);
+    await option('Ink Bloom').click();
+    await page.waitForFunction(() => !!window.styleRace.releaseSave);
+    assert.equal(await combo.getAttribute('aria-expanded'), 'false');
+    assert.equal((await trigger.innerText()).trim(), 'Ink Bloom');
+    assert.equal(await page.evaluate(() => window.styleRace.clicked), 1);
+    await page.evaluate(() => window.styleRace.releaseSave());
+    await page.locator('main[aria-busy="false"]').waitFor();
+    await page.evaluate(() => {
+      window.styleRace.releasePoll();
+      return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    assert.equal((await trigger.innerText()).trim(), 'Ink Bloom');
+    assert.deepEqual(await styleCalls(), ['ink']);
+
+    await trigger.click();
+    await option('Ink Bloom').click();
+    await field.getByRole('listbox').waitFor({ state: 'hidden' });
+    assert.equal(await combo.getAttribute('aria-expanded'), 'false');
+    assert.deepEqual(await styleCalls(), ['ink']);
+
+    await combo.focus();
+    await combo.press('Enter');
+    await option('Plain Dissolve').waitFor();
+    await combo.press('ArrowDown');
+    await combo.press('Enter');
+    await page.locator('main[aria-busy="false"]').waitFor();
+    assert.equal(await combo.getAttribute('aria-expanded'), 'false');
+    assert.equal((await trigger.innerText()).trim(), 'Plain Dissolve');
+    assert.deepEqual(await styleCalls(), ['ink', 'plain']);
+
+    await page.locator('#setting-dissolve_duration').focus();
+    await page.waitForFunction(() => window.styleRace.focus.some(msg => msg.id === 'setting-dissolve_duration' && msg.active));
+    assert.equal(await page.evaluate(() => window.styleRace.focus.some(msg => msg.id === 'setting-dissolve_style' && msg.active)), false);
+  });
+}
