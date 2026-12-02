@@ -321,7 +321,7 @@ test("Rise settings use actual option callbacks and transition file", function()
     transition_result = true
     assert(set(settings, "dissolve_enabled", false) and finishes == 1)
     assert(disk.writes == global_writes and transition_writes == 2)
-    S.equal(transition_saved, { enabled = false, duration = 0.42, style = "amber", extension = { keep = 9 } })
+    S.equal(transition_saved, { enabled = false, duration = 0.42, style = "silver", extension = { keep = 9 } })
     transition_result = false
     assert(not set(settings, "dissolve_duration", 0.8) and transition.duration == 0.42)
     assert(transition_disk.duration == 0.42)
@@ -329,11 +329,13 @@ test("Rise settings use actual option callbacks and transition file", function()
     assert(set(settings, "dissolve_duration", 5) and transition.duration == 2 and transition_saved.duration == 2)
     assert(finishes == 1)
 
-    assert(snapshot.dissolve_style.value == "amber" and #snapshot.dissolve_style.options == 4)
-    assert(set(settings, "dissolve_style", "silver") and transition_saved.style == "silver")
+    assert(snapshot.dissolve_style.value == "silver" and #snapshot.dissolve_style.options == 4)
+    assert(set(settings, "dissolve_style", "amber") and transition_saved.style == "amber")
+    local writes_after_style = transition_writes
+    assert(set(settings, "dissolve_style", "amber") and transition_writes == writes_after_style)
     transition_result = false
-    assert(not set(settings, "dissolve_style", "ink") and transition.style == "silver")
-    assert(transition_disk.style == "silver" and transition_disk.extension.keep == 9)
+    assert(not set(settings, "dissolve_style", "ink") and transition.style == "amber")
+    assert(transition_disk.style == "amber" and transition_disk.extension.keep == 9)
 
     -- 原生设置沿用同一保存入口，失败时不能先结束正在进行的溶解动画。
     transition.enabled, transition_disk.enabled = true, true
@@ -346,6 +348,49 @@ test("Rise settings use actual option callbacks and transition file", function()
     transition_result = true
     transition:draw_ui(function(key) return key end)
     assert(not transition.enabled and finishes == 2 and not transition.settings_error)
+end)
+
+test("Rise style defaults, saved choices and single-click native settings", function()
+    local saved, writes, clicked, writable = {}, 0, nil, true
+    local function load_transition()
+        return Dissolve.new({clock=function() return 0 end, valid=function() return true end,
+            store={load=function() return S.copy(saved) end, save=function(_, data)
+                writes=writes+1
+                if not writable then return false, "disk full" end
+                saved=S.copy(data)
+                return true
+            end}})
+    end
+    assert(load_transition().style=="silver")
+    saved={style="unknown", extension=7}
+    assert(load_transition().style=="silver")
+    for _,style in ipairs({"silver","amber","ink","plain"}) do
+        saved.style=style
+        assert(load_transition().style==style)
+    end
+    local transition=load_transition()
+    local previous_imgui=imgui
+    imgui={text=function() end, same_line=function() end, text_colored=function() end,
+        slider_float=function(_,value) return false,value end,
+        checkbox=function(label,value)
+            if label:match("##avm_style_(%w+)$")==clicked and clicked then return true,not value end
+            return false,value
+        end}
+    local function select_style(style)
+        clicked=style
+        transition:draw_ui(function(key) return key end)
+    end
+    select_style("ink")
+    assert(transition.style=="ink" and saved.style=="ink" and saved.extension==7 and writes==1)
+    select_style("ink")
+    assert(transition.style=="ink" and writes==1)
+    writable=false
+    select_style("silver")
+    assert(transition.style=="ink" and saved.style=="ink" and transition.settings_error=="disk full")
+    writable=true
+    select_style("silver")
+    assert(transition.style=="silver" and saved.style=="silver" and not transition.settings_error and writes==3)
+    imgui=previous_imgui
 end)
 
 test("optional Rise capabilities are explicit and cannot mutate global fields", function()

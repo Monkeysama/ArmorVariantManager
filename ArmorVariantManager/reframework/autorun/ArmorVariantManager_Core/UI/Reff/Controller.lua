@@ -79,6 +79,8 @@ function Controller.new(deps)
             assert(deps.settings, "设置不可用")
             local success, reason = deps.settings.action(request, deps.context())
             assert(success, reason or "设置未保存，请重试")
+            -- 只需要保存回执的控件可以跳过装备与材质枚举。
+            if request.reply == "ack" then return {saved=true} end
         else
             local context = deps.context()
             assert(context.id and not context.suspended, "角色不可用或正在切换装备")

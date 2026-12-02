@@ -69,6 +69,28 @@ local function controller_fixture(game)
     return state
 end
 
+test("Rise style write can acknowledge persistence without enumerating equipment", function()
+    local f = controller_fixture("Rise")
+    local style = "silver"
+    local request = {kind="setting", id="dissolve_style", value="ink", reply="ack"}
+    f.deps.settings = {
+        action=function(change, context)
+            assert(context == f.context)
+            style = change.value
+            return true
+        end,
+        snapshot=function() return {style=style} end,
+    }
+    S.equal(f.controller.action(request), {saved=true})
+    assert(style == "ink" and f.parts_calls == 0)
+    request.reply = nil
+    assert(f.controller.action(request).settings.style == "ink" and f.parts_calls == 1)
+    request.reply = "ack"
+    f.deps.settings.action = function() return false, "写入失败" end
+    rejects(function() f.controller.action(request) end, "写入失败")
+    assert(f.parts_calls == 1)
+end)
+
 for _, game in ipairs({"Wilds","Rise"}) do
     test(game .. " serializable detached snapshot", function()
         local f=controller_fixture(game)

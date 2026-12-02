@@ -4,6 +4,7 @@ local Direct = require("ArmorVariantManager_Core.Games.Rise.DirectMaterial")
 local Geometry = require("ArmorVariantManager_Core.Games.Rise.GeometryDissolve")
 local Module = {
     default_duration = 0.9,
+    default_style = "silver",
     options = {
         {value="amber", label="dissolve_style_amber"},
         {value="silver", label="dissolve_style_silver"},
@@ -11,12 +12,6 @@ local Module = {
         {value="plain", label="dissolve_style_plain"},
     },
 }
-local function style_index(value)
-    for index,option in ipairs(Module.options) do
-        if option.value == value then return index end
-    end
-    return 1
-end
 local Store = require("ArmorVariantManager_Core.Config.Store")
 local SETTINGS_PATH = 'ArmorVariantManager/DissolveTransitions.json'
 
@@ -31,7 +26,7 @@ function Module.new(deps)
     local direct = deps.direct or (not deps.clock and Direct.new(valid,clock))
     local geometry = deps.geometry or (not deps.clock and Geometry)
     local requests = {}
-    local st = {active={}, enabled=true, duration=Module.default_duration, style="amber", completed=0, errors=0}
+    local st = {active={}, enabled=true, duration=Module.default_duration, style=Module.default_style, completed=0, errors=0}
     local function key(mesh,index) return tostring(mesh)..':'..index end
     local function values(v) return {v.x,v.y,v.z,v.w} end
     local function write(s,name,v)
@@ -80,27 +75,43 @@ function Module.new(deps)
         if ok and status=="ready" and type(coverage)=="table" then job.coverage=coverage end
         if status=="unavailable" then job.tag=warm_key(job.mesh) end
     end
+    local function queue_warm(job)
+        if job.queued then return end
+        job.queued=true
+        warm_queue[#warm_queue+1]=job
+    end
     function st:notice_mesh(mesh, count)
         if count>0 then observe(mesh) end
         if not self.enabled or self.style=="plain" or count<=0 or not styles.warm then return end
-        local tag=warm_key(mesh)
-        local prior=warmed[mesh]
-        if prior and prior.style==self.style and prior.count==count and prior.tag==tag then return end
-        local job={mesh=mesh, count=count, slot=0, style=self.style, tag=tag, deadline=clock()+18,
-            surface=styles.prefers_surface and styles.prefers_surface(mesh)}
-        if job.surface then job.checked=true else poll_coverage(job) end
-        warmed[mesh]=job
-        warm_queue[#warm_queue+1]=job
+        -- UI snapshots can enumerate all hunters at once. Coalesce reads here;
+        -- only the frame scheduler inspects a component for speculative work.
+        local job=warmed[mesh]
+        if not job then
+            job={mesh=mesh}
+            warmed[mesh]=job
+        end
+        if job.style~=self.style or job.count~=count then
+            job.style,job.count,job.slot=self.style,count,nil
+        end
+        queue_warm(job)
     end
     local function warm_next(self)
         local job=table.remove(warm_queue,1)
-        if not job or warmed[job.mesh]~=job then return end
+        job.queued=false
         if self.style~=job.style or not valid(job.mesh) then warmed[job.mesh]=nil;return end
-        if job.tag~=warm_key(job.mesh) then
-            local ok,count=pcall(job.mesh.call,job.mesh,"get_MaterialNum")
-            if ok and type(count)=="number" then self:notice_mesh(job.mesh,count) end
-            return
+        local tag=warm_key(job.mesh)
+        if job.slot==nil or job.tag~=tag then
+            if job.slot~=nil then
+                local ok,count=pcall(job.mesh.call,job.mesh,"get_MaterialNum")
+                if not ok or type(count)~="number" then warmed[job.mesh]=nil;return end
+                job.count=count
+            end
+            job.tag,job.slot,job.coverage=tag,0,nil
+            job.deadline=clock()+18
+            job.surface=styles.prefers_surface and styles.prefers_surface(job.mesh)
+            job.checked=job.surface
         end
+        if job.slot>=job.count then return end
         if not job.checked then poll_coverage(job) end
         if job.checked then
             -- A zero-based entry is present only for an extended slot. Flat
@@ -115,7 +126,7 @@ function Module.new(deps)
                 end
             end
         end
-        if job.slot<job.count then warm_queue[#warm_queue+1]=job end
+        if job.slot<job.count then queue_warm(job) end
     end
     local function acquire_alpha(s)
         if s.alpha then return end
@@ -665,11 +676,14 @@ function Module.new(deps)
         if changed then self.enabled=value end
         local changed_duration,changed_style=false,false
         if self.enabled then
-            local labels={}
-            for index,option in ipairs(Module.options) do labels[index]=translate(option.label) end
-            local selected
-            changed_style,selected=imgui.combo(translate('dissolve_style')..'##avm_dissolve_style',style_index(self.style),labels)
-            if changed_style then self.style=Module.options[selected].value end
+            imgui.text(translate('dissolve_style'))
+            for index,option in ipairs(Module.options) do
+                if index%2==0 then imgui.same_line() end
+                local pressed,selected=imgui.checkbox(translate(option.label)..'##avm_style_'..option.value,self.style==option.value)
+                if pressed and selected and self.style~=option.value then
+                    self.style,changed_style=option.value,true
+                end
+            end
             local duration
             changed_duration,duration=imgui.slider_float(translate('dissolve_duration')..'##avm_dissolve',self.duration,0.1,2.0)
             if changed_duration then self.duration=duration end
@@ -693,7 +707,9 @@ function Module.new(deps)
         local ok,cfg=pcall(store.load, SETTINGS_PATH)
         if ok and type(cfg)=='table' then
             settings=cfg
-            st.style=Module.options[style_index(cfg.style)].value
+            for _,option in ipairs(Module.options) do
+                if option.value==cfg.style then st.style=cfg.style;break end
+            end
             if type(cfg.enabled)=='boolean' then st.enabled=cfg.enabled end
             if type(cfg.duration)=='number' and cfg.duration==cfg.duration then
                 st.duration=math.max(0.1,math.min(2,cfg.duration))

@@ -442,6 +442,35 @@ local function warm_fixture(style)
     fade.style=style
     return d,m,fade,baked
 end
+do
+    local notices,checks,layers={},{},{}
+    local direct={tick=function() end, warm_key=function(_,mesh)
+        notices[mesh]=(notices[mesh] or 0)+1;return mesh.id
+    end, warm=function(_,mesh)
+        checks[mesh]=(checks[mesh] or 0)+1;return "ready",{}
+    end}
+    local styles={warm=function(_,mesh,slot,style) layers[#layers+1]={mesh,slot,style} end}
+    local fade=Transition.new({direct=direct,styles=styles,clock=function() return 0 end,
+        valid=function() return true end})
+    local meshes={{id=1},{id=2},{id=3}}
+    for _,style in ipairs({"amber","silver","ink"}) do
+        fade.style=style
+        for _,mesh in ipairs(meshes) do
+            for i=1,4 do fade:notice_mesh(mesh,2) end
+        end
+    end
+    assert(not next(notices) and not next(checks) and #layers==0,"settings reads must only enqueue warm-up")
+    for i=1,6 do
+        fade:tick()
+        local expected=meshes[(i-1)%3+1]
+        assert(#layers==i and layers[i][1]==expected and layers[i][2]==(i<=3 and 0 or 1)
+            and layers[i][3]=="ink","latest style, at most one component and slot per frame")
+    end
+    for _,mesh in ipairs(meshes) do fade:notice_mesh(mesh,2) end
+    for _=1,3 do fade:tick() end
+    for _,mesh in ipairs(meshes) do assert(checks[mesh]==1) end
+    assert(#layers==6,"a repeated snapshot must not bake the equipped assets again")
+end
 for _,style in ipairs({"amber","silver","ink"}) do
     local _,m,fade,baked=warm_fixture(style)
     cache.cpu="pending"

@@ -538,6 +538,8 @@ end}
 
 local time = 0
 local animation = Module.new({clock=function() return time end, valid=function(obj) return not obj.dead end})
+assert(animation.style=="silver")
+animation.style="amber"
 animation.duration = 1
 local jacket, duplicate = clothing(), clothing()
 local neutral, cutout = jacket.slots[0], jacket.slots[1]
@@ -861,6 +863,7 @@ do
     local driver=Module.new({styles=brush,clock=function() return time end,valid=function() return true end,
         direct={request=function() error("bind-space shader cannot draw pretransformed vertices") end,
             tick=function() end}})
+    driver.style="amber"
     local slot=mesh.slots[1]
     slot.visible=false
     driver:set_material_enabled(mesh,1,true)
@@ -887,6 +890,7 @@ local pixel = Styles.new({ready_texture=ready_texture, clock=function() return p
     return map,"ready"
 end})
 local anim = Module.new({clock=function() return pixel_time end, valid=function() return true end, styles=pixel})
+anim.style="amber"
 anim.duration=1
 local garment=clothing()
 local lace=garment.slots[1]
