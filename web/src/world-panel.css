@@ -115,9 +115,14 @@
 .context-strip {
   border-bottom: 1px solid var(--avm-line);
 }
-.context-strip > .el-checkbox {
-  margin-left: auto;
+.view-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-inline-start: auto;
 }
+.view-options:empty { display: none; }
 .context-strip .equipment-id {
   font-size: inherit;
   color: var(--avm-ink);
@@ -153,7 +158,8 @@
   min-height: 26em;
 }
 .workspace > .pane,
-.workspace > .detail-column {
+.workspace > .detail-column,
+.workspace > .palette-panel {
   padding: 12px;
   min-width: 0;
   min-height: 0;
@@ -428,7 +434,7 @@
   background: linear-gradient(105deg, #bbcee5, #d1d7dd 60%, #e4dacb);
 }
 .avm[data-theme='glass'] .workspace > .pane,
-.avm[data-theme='glass'] .detail-column {
+.avm[data-theme='glass'] :is(.detail-column, .palette-panel) {
   border: 1px solid #aac1d8;
   border-radius: 14px;
   box-shadow: inset 0 1px #fff;
@@ -547,7 +553,25 @@
     max-height: 55vh;
   }
   .workspace > .pane,
-  .workspace > .detail-column {
+  .workspace > .detail-column,
+  .workspace > .palette-panel {
     padding: 8px;
   }
+}
+
+
+.workspace.palette-workspace { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.palette-workspace > :is(.groups-pane, .presets-pane) { display: none; }
+.palette-panel { min-width: 0; min-height: 0; container-type: inline-size; }
+.material-picker { display: flex; flex: 1; min-width: 0; align-items: center; gap: 4px; }
+.material-picker .el-checkbox { flex: none; }
+.material-picker button { flex: 1; min-width: 0; min-height: 28px; padding: 2px 5px; border: 1px solid transparent;
+  background: transparent; color: var(--avm-ink); text-align: start; }
+.material-picker button:hover:not(:disabled) { background: var(--avm-bg); }
+.material-picker button[aria-pressed='true'] { background: var(--avm-active); color: var(--world-selection-text);
+  border-color: var(--avm-line); font-weight: 600; }
+.material-picker button[aria-pressed='true']:hover:not(:disabled) { background: var(--world-selected-hover); }
+@media (max-width: 760px) {
+  .workspace.palette-workspace { grid-template-columns: minmax(0, 1fr); }
+  .palette-workspace .parts-scroll { max-height: 34vh; }
 }

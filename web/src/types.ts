@@ -78,7 +78,7 @@ export type Action =
   | { kind: 'mode'; weapon: boolean }
   | { kind: 'theme'; value: PanelTheme }
   | { kind: 'setting'; id: string; value?: SettingValue }
-  | ({ kind: 'material-param'; preset: string; group: string; param: string; component?: PaletteComponent; value?: number } & PaletteTarget)
+  | ({ kind: 'material-param'; preset: string; group: string; param: string; component?: PaletteComponent; value?: PaletteValue } & PaletteTarget)
   | { kind: 'shape-key'; preset: string; group: string; keyGroup: string; option?: ShapeKeyOption }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; offset: -1 | 1 }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; target: string; after: boolean; group: string; weapon: boolean }

@@ -255,6 +255,7 @@ function applyCondition(request: ConditionAction) {
     const parameters = state.bodyId === bodyId && material !== 'body_lining' ? [
       { name: 'BaseColor', type: 'float4', value: [0.4, 0.5, 0.6, 1] },
       { name: 'Roughness', type: 'float', value: 0.3 },
+      { name: 'EmissiveIntensity', type: 'float', value: 1 },
     ] : null;
     const delay = slowPaletteRead ? 1200 : 80; slowPaletteRead = false;
     await wait(delay);
@@ -307,7 +308,10 @@ function applyCondition(request: ConditionAction) {
         if (Object.keys(vector).length) material[param] = vector;
         else delete material[param];
       } else if (typeof params.value === 'number') material[param] = params.value;
-      else delete material[param];
+      else if (typeof params.value === 'object' && params.value) {
+        const current = material[param];
+        material[param] = { ...(typeof current === 'object' ? current : {}), ...params.value };
+      } else delete material[param];
     }
     else if (kind === 'shape-key' && shapeKeyFixture) {
       if (state.weapon || params.group !== state.group || params.preset !== state.selectedPreset) throw new Error('装备或分组已变化');

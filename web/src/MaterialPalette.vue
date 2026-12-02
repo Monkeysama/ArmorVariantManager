@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
-import { ElButton, ElInput, ElOption, ElSelect } from '@reff/ui';
+import { ElButton, ElInput } from '@reff/ui';
+import PaletteParameterRow from './PaletteParameterRow.vue';
 import type { Translate } from './i18n';
-import type { PaletteComponent, PaletteParameter, PaletteTarget, PaletteValues, Perform } from './types';
+import type { PaletteComponent, PaletteParameter, PaletteTarget, PaletteValue, PaletteValues, Perform } from './types';
 
 const props = defineProps<{
   target: PaletteTarget;
+  partLabel?: string;
   group: string;
   preset: string;
   values?: PaletteValues;
@@ -14,68 +16,50 @@ const props = defineProps<{
   perform: Perform;
   t: Translate;
 }>();
+const emit = defineEmits<{ back: [] }>();
 const params = shallowRef<PaletteParameter[]>([]);
-const paramName = shallowRef('');
+const query = shallowRef('');
 const attempts = shallowRef(0);
 const loading = shallowRef(false);
 const error = shallowRef('');
-const validation = shallowRef('');
-const drafts = shallowRef<Record<string, string | undefined>>({});
-const components = ['x', 'y', 'z', 'w'] as const;
+const filter = computed(() => query.value.trim().toLowerCase());
+function matches(param: PaletteParameter) { return param.name.toLowerCase().includes(filter.value); }
+const count = computed(() => params.value.filter(matches).length);
 
-watch([() => props.target, attempts], async ([target], _, onCleanup) => {
+watch([() => props.target, () => attempts.value], async ([target], _, onCleanup) => {
   let current = true;
   onCleanup(() => { current = false; });
   params.value = [];
+  query.value = '';
   error.value = '';
   loading.value = true;
   try {
     const values = await props.load(target);
-    if (!current) return;
-    params.value = values;
-    paramName.value = (values.find(param => props.values?.[param.name] !== undefined)
-      ?? values.find(param => /color/i.test(param.name)) ?? values[0])?.name ?? '';
+    if (current) params.value = values;
   } catch (reason) {
     if (current) error.value = reason instanceof Error ? reason.message : String(reason);
   } finally {
     if (current) loading.value = false;
   }
 }, { immediate: true });
-watch(paramName, () => { drafts.value = {}; validation.value = ''; });
 
-const entries = computed(() => {
-  const param = params.value.find(item => item.name === paramName.value);
-  if (!param) return [];
-  const override = props.values?.[param.name];
-  const baseline = param.original ?? param.value;
-  if (param.type === 'float') return [{ key: 'value', component: undefined, saved: typeof override === 'number' ? override : undefined,
-    baseline: typeof baseline === 'number' ? baseline : undefined }];
-  return components.map((component, i) => ({
-    key: component, component, saved: typeof override === 'object' ? override[component] : undefined,
-    baseline: Array.isArray(baseline) ? baseline[i] : undefined,
-  }));
-});
-function setDraft(key: string, value: string | undefined) {
-  drafts.value = { ...drafts.value, [key]: value };
-}
-async function save(key: string, component: PaletteComponent | undefined, remove: boolean) {
-  const text = drafts.value[key];
-  const value = remove ? undefined : text?.trim() ? Number(text) : NaN;
-  if (!remove && (value === undefined || !Number.isFinite(value) || Math.abs(value) > 3.4028234663852886e38)) {
-    validation.value = props.t('validNumber');
-    return;
-  }
-  validation.value = '';
-  if (await props.perform({
-    kind: 'material-param', ...props.target, group: props.group, preset: props.preset, param: paramName.value,
+function save(param: string, value?: PaletteValue, component?: PaletteComponent) {
+  return props.perform({
+    kind: 'material-param', ...props.target, group: props.group, preset: props.preset, param,
     ...(component ? { component } : {}), ...(value !== undefined ? { value } : {}),
-  })) setDraft(key, undefined);
+  });
 }
 </script>
 
 <template>
-  <section class="palette-editor" :aria-label="t('paletteEdit') + ' · ' + target.material">
-    <p class="palette-preset">{{ t('palettePreset') }} <strong>{{ preset }}</strong></p>
+  <section class="palette-panel" :aria-label="t('paletteParameters') + ' · ' + target.material" :aria-busy="loading">
+    <header class="palette-heading">
+      <div>
+        <h2>{{ target.material }}</h2>
+        <p>{{ t('palettePreset') }} <strong>{{ preset }}</strong><span v-if="partLabel"> · {{ partLabel.split(' [')[0] }}</span></p>
+      </div>
+      <ElButton text :disabled="busy" @click="emit('back')">{{ t('paletteBack') }}</ElButton>
+    </header>
     <p v-if="loading" class="palette-note" role="status">{{ t('paletteLoading') }}</p>
     <div v-else-if="error" class="palette-error" role="alert">
       <span>{{ error }}</span>
@@ -83,40 +67,31 @@ async function save(key: string, component: PaletteComponent | undefined, remove
     </div>
     <p v-else-if="!params.length" class="palette-note" role="status">{{ t('paletteEmpty') }}</p>
     <template v-else>
-      <ElSelect id="palette-parameter" v-model="paramName" filterable :aria-label="t('paletteParameter')" :disabled="busy" :teleported="false">
-        <ElOption v-for="param in params" :key="param.name" :label="param.name" :value="param.name" />
-      </ElSelect>
-      <form v-for="entry in entries" :key="entry.key" class="palette-value" :class="{ 'palette-component': entry.component }" @submit.prevent="save(entry.key, entry.component, false)">
-        <label :for="'palette-' + entry.key">{{ entry.component?.toUpperCase() ?? paramName }}</label>
-        <ElInput :id="'palette-' + entry.key" inputmode="decimal" :disabled="busy"
-          :model-value="drafts[entry.key] ?? String(entry.saved ?? entry.baseline ?? '')"
-          @update:model-value="setDraft(entry.key, $event)" />
-        <div class="palette-actions">
-          <ElButton native-type="submit" :disabled="busy || drafts[entry.key] === undefined">{{ t('applyValue') }}</ElButton>
-          <ElButton v-if="entry.saved !== undefined" text :disabled="busy" @click="save(entry.key, entry.component, true)">{{ t('paletteRemove') }}</ElButton>
-          <span v-else class="palette-note">{{ t('paletteInherited') }}</span>
-        </div>
-      </form>
-      <p v-if="validation" role="alert" class="palette-error">{{ validation }}</p>
+      <div class="palette-filter">
+        <ElInput v-model="query" clearable :aria-label="t('paletteSearch')" :placeholder="t('paletteSearch')" />
+        <span class="count">{{ filter ? count + ' / ' : '' }}{{ params.length }}</span>
+      </div>
+      <div class="palette-scroll">
+        <PaletteParameterRow v-for="param in params" v-show="matches(param)" :key="param.name" :param="param"
+          :override="values?.[param.name]" :busy="busy" :save="(value, component) => save(param.name, value, component)" :t="t" />
+        <p v-if="!count" class="palette-note" role="status">{{ t('paletteNoMatches') }}</p>
+      </div>
     </template>
   </section>
 </template>
 
 <style scoped>
-.palette-editor { background: var(--avm-panel); border-bottom: 1px solid var(--avm-line); padding: 8px; display: grid; gap: 6px; }
-.palette-preset, .palette-note, .palette-error { margin: 0; overflow-wrap: anywhere; }
-.palette-preset, .palette-note { color: var(--avm-muted); }
-.palette-preset strong, .palette-component { grid-template-columns: 2em minmax(5em, 1fr) 11em; }
-.palette-value label { color: var(--avm-ink); }
-.palette-value { display: grid; grid-template-columns: minmax(2em, 1fr) minmax(5em, 1fr) auto; align-items: center; gap: 6px; }
-.palette-component { grid-template-columns: 2em minmax(5em, 1fr) 11em; }
-.palette-value label { overflow-wrap: anywhere; }
-.palette-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-.palette-actions :deep(.el-button + .el-button) { margin-inline-start: 0; }
-.palette-error { color: var(--avm-ink); }
-@container (max-width: 21em) {
-  .palette-value { grid-template-columns: minmax(2em, 1fr) minmax(5em, 2fr); }
-  .palette-component { grid-template-columns: 2em minmax(5em, 1fr); }
-  .palette-actions { grid-column: 2; }
+.palette-panel { display: flex; flex-direction: column; gap: 8px; }
+.palette-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.palette-heading h2 { font-size: inherit; margin: 0; overflow-wrap: anywhere; }
+.palette-heading p, .palette-note { margin: 2px 0 0; color: var(--avm-muted); overflow-wrap: anywhere; }
+.palette-heading strong { color: var(--avm-ink); font-weight: 600; }
+.palette-heading .el-button { flex-shrink: 0; }
+.palette-filter { display: flex; align-items: center; gap: 8px; }
+.palette-filter .count { flex-shrink: 0; }
+.palette-scroll { min-height: 0; overflow: auto; scrollbar-color: var(--avm-line) transparent; }
+.palette-error { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .palette-scroll { max-height: 56vh; }
 }
 </style>

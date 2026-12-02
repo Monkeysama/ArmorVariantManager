@@ -2,30 +2,17 @@
 import { computed, shallowRef, watch } from 'vue';
 import { ElInput, ElTooltip } from '@reff/ui';
 import PartCard from './PartCard.vue';
-import MaterialPalette from './MaterialPalette.vue';
 import SettingControl from './SettingControl.vue';
-import type { PaletteParameter, PaletteTarget, Perform, Snapshot } from './types';
+import type { PaletteTarget, Perform, Snapshot } from './types';
 import type { Translate } from './i18n';
 
 const props = defineProps<{
-  snapshot: Snapshot; active: boolean; busy: boolean; perform: Perform; t: Translate;
-  loadPalette: (target: PaletteTarget) => Promise<PaletteParameter[]>;
+  snapshot: Snapshot; busy: boolean; perform: Perform; t: Translate;
+  paletteMode: boolean; canTune: boolean; tuning: PaletteTarget | null;
 }>();
 const selectedIndex = shallowRef<number | null>(null);
 const query = shallowRef('');
-const tuning = shallowRef<PaletteTarget | null>(null);
-const canTune = computed(() => props.active && props.snapshot.palette?.editable
-  && props.snapshot.presets.some(preset => preset.name === props.snapshot.selectedPreset));
-const savedValues = computed(() => {
-  const target = tuning.value;
-  return target ? props.snapshot.palette?.presets?.[props.snapshot.selectedPreset]?.[target.part]?.[target.material] : undefined;
-});
-watch([() => props.snapshot.bodyId, () => props.snapshot.weapon, () => props.snapshot.group,
-  () => props.snapshot.selectedPreset, canTune, () => selectedIndex.value, () => query.value], () => { tuning.value = null; });
-function tune(part: number, material: string) {
-  tuning.value = tuning.value?.part === part && tuning.value.material === material
-    ? null : { bodyId: props.snapshot.bodyId, part, material };
-}
+const emit = defineEmits<{ tune: [part: number, material: string] }>();
 watch([() => props.snapshot.bodyId, () => props.snapshot.weapon], () => {
   selectedIndex.value = null;
   query.value = '';
@@ -51,6 +38,7 @@ const shown = computed(() => {
 </script>
 <template>
   <section class="materials-pane">
+    <p v-if="paletteMode && snapshot.bodyId && !snapshot.selectionMode && !canTune" class="group-caption" role="status">{{ t('paletteChoosePreset') }}</p>
     <ElInput v-model="query" clearable :aria-label="t('search')" :placeholder="t('search')" />
     <nav class="part-list" :aria-label="t('parts')">
       <button class="part-row" :aria-pressed="selectedIndex === null" @click="selectedIndex = null">{{ t('allParts') }}</button>
@@ -74,14 +62,10 @@ const shown = computed(() => {
         :busy="busy"
         :perform="perform"
         :t="t"
-        :can-tune="!!canTune"
+        :can-tune="canTune"
         :tuning="tuning?.part === p.index ? tuning.material : null"
-        @tune="tune(p.index, $event)"
-      >
-        <MaterialPalette v-if="tuning && tuning.part === p.index" :key="tuning.material" :target="tuning"
-          :group="snapshot.group" :preset="snapshot.selectedPreset" :values="savedValues"
-          :busy="busy" :load="loadPalette" :perform="perform" :t="t" />
-      </PartCard>
+        @tune="emit('tune', p.index, $event)"
+      />
       <p v-if="!shown.length">{{ query ? t('noMatches') : t('noParts') }}</p>
     </div>
     <section v-if="height" class="height-pane" :aria-label="height.label">

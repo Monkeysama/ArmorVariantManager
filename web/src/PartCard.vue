@@ -79,17 +79,20 @@ function partId(label: string) {
         </div>
       </div>
       <div class="material-list">
-        <template v-for="material in materials" :key="material.name">
-        <div
+        <div v-for="material in materials" :key="material.name"
           class="material-row"
           :class="{ 'globally-hidden': material.hidden && !snapshot.selectionMode }"
         >
-          <ElCheckbox
-            :model-value="checked(material)"
-            :disabled="disabled || !editable(material)"
-            @change="(value: boolean | string | number) => toggle(material, !!value)"
-            ><span class="material-name" :title="material.name">{{ material.name }}</span></ElCheckbox
-          >
+          <div v-if="canTune && editable(material)" class="material-picker">
+            <ElCheckbox :model-value="checked(material)" :disabled="disabled" :aria-label="t('paletteVisibility') + ' · ' + material.name"
+              @change="(value: boolean | string | number) => toggle(material, !!value)" />
+            <button class="material-name" type="button" :title="material.name" :aria-pressed="tuning === material.name"
+              :disabled="disabled" @click="emit('tune', material.name)">{{ material.name }}</button>
+          </div>
+          <ElCheckbox v-else :model-value="checked(material)" :disabled="disabled || !editable(material)"
+            @change="(value: boolean | string | number) => toggle(material, !!value)">
+            <span class="material-name" :title="material.name">{{ material.name }}</span>
+          </ElCheckbox>
           <div v-if="material.hidden || material.owner || material.groups.length" class="material-meta">
             <span v-if="material.hidden" class="hidden-label">{{ t('hidden') }}</span>
             <ElTag
@@ -108,14 +111,7 @@ function partId(label: string) {
               >{{ groupLabel(name) }}</ElTag
             >
           </div>
-          <ElButton v-if="canTune && editable(material)" text class="tune-material" :disabled="disabled"
-            :aria-label="t('paletteEdit') + ' · ' + material.name" :aria-expanded="tuning === material.name"
-            @click="emit('tune', material.name)">
-            {{ t(tuning === material.name ? 'paletteClose' : 'paletteEdit') }}
-          </ElButton>
         </div>
-        <slot v-if="canTune && tuning === material.name" />
-        </template>
         <p v-if="!part.available" class="empty-note">{{ t('unavailable') }}</p>
         <p v-else-if="!materials.length" class="empty-note">{{ query ? t('noMatches') : t('noMaterials') }}</p>
       </div>
