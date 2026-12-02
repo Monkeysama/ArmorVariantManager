@@ -17,6 +17,7 @@ struct SurfaceAtlas {
 };
 SurfaceAtlas mesh_atlas(const Bytes& bytes, const std::string& material, unsigned uv);
 bool is_dummy_mesh(const Bytes& bytes);
+Bytes read_slot_mesh(const std::filesystem::path& root, const std::string& asset, const std::string& slot);
 struct MaterialExtent {
     std::array<float, 3> low, high;
 };

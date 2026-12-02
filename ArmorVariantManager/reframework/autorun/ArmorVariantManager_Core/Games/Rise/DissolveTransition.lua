@@ -1,6 +1,7 @@
 -- 仅接管材质显隐，不启用整个 Mesh 或 GameObject。
 local Styles = require("ArmorVariantManager_Core.Games.Rise.DissolveStyle")
 local Direct = require("ArmorVariantManager_Core.Games.Rise.DirectMaterial")
+local Geometry = require("ArmorVariantManager_Core.Games.Rise.GeometryDissolve")
 local Module = {
     default_duration = 0.9,
     options = {
@@ -28,6 +29,7 @@ function Module.new(deps)
     local store, settings = deps.store or Store, {}
     local styles = deps.styles or Styles.new()
     local direct = deps.direct or (not deps.clock and Direct.new(valid,clock))
+    local geometry = deps.geometry or (not deps.clock and Geometry)
     local requests = {}
     local st = {active={}, enabled=true, duration=Module.default_duration, style="amber", completed=0, errors=0}
     local function key(mesh,index) return tostring(mesh)..':'..index end
@@ -84,8 +86,9 @@ function Module.new(deps)
         local tag=warm_key(mesh)
         local prior=warmed[mesh]
         if prior and prior.style==self.style and prior.count==count and prior.tag==tag then return end
-        local job={mesh=mesh, count=count, slot=0, style=self.style, tag=tag, deadline=clock()+18}
-        poll_coverage(job)
+        local job={mesh=mesh, count=count, slot=0, style=self.style, tag=tag, deadline=clock()+18,
+            surface=styles.prefers_surface and styles.prefers_surface(mesh)}
+        if job.surface then job.checked=true else poll_coverage(job) end
         warmed[mesh]=job
         warm_queue[#warm_queue+1]=job
     end
@@ -106,7 +109,7 @@ function Module.new(deps)
                 local i=job.slot
                 job.slot=i+1
                 local has_height=job.coverage and job.coverage[i]
-                if has_height==nil or (job.style=="silver" and not has_height) then
+                if job.surface or has_height==nil or (job.style=="silver" and not has_height) then
                     pcall(styles.warm,styles,job.mesh,i,job.style)
                     break
                 end
@@ -162,7 +165,7 @@ function Module.new(deps)
         if not info.valid or info.count~=s.count then return false end
         local name=assert(s.mesh:call('getMaterialName',s.index), 'Material name is unavailable')
         if name~=s.name then return false end
-        if s.scalar then
+        if s.material_id then
             if not info.material then
                 info.material,info.asset=resource_identity(s.mesh,'get_Material'),resource_identity(s.mesh,'getMesh')
             end
@@ -203,6 +206,7 @@ function Module.new(deps)
         end
     end
     local function position(s,now)
+        if s.wait_until then return s.from,false end
         local t=math.max(0,math.min(1,(now-s.start)/s.seconds))
         local phase = s.styled and t*t*(3-2*t) or t
         return s.from+(s.to-s.from)*phase,t>=1
@@ -211,14 +215,26 @@ function Module.new(deps)
         if s.effect then styles:restore(s.effect) end
         if s.scalar then
             s.mesh:call('setMaterialFloat', s.index, s.scalar, s.coverage)
-        else
+        elseif s.flags then
             write(s,'Dissolve_Flag',s.flags)
             write(s,'Dissolve_Rate',s.rate)
         end
         release_alpha(s)
     end
     local function write_rate(s,p)
-        if s.scalar then
+        if s.geometry then
+            geometry.apply(s.geometry,p)
+        elseif s.effect_only then
+            -- A cutout without a native opacity multiplier cannot rely on
+            -- the ordinary fully-hidden endpoint. Arm the mask before the
+            -- first visible draw; never expose the complete incoming cloth.
+            if p>=1 then return end
+            local covered=styles:apply(s.effect,p)
+            if s.reveal and (covered or p==0) then
+                s.mesh:call('setMaterialsEnable',s.index,true)
+                s.reveal=nil
+            end
+        elseif s.scalar then
             local masked = s.effect and styles:apply(s.effect,p)
             local coverage = masked and s.coverage or s.coverage * (1-p)
             s.mesh:call('setMaterialFloat', s.index, s.scalar, coverage)
@@ -232,6 +248,7 @@ function Module.new(deps)
         s.finishing=true
         local ok,reason=pcall(function()
             if same==nil then same=alive(s,meshes) end
+            if s.geometry then geometry.release(s.geometry) end
             if same then
                 s.mesh:call('setMaterialsEnable',s.index,s.target)
                 restore(s)
@@ -248,19 +265,56 @@ function Module.new(deps)
         end
         return ok,reason
     end
+    local function track_resources(s)
+        s.material_id=resource_identity(s.mesh,'get_Material')
+        s.mesh_id=resource_identity(s.mesh,'getMesh')
+        return s
+    end
     local function bind_scalar(s, slot, alpha_test)
         s.scalar=slot
         s.alpha_test=alpha_test
         s.coverage=s.mesh:call('getMaterialFloat',s.index,slot)
         assert(type(s.coverage)=='number' and s.coverage==s.coverage, 'Invalid dissolve coverage')
-        s.material_id=resource_identity(s.mesh,'get_Material')
-        s.mesh_id=resource_identity(s.mesh,'getMesh')
-        return s
+        return track_resources(s)
     end
-    local function make_state(mesh,index)
+    local function begin_geometry(s,style)
+        if not geometry or style=="plain" then return end
+        local ok,state=pcall(geometry.begin,s.mesh,s.index,s.name,style)
+        if ok and state then
+            s.geometry,s.wait_until,s.styled=state,clock()+18,true
+            return true
+        end
+    end
+    local function bind_independent(s,style,count)
+        if style=="plain" then return end
+        local effect=styles:bind(s.mesh,s.index,style)
+        if not effect then return end
+        if effect.direct then
+            -- Style.bind checked both trailing vector types. This route has
+            -- no native opacity to fall back on; require our exact layout.
+            local material=s.mesh:call("get_Material")
+            if count<2 or effect.direct.index~=count-1
+                or s.mesh:call("getMaterialVariableName",s.index,count-2)~="AVM_Bounds"
+                or not material or not Direct.is_private_path(material:call("get_ResourcePath")) then return end
+        elseif effect.pending then
+            local resident=styles:fallback_pending(effect)
+            if resident then
+                effect=resident
+            elseif effect.cutout and effect.cutout.source then
+                -- Preserve this slot's initial draw state while its authored
+                -- mask streams. Siblings with their own coverage start now.
+                s.wait_until=clock()+8
+            else return end
+        end
+        if not (effect.direct or effect.mask or (effect.cutout and effect.cutout.holder) or s.wait_until) then return end
+        s.effect,s.effect_only,s.styled,s.alpha_test=effect,true,true,true
+        return track_resources(s)
+    end
+    local function make_state(mesh,index,style)
         local s = {mesh=mesh, index=index, name=mesh:call('getMaterialName',index),
                    count=mesh:call('get_MaterialNum'), vars={}}
-        for v=(mesh:call('getMaterialVariableNum',index) or 0)-1,0,-1 do
+        local count=mesh:call('getMaterialVariableNum',index) or 0
+        for v=count-1,0,-1 do
             local name=mesh:call('getMaterialVariableName',index,v)
             if name=='Dissolve' and mesh:call('getMaterialVariableType',index,v)==1 then
                 return bind_scalar(s,v,true)
@@ -275,7 +329,12 @@ function Module.new(deps)
         if s.vars.TransParent_Param and s.vars.Mask_Use and s.vars.dbias_Param and s.vars.ColorParam then
             return bind_scalar(s,s.vars.TransParent_Param,false)
         end
-        if s.vars.Dissolve_Flag==nil or s.vars.Dissolve_Rate==nil then return nil end
+        if s.vars.Dissolve_Flag==nil or s.vars.Dissolve_Rate==nil then
+            local independent=bind_independent(s,style,count)
+            if independent then return independent end
+            if begin_geometry(s,style) then return track_resources(s) end
+            return
+        end
         s.flags=values(mesh:call('getMaterialFloat4',index,s.vars.Dissolve_Flag))
         s.rate=values(mesh:call('getMaterialFloat4',index,s.vars.Dissolve_Rate))
         return s
@@ -342,18 +401,20 @@ function Module.new(deps)
         local p
         if s then
             now=clock()
-            p=s.batch and s.from or position(s,now)
+            p=s.geometry and geometry.position and geometry.position(s.geometry)
+            p=p or (s.batch and s.from or position(s,now))
         else
             local current=mesh:call('getMaterialsEnable',index)~=false
             if current==enabled then return end
             -- Unsupported materials retain AVM's immediate visibility behavior.
-            local ok,result=pcall(make_state,mesh,index)
+            local ok,result=pcall(make_state,mesh,index,self.style)
             if not ok or not result then
                 mesh:call('setMaterialsEnable',index,enabled)
                 return
             end
             s=result
-            if s.alpha_test and self.style~="plain" then
+            if s.effect_only then s.reveal=not current end
+            if s.scalar and s.alpha_test and self.style~="plain" then
                 local bound,effect = pcall(styles.bind,styles,mesh,index,self.style)
                 if bound then
                     s.styled=effect~=nil
@@ -361,7 +422,17 @@ function Module.new(deps)
                     -- layer must not hold the other side of a preset change.
                     if effect and effect.pending then
                         local ok,ready=pcall(styles.fallback_pending,styles,effect)
-                        effect=ok and ready or nil
+                        if ok and ready then effect=ready
+                        elseif effect.stable_surface and effect.surface and effect.cutout then
+                            -- A native dither cannot reproduce the authored
+                            -- contour. Wait only for this garment's order map.
+                            s.wait_until,s.effect_only,s.reveal=clock()+8,true,not current
+                        else effect=nil end
+                    elseif not (effect and (effect.direct or effect.mask or
+                        (effect.cutout and effect.cutout.holder))) then
+                        -- A scalar or glow channel alone says nothing about
+                        -- whether this custom shader actually clips pixels.
+                        begin_geometry(s,self.style)
                     end
                     s.effect=effect
                 end
@@ -370,15 +441,17 @@ function Module.new(deps)
         end
         s.finishing=nil
         s.target=enabled;s.from=p;s.to=enabled and 0 or 1;s.start=now
-        if s.batch and s.from==s.to and readable then settle(s,k);return end
+        if (s.batch or s.wait_until) and s.from==s.to and readable then settle(s,k);return end
         s.seconds=math.max(0.001,self.duration*math.abs(s.to-p))
+        if s.geometry then s.geometry_deadline=now+s.seconds+8 end
         if not readable then return end
+        if s.wait_until then self.active[k]=s;return end
         local ok=pcall(function()
             -- Set the hidden start before enabling incoming geometry.
             write_rate(s,p)
             if s.alpha_test then acquire_alpha(s) end
-            if not s.scalar then write(s,'Dissolve_Flag',{1,0,0,0}) end
-            s.mesh:call('setMaterialsEnable',s.index,true)
+            if s.flags then write(s,'Dissolve_Flag',{1,0,0,0}) end
+            if not s.effect_only and not s.geometry then s.mesh:call('setMaterialsEnable',s.index,true) end
         end)
         if ok then
             -- Slots submitted by the same synchronous update share a clock
@@ -409,7 +482,8 @@ function Module.new(deps)
             for _,r in pairs(requests) do if r.mesh==mesh then others=true;break end end
             if not others and direct then direct:cancel(mesh) end
         end
-        if direct and self.enabled and self.style~="plain" and not self.active[k] then
+        if direct and self.enabled and self.style~="plain" and not self.active[k]
+            and not (styles.prefers_surface and styles.prefers_surface(mesh)) then
             local readable,current=pcall(mesh.call,mesh,"getMaterialsEnable",index)
             if readable and current==enabled then return end
             local playing=false
@@ -479,10 +553,53 @@ function Module.new(deps)
             elseif not same then settle(s,k,false)
             else
                 s.read_error=nil
+                if s.geometry and s.wait_until and not s.finishing and same.enabled~=false then
+                    local ok,ready,status,why=pcall(geometry.prepare,s.geometry,s.from)
+                    if ok and ready then
+                        s.wait_until=nil
+                        s.start=now
+                        s.geometry_deadline=now+s.seconds+8
+                    elseif not ok or status~="pending" or now>=s.wait_until then
+                        if log then log.warn("AVM Rise geometry "..s.name..": "..tostring(why or status or ready)) end
+                        if s.scalar and pcall(geometry.release,s.geometry) then
+                            s.geometry,s.wait_until,s.start=nil,nil,now
+                            if not pcall(function()
+                                acquire_alpha(s)
+                                write_rate(s,s.from)
+                                s.mesh:call("setMaterialsEnable",s.index,true)
+                            end) then s.finishing=true end
+                        else s.finishing=true end
+                    end
+                elseif s.wait_until and not s.finishing and same.enabled~=false then
+                    local prepared,ready=pcall(styles.prepare_cutout,styles,s.effect)
+                    if prepared and not ready and s.effect.stable_surface and s.effect.prefix then
+                        -- Optional colored edges can stream after coverage.
+                        local ok,resident=pcall(styles.fallback_pending,styles,s.effect)
+                        if ok and resident then s.effect=resident;ready=true end
+                    end
+                    if prepared and ready and s.effect.cutout and s.effect.cutout.holder then
+                        s.wait_until=nil
+                        s.start=clock()
+                        if not pcall(acquire_alpha,s) then s.finishing=true end
+                    elseif not prepared or ready or now>=s.wait_until then
+                        if begin_geometry(s,s.effect.style) then
+                            s.effect,s.effect_only,s.alpha_test=nil,nil,nil
+                        else s.finishing=true end
+                    end
+                end
                 local p,done=position(s,now)
+                local advanced=false
+                if done and s.geometry and not s.finishing and same.enabled~=false then
+                    -- Hold this slot's endpoint until the last intermediate
+                    -- draw has landed, even when the GPU trails the clock.
+                    local ok,reached=pcall(geometry.apply,s.geometry,s.to)
+                    advanced=true
+                    if not ok then self.errors=self.errors+1;s.finishing=true
+                    elseif reached==false and now<s.geometry_deadline then done=false end
+                end
                 if done or s.finishing or same.enabled==false then
                     if settle(s,k,true) then self.completed=self.completed+1 end
-                elseif not s.batch and not pcall(write_rate,s,p) then
+                elseif not advanced and not s.wait_until and not pcall(write_rate,s,p) then
                     self.errors=self.errors+1
                     settle(s,k)
                 end
@@ -501,7 +618,7 @@ function Module.new(deps)
         if styles.clear_warm then styles:clear_warm() end
         local meshes,busy={},{}
         for k,s in pairs(self.active) do
-            if s.scalar then
+            if s.material_id then
                 if not settle(s,k,nil,meshes) then busy[s.mesh]=true end
             else self.active[k]=nil end
         end

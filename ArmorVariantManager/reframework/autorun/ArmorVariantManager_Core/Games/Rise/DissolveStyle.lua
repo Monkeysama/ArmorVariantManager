@@ -77,6 +77,13 @@ local function is_private_mdf(mesh)
     return Direct.is_private_path(path)
 end
 
+-- Rise's PreTransform vertex program projects POSITION with viewProj alone.
+-- That stream is already in world space; private MDF bounds are in bind space.
+local function prefers_surface(mesh)
+    local ok,pretransformed=pcall(mesh.call,mesh,"get_PreTransform")
+    return ok and pretransformed==true
+end
+
 function Module.new(deps)
     deps = deps or {}
     local load = deps.load_texture or load_texture
@@ -95,6 +102,7 @@ function Module.new(deps)
     local warm_jobs, warming, prepared_sets, pool_bytes = {}, {}, {}, 0
     local pool_limit = 128 * 1024 * 1024
     local self = {}
+    self.prefers_surface=prefers_surface
 
     local function asset(path)
         if not cache[path] then
@@ -146,6 +154,7 @@ function Module.new(deps)
         -- Only AVM's derived MDF declares this pair. Bounds remain zero on
         -- slots whose original bind pose the native worker could not read.
         local direct, bounds, bounds_index
+        local use_surface=prefers_surface(mesh)
         local variable_count=mesh:call("getMaterialVariableNum",slot)
         for i=math.max(0,variable_count-2),variable_count-1 do
             local name=mesh:call("getMaterialVariableName",slot,i)
@@ -164,7 +173,7 @@ function Module.new(deps)
                 local ok,private=pcall(is_private_mdf,mesh)
                 if ok and private then direct.x,direct.y,direct.changed=0,0,true end
             end
-            if bounds>0 and (style~="silver" or direct.w>0) then
+            if not use_surface and bounds>0 and (style~="silver" or direct.w>0) then
                 return {mesh=mesh,slot=slot,style=style,direct=direct}
             end
             -- Silver falls back on a flat mesh. Disarm the preceding direct
@@ -175,7 +184,7 @@ function Module.new(deps)
         end
         local ok, count = pcall(mesh.call, mesh, "getMaterialTextureNum", slot)
         if not ok or type(count) ~= "number" or count <= 0 then return nil end
-        local state = {mesh = mesh, slot = slot, style = style, values = {}}
+        local state = {mesh = mesh, slot = slot, style = style, values = {}, stable_surface=use_surface}
         local film, dye, red, green, hair_layout, base_alpha
         for i = 0, count - 1 do
             local name = mesh:call("getMaterialTextureName", slot, i)
@@ -263,10 +272,10 @@ function Module.new(deps)
         return state
     end
 
-    local function request_surface(s)
+    local function request_surface(s,kind,active,style)
         local f, channel = s.surface, s.cutout or s.mask
-        return request_set(f.path, f.name, f.uv, s.style, channel.source or "", s.values.Nuki.original,
-            channel.field or "white", f.kind, f.generation, 0)
+        return request_set(f.path, f.name, f.uv, style or s.style, channel.source or "", s.values.Nuki.original,
+            channel.field or "white", kind or f.kind, f.generation, 0, active==true)
     end
 
     local function borrow(holder) return holder end
@@ -303,6 +312,13 @@ function Module.new(deps)
 
     function self:bind(mesh, slot, style)
         local s = inspect(mesh, slot, style, retain, true)
+        if s and s.stable_surface and s.surface then
+            -- Submit just the spatial order ahead of the 31 optional color
+            -- frames. The worker gives a worn slot priority over prefetch.
+            s.quick={frames={}}
+            local ok,prefix,status=pcall(request_surface,s,"order",true)
+            if ok and (prefix or status=="pending") then s.quick.prefix=prefix else s.quick=nil end
+        end
         if s and (s.surface or s.cutout) then s.pending = not self:prepare_cutout(s) end
         return s
     end
@@ -344,6 +360,23 @@ function Module.new(deps)
         local channel = s.cutout or s.mask
         channel.holder, channel.reset_uv = holder, s.mask ~= nil
         s.cutout, s.mask, s.layers = channel, nil, nil
+    end
+
+    local function quick_order(s)
+        local q=s.quick
+        if not q or not s.surface then return false end
+        if not q.prefix then
+            local ok,path,status=pcall(request_surface,s,"order",true)
+            if not ok or status=="unavailable" then s.quick=nil;return false end
+            q.prefix=path
+        end
+        if not q.prefix then return false end
+        if not q.lease then q.lease=lease_set(q.prefix) end
+        local holder=prepared_texture(q,q.prefix.."order.tex")
+        if not holder then return false end
+        use_order(s,holder)
+        s.quick_ready,s.streaming=true,true
+        return true
     end
 
     local function remember(s, now)
@@ -388,13 +421,15 @@ function Module.new(deps)
     end
 
     function self:prepare_cutout(s)
+        if s.quick_ready then return true end
         local now = clock()
         if s.next_poll and now < s.next_poll then return false end
         if s.surface then
             local why
             if not s.prefix then
-                local ok, prefix, status, reason = pcall(request_surface, s)
+                local ok, prefix, status, reason = pcall(request_surface, s,nil,not s.prewarm and not s.quick)
                 if ok and status == "pending" then
+                    if quick_order(s) then return true end
                     s.next_poll = now + .025
                     return false
                 end
@@ -416,7 +451,7 @@ function Module.new(deps)
             end
             if s.prefix then
                 local ok, ready, reason = pcall(prepare_layers, s, now)
-                if ok and ready ~= nil then return ready end
+                if ok and ready ~= nil then return ready or quick_order(s) end
                 -- The first layer is the verified order map. Failure of an
                 -- optional edge need not throw away the garment's contour.
                 if ok and s.load_index>1 then
@@ -477,6 +512,7 @@ function Module.new(deps)
                 return s
             end
         end
+        if quick_order(s) then return s end
         s.prefix,s.frames,s.layers,s.lease=nil,nil,nil,nil
         if s.mask then return s end
         return nil
@@ -581,6 +617,7 @@ function Module.new(deps)
     end
 
     local function layer_frame(s, kind, frame)
+        if s.quick_ready and not s.prefix then return nil end
         if not s.prefix then return texture(s.style, kind, frame) end
         local layer = kind == "dye" and "edge" or kind
         local name = ("%s%s_%02d.tex"):format(s.prefix, layer, math.max(1, math.min(31,frame)))
@@ -602,6 +639,21 @@ function Module.new(deps)
             return false
         end
         local frame = math.floor((1 - hidden) * 32 + 0.5)
+        if s.stable_surface and s.surface and not s.warmed_alternates and (s.cutout and s.cutout.holder) then
+            -- Prepare only the silhouettes of clothes the user actually
+            -- toggled. Switching style can then reuse the same authored alpha.
+            s.warmed_alternates=true
+            for style in pairs(styles) do
+                if style~=s.style then pcall(request_surface,s,"order",false,style) end
+            end
+        end
+        if s.quick_ready and not s.prefix and (not s.next_full or clock()>=s.next_full) then
+            s.next_full=clock()+.075
+            local ok,prefix=pcall(request_surface,s,nil,true)
+            if ok and prefix then
+                s.prefix,s.frames,s.lease=prefix,{},lease_set(prefix)
+            end
+        end
         if s.mask and not s.checked_order then
             s.checked_order = true
             local order = asset(("ArmorVariantManager/Rise/Dissolve/%s/order.tex"):format(s.style))

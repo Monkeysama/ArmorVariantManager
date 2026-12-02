@@ -1,5 +1,7 @@
 #include "Pak.hpp"
 #include "DirectMaterial.hpp"
+#include "GeometryCache.hpp"
+#include "GeneratedAssets.hpp"
 #include "SurfaceFrames.hpp"
 #include "TextureReady.hpp"
 #include <windows.h>
@@ -14,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <zlib.h>
@@ -107,11 +110,20 @@ template <class Put> void pixels(const Mip& m, unsigned fmt, Put store) {
         return;
     }
     alignas(16) uint8_t rgba[64]{};
+    // Authored alpha masks frequently reuse identical black/white BC7 blocks.
+    // Key by all 128 compressed bits. Collisions only cause a normal decode.
+    struct Block {
+        uint64_t lo{}, hi{};
+        bool valid{};
+        alignas(16) uint8_t color[64]{};
+    };
+    std::array<Block, 32> repeated{};
     const unsigned channels = fmt == 80 ? 1 : fmt == 83 ? 2 : 4;
     const unsigned bytes = (fmt == 71 || fmt == 72 || fmt == 80) ? 8 : 16;
     for (unsigned y = 0; y < m.h; y += 4)
         for (unsigned x = 0; x < m.w; x += 4) {
             const auto* block = m.data + size_t(y / 4) * m.pitch + (x / 4) * bytes;
+            const uint8_t* decoded = rgba;
             switch (fmt) {
             case 71:
             case 72:
@@ -132,15 +144,24 @@ template <class Put> void pixels(const Mip& m, unsigned fmt, Put store) {
                 bcdec_bc5(block, rgba, 8);
                 break;
             case 98:
-            case 99:
-                bcdec_bc7(block, rgba, 16);
+            case 99: {
+                const uint64_t lo = number<uint64_t>(block), hi = number<uint64_t>(block + 8);
+                auto& hit = repeated[((lo ^ std::rotl(hi, 21)) * 11400714819323198485ull) >> 59];
+                if (!hit.valid || hit.lo != lo || hit.hi != hi) {
+                    bcdec_bc7(block, hit.color, 16);
+                    hit.valid = true;
+                    hit.lo = lo;
+                    hit.hi = hi;
+                }
+                decoded = hit.color;
                 break;
+            }
             default:
                 throw std::runtime_error("unsupported block format");
             }
             for (unsigned j = 0; j < 4 && y + j < m.h; j++)
                 for (unsigned i = 0; i < 4 && x + i < m.w; i++) {
-                    const auto* p = rgba + (4 * j + i) * channels;
+                    const auto* p = decoded + (4 * j + i) * channels;
                     store(x + i, y + j, p[0], channels > 1 ? p[1] : 0, channels == 4 ? p[2] : 0,
                           channels == 4 ? p[3] : 255);
                 }
@@ -154,6 +175,9 @@ struct Job {
     std::string mesh, material, edge;
     unsigned cutUv{}, edgeUv{};
     bool white{}, direct{};
+    unsigned steps{};
+    bool active{};
+    std::string orderKey;
 };
 struct State {
     std::mutex mutex;
@@ -161,12 +185,14 @@ struct State {
     struct Result {
         std::string path, error;
         std::vector<DirectSlot> directSlots;
+        GeometryResult geometry;
         uint64_t textureBytes{};
         Clock::time_point retry{}, used = Clock::now(), verified = Clock::now();
     };
     std::map<std::string, Result> results;
     std::map<std::string, std::weak_ptr<char>> leases;
     bool working = false;
+    unsigned activeRun{}, orderRun{};
 };
 State& state() {
     static auto* instance = new State;
@@ -216,6 +242,19 @@ Bytes combine(const Tex& source, const Tex& order, const Job& job) {
             ++ol;
         const auto& f = order.levels[ol];
         auto xs = coords(m.w, f.w), ys = coords(m.h, f.h);
+        // A 4K authored map commonly samples a 256px field. Reuse horizontal
+        // interpolation along its rows, preserving the original two lerps.
+        std::vector<float> rows;
+        if (f.h < m.h && size_t(m.w) * f.h <= 2 * 1024 * 1024) {
+            rows.resize(size_t(m.w) * f.h);
+            for (unsigned y = 0; y < f.h; ++y) {
+                const auto* row = f.data + size_t(y) * f.pitch;
+                for (unsigned x = 0; x < m.w; ++x) {
+                    const auto X = xs[x];
+                    rows[size_t(y) * m.w + x] = std::lerp(float(row[X.a]), float(row[X.b]), X.t);
+                }
+            }
+        }
         size_t start = out.size();
         const uint32_t pitch = m.w * n, size = m.h * pitch;
         put(out, 40 + l * 16, uint64_t(start));
@@ -225,12 +264,20 @@ Bytes combine(const Tex& source, const Tex& order, const Job& job) {
         pixels(m, source.format, [&](unsigned x, unsigned y, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
             uint8_t rank = 0;
             if ((job.alpha ? a : r) >= gate) {
-                auto X = xs[x], Y = ys[y];
-                const auto* row = f.data + Y.a * f.pitch;
-                const auto* next = f.data + Y.b * f.pitch;
-                const float v = std::lerp(std::lerp(float(row[X.a]), float(row[X.b]), X.t),
-                                          std::lerp(float(next[X.a]), float(next[X.b]), X.t), Y.t);
-                rank = static_cast<uint8_t>(1 + std::lround(v * (253.f / 255.f)));
+                const auto Y = ys[y];
+                float v;
+                if (!rows.empty()) {
+                    v = std::lerp(rows[size_t(Y.a) * m.w + x], rows[size_t(Y.b) * m.w + x], Y.t);
+                } else {
+                    const auto X = xs[x];
+                    const auto* row = f.data + size_t(Y.a) * f.pitch;
+                    const auto* next = f.data + size_t(Y.b) * f.pitch;
+                    v = std::lerp(std::lerp(float(row[X.a]), float(row[X.b]), X.t),
+                                  std::lerp(float(next[X.a]), float(next[X.b]), X.t), Y.t);
+                }
+                // v is nonnegative. Promoting the float before adding 0.5
+                // exactly matches lroundf, including values just below a tie.
+                rank=uint8_t(1+int(double(v*(253.f/255.f))+.5));
             }
             auto* d = &out[start + size_t(y) * pitch + x * n];
             if (job.alpha) {
@@ -329,6 +376,8 @@ fs::path verified_cache(const fs::path& directory, const std::string& prefix) {
 }
 std::vector<std::string> frame_files(const Job& job) {
     std::vector<std::string> names{"order.tex.28"};
+    if (job.edge == "order")
+        return names;
     for (unsigned i = 1; i < 32; i++) {
         char n[32];
         if (job.edge != "none") {
@@ -342,7 +391,8 @@ std::vector<std::string> frame_files(const Job& job) {
     }
     return names;
 }
-bool manifest(const fs::path& directory, const std::vector<std::string>& files, bool write) {
+bool manifest(const fs::path& directory, const std::vector<std::string>& files, bool write,
+              bool firstLayers = false) {
     std::ifstream saved;
     std::ofstream index;
     if (write) {
@@ -375,7 +425,7 @@ bool manifest(const fs::path& directory, const std::vector<std::string>& files, 
         index.close();
         return bool(index);
     }
-    return saved.peek() == std::char_traits<char>::eof();
+    return firstLayers || saved.peek() == std::char_traits<char>::eof();
 }
 void remove_set(const fs::path& base, const fs::path& dir) {
     if (!fs::is_directory(dir) || fs::is_symlink(dir) ||
@@ -399,6 +449,12 @@ bool abandoned_build(std::string_view name) {
         !name.ends_with(".tmp") || dot + 5 >= name.size())
         return false;
     auto id = name.substr(dot + 1, name.size() - dot - 5);
+    if (const auto separator = id.find('.'); separator != id.npos) {
+        const auto tid = std::string_view(id).substr(separator+1);
+        if (tid.empty() || tid.size()>10 || tid.find_first_not_of("0123456789")!=tid.npos)
+            return false;
+        id=id.substr(0,separator);
+    }
     DWORD pid = 0;
     if (id.size() > 10)
         return false;
@@ -469,73 +525,144 @@ void trim_sets(const fs::path& keep) {
         count--;
     }
 }
+std::string surface_name(const Job& j, uint64_t sourceHash, const std::string& kind, unsigned edgeUv) {
+    // Keep existing full-set names stable. Order-only fields never sample edge UV.
+    const auto options = j.material + "|" + j.style + "|" + kind + "|" + std::to_string(j.cutUv) + "|" +
+                         std::to_string(edgeUv) + "|" + std::to_string(j.alpha) + "|" +
+                         std::to_string(std::bit_cast<uint32_t>(j.nuki));
+    std::ostringstream name;
+    name << "s2_" << std::hex << digest(options.data(), options.size(), sourceHash);
+    return name.str();
+}
+void commit_surface(const fs::path& dir, const fs::path& temp, const std::vector<std::string>& files) {
+    check(manifest(temp, files, true), "incomplete geometry asset set");
+    if (fs::exists(dir)) {
+        if (manifest(dir, files, false)) {
+            remove_set(dir.parent_path(), temp);
+            return;
+        }
+        remove_set(dir.parent_path(), dir);
+    }
+    std::error_code ec;
+    fs::rename(temp, dir, ec);
+    if (ec) {
+        if (!manifest(dir, files, false))
+            throw fs::filesystem_error("surface cache publish", temp, dir, ec);
+        remove_set(dir.parent_path(), temp);
+    }
+}
+void share_order_file(const fs::path& original, const fs::path& target) {
+    std::error_code ec;
+    fs::create_hard_link(original, target, ec);
+    if (ec)
+        fs::copy_file(original, target);
+}
+fs::path existing_order(const fs::path& base, const Job& job, uint64_t sourceHash) {
+    // Earlier releases stored the same coverage first in their full set
+    // manifest. Verify its CRC before reusing it, independent of edge UV.
+    for (unsigned uv : {0u, 1u}) {
+        for (const auto* layer : {"dye", "emissive", "none"}) {
+            const auto full = base / surface_name(job, sourceHash, layer, uv);
+            if (manifest(full, {"order.tex.28"}, false, true))
+                return full / "order.tex.28";
+        }
+    }
+    return {};
+}
+void announce_order(const Job& j, const fs::path& original, const fs::path& dir) {
+    const std::vector<std::string> files{"order.tex.28"};
+    if (!manifest(dir, files, false)) {
+        const auto temp = generated_assets::staging_path(dir);
+        remove_set(dir.parent_path(), temp);
+        fs::create_directory(temp);
+        try {
+            share_order_file(original, temp / files.front());
+            commit_surface(dir, temp, files);
+        } catch (...) {
+            remove_set(dir.parent_path(), temp);
+            throw;
+        }
+    }
+    State::Result result;
+    result.path = "ArmorVariantManager/Rise/SurfaceCache/" + dir.filename().string() + "/";
+    result.textureBytes = fs::file_size(dir / files.front());
+    auto& s = state();
+    std::lock_guard lock(s.mutex);
+    if (s.results.contains(j.orderKey) || s.results.size() < 512) {
+        s.results[j.orderKey] = std::move(result);
+        std::erase_if(s.queue, [&](const auto& row) { return row.first == j.orderKey; });
+    }
+}
+void offer_order(const Job& j, const fs::path& original, const fs::path& dir) {
+    try {
+        announce_order(j, original, dir);
+    } catch (const std::exception&) {
+        // Publishing this separate early resource is optional. Leave its
+        // pending request in the queue and finish the original full set.
+    }
+}
 std::string generate_surface(const fs::path& root, const Job& job, uint64_t& textureBytes) {
     const auto relative = "natives/stm/" + job.mesh + ".2109148288";
-    auto bytes = read_asset(root, relative);
-    if (job.material != "dummy" && is_dummy_mesh(bytes) && fs::is_regular_file(root / fs::u8path(relative)))
-        bytes = read_packed_asset(root, relative);
+    auto bytes = read_slot_mesh(root, relative, job.material);
     Bytes source;
     if (!job.white)
         source = source_bytes(root, job);
     auto h = digest(bytes.data(), bytes.size());
     h = digest(source.data(), source.size(), h);
-    constexpr unsigned surfaceFieldRevision = 5; // World vertex packing, Silver interpolation and UV chart ownership.
+    constexpr unsigned surfaceFieldRevision = 5;
     h = digest(&surfaceFieldRevision, sizeof(surfaceFieldRevision), h);
-    auto options = job.material + "|" + job.style + "|" + job.edge + "|" + std::to_string(job.cutUv) + "|" +
-                   std::to_string(job.edgeUv) + "|" + std::to_string(job.alpha) + "|" +
-                   std::to_string(std::bit_cast<uint32_t>(job.nuki));
-    h = digest(options.data(), options.size(), h);
-    // Change this material mapping/colour/encoding revision whenever an
-    // already-built set ceases to describe the current surface contract.
-    std::ostringstream name;
-    name << "s2_" << std::hex << h;
-    auto base = root / "natives" / "STM" / "ArmorVariantManager" / "Rise" / "SurfaceCache";
-    fs::create_directories(base);
-    auto dir = base / name.str(),
-         tmp = base / (name.str() + "." + std::to_string(GetCurrentProcessId()) + ".tmp");
+    const bool orderOnly = job.edge == "order";
+    const auto base = root / "natives/STM/ArmorVariantManager/Rise/SurfaceCache";
+    const auto name = surface_name(job, h, job.edge, job.edgeUv);
+    const auto dir = base / name, orderDir = base / surface_name(job, h, "order", 0);
     auto files = frame_files(job);
+    fs::create_directories(base);
     if (!manifest(dir, files, false)) {
+        const auto tmp = generated_assets::staging_path(dir);
         remove_set(base, tmp);
         fs::create_directory(tmp);
         try {
-            unsigned style = job.style == "silver" ? 1 : job.style == "ink" ? 2 : 0;
-            auto atlas = mesh_atlas(bytes, job.material, job.cutUv);
-            auto order = surface_order(atlas, style, job.white);
-            if (!job.white) {
-                auto composite = combine(Tex(source), Tex(order), job);
-                order = std::move(composite);
+            const unsigned style = job.style == "silver" ? 1 : job.style == "ink" ? 2 : 0;
+            std::optional<SurfaceAtlas> atlas;
+            const auto prior = orderOnly                                     ? existing_order(base, job, h)
+                               : manifest(orderDir, {"order.tex.28"}, false) ? orderDir / "order.tex.28"
+                                                                             : fs::path{};
+            if (!prior.empty()) {
+                share_order_file(prior, tmp / "order.tex.28");
+            } else {
+                atlas = mesh_atlas(bytes, job.material, job.cutUv);
+                auto order = surface_order(*atlas, style, job.white);
+                if (!job.white)
+                    order = combine(Tex(source), Tex(order), job);
+                std::ofstream out(tmp / "order.tex.28", std::ios::binary);
+                out.write(reinterpret_cast<const char*>(order.data()), order.size());
+                out.close();
+                check(bool(out), "surface order write failed");
             }
-            std::ofstream out(tmp / "order.tex.28", std::ios::binary);
-            out.write(reinterpret_cast<const char*>(order.data()), order.size());
-            out.close();
-            check(bool(out), "surface order write failed");
-            if (job.edgeUv != job.cutUv && (job.edge != "none" || style == 2))
-                atlas = mesh_atlas(bytes, job.material, job.edgeUv);
-            surface_frames(atlas, style, job.edge, tmp);
-            check(manifest(tmp, files, true), "incomplete geometry asset set");
-            if (fs::exists(dir)) {
-                if (manifest(dir, files, false))
-                    remove_set(base, tmp);
-                else {
-                    remove_set(base, dir);
-                    fs::rename(tmp, dir);
+            if (!orderOnly) {
+                // Publish just the verified coverage before the expensive colour
+                // frames. A same-slot foreground request can use it immediately.
+                offer_order(job, tmp / "order.tex.28", orderDir);
+                if (job.edge != "none" || style == 2) {
+                    if (!atlas || job.cutUv != job.edgeUv)
+                        atlas = mesh_atlas(bytes, job.material, job.edgeUv);
+                    surface_frames(*atlas, style, job.edge, tmp);
                 }
-            } else
-                fs::rename(tmp, dir);
+            }
+            commit_surface(dir, tmp, files);
         } catch (...) {
             remove_set(base, tmp);
             throw;
         }
+    } else if (!orderOnly) {
+        offer_order(job, dir / "order.tex.28", orderDir);
     }
     for (const auto& file : files)
         textureBytes += fs::file_size(dir / file);
     std::error_code ec;
     fs::last_write_time(dir, fs::file_time_type::clock::now(), ec);
-    try {
-        trim_sets(dir);
-    } catch (const fs::filesystem_error&) {
-    }
-    return "ArmorVariantManager/Rise/SurfaceCache/" + name.str() + "/";
+    try {trim_sets(dir);} catch (const fs::filesystem_error&) {}
+    return "ArmorVariantManager/Rise/SurfaceCache/"+name+"/";
 }
 std::string generate(const fs::path& root, const Job& job) {
     auto bytes = source_bytes(root, job);
@@ -553,22 +680,7 @@ std::string generate(const fs::path& root, const Job& job) {
     if (dest.empty()) {
         auto out = combine(Tex(bytes), Tex(field), job);
         dest = directory / (key.str() + crc_tag(crc32_z(0, out.data(), out.size())) + ".tex.28");
-        auto temp = dest;
-        temp += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
-        try {
-            {
-                std::ofstream file(temp, std::ios::binary | std::ios::trunc);
-                file.write(reinterpret_cast<const char*>(out.data()), out.size());
-                file.close();
-                check(bool(file), "cache write failed");
-            }
-            check(MoveFileExW(temp.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING) != 0,
-                  "cache publish failed");
-        } catch (...) {
-            std::error_code ec;
-            fs::remove(temp, ec);
-            throw;
-        }
+        generated_assets::publish(dest, out);
     } else {
         std::error_code ec;
         fs::last_write_time(dest, fs::file_time_type::clock::now(), ec);
@@ -578,6 +690,51 @@ std::string generate(const fs::path& root, const Job& job) {
     } catch (const fs::filesystem_error&) {
     }
     return "ArmorVariantManager/Rise/Cutouts/" + dest.stem().string();
+}
+// Lua resets reuse the pinned worker in a given DLL. Explicitly loading a
+// second copy produces a different queue. Serialize disk mutations on the
+// background threads of all copies operating on this game tree.
+class CacheWriter {
+    HANDLE handle{};
+
+  public:
+    explicit CacheWriter(const fs::path& root) {
+        const auto dir = fs::weakly_canonical(root).native();
+        const auto name = L"Local\\AVM_Rise_CacheWriter_" +
+                          std::to_wstring(digest(dir.data(), dir.size() * sizeof(wchar_t)));
+        handle = CreateMutexW(nullptr, FALSE, name.c_str());
+        check(handle != nullptr, "cache writer synchronization unavailable");
+        const DWORD wait = WaitForSingleObject(handle, 30000);
+        if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED) {
+            CloseHandle(handle);
+            throw std::runtime_error("another cache writer is busy");
+        }
+    }
+    CacheWriter(const CacheWriter&) = delete;
+    ~CacheWriter() {
+        ReleaseMutex(handle);
+        CloseHandle(handle);
+    }
+};
+auto next_job(State& s) {
+    auto order=s.queue.end(), full=s.queue.end(), warm=s.queue.end();
+    for (auto it=s.queue.begin();it!=s.queue.end();++it) {
+        auto& first=!it->second.active ? warm : it->second.edge=="order" ? order : full;
+        if (first==s.queue.end()) first=it;
+    }
+    // FIFO within each class. Give an older warm job one turn after eight
+    // active jobs, and an active full set one turn after four early fields.
+    if (warm!=s.queue.end() && (s.activeRun>=8 || (order==s.queue.end() && full==s.queue.end()))) {
+        s.activeRun=0;
+        return warm;
+    }
+    s.activeRun=std::min(8u,s.activeRun+1);
+    if (full!=s.queue.end() && (s.orderRun>=4 || order==s.queue.end())) {
+        s.orderRun=0;
+        return full;
+    }
+    s.orderRun=std::min(4u,s.orderRun+1);
+    return order;
 }
 DWORD WINAPI worker(void*) noexcept {
     auto& s = state();
@@ -589,17 +746,30 @@ DWORD WINAPI worker(void*) noexcept {
                 s.working = false;
                 return 0;
             }
-            work = std::move(s.queue.front());
-            s.queue.pop_front();
+            // Drop abandoned delivery holds on the worker, not a render frame.
+            // Lua products still playing retain independently shared file leases.
+            const auto now = Clock::now();
+            for (auto& [_, entry] : s.results)
+                if (entry.geometry.delivery && now - entry.used > std::chrono::seconds(5))
+                    entry.geometry.delivery.reset();
+            auto next = next_job(s);
+            work = std::move(*next);
+            s.queue.erase(next);
         }
         State::Result result;
         try {
-            if (work.second.direct)
-                result.path = generate_direct(game_root(), work.second.mesh, work.second.source, result.directSlots);
+            const auto root = game_root();
+            const CacheWriter exclusive(root);
+            if (work.second.steps) {
+                const auto& j = work.second;
+                result.geometry = generate_geometry(root, j.mesh, j.source, j.material, j.style, j.steps);
+                result.path = result.geometry.meshes.front();
+            } else if (work.second.direct)
+                result.path = generate_direct(root, work.second.mesh, work.second.source, result.directSlots);
             else if (work.second.mesh.empty())
-                result.path = generate(game_root(), work.second);
+                result.path = generate(root, work.second);
             else
-                result.path = generate_surface(game_root(), work.second, result.textureBytes);
+                result.path = generate_surface(root, work.second, result.textureBytes);
         } catch (const std::exception& e) {
             result.error = e.what();
             result.retry = Clock::now() + std::chrono::seconds(5);
@@ -611,7 +781,7 @@ DWORD WINAPI worker(void*) noexcept {
         s.results[work.first] = std::move(result);
     }
 }
-bool valid_source(std::string& path, bool mesh = false, bool mdf = false) {
+bool valid_source(std::string& path, bool mesh = false, bool mdf = false, bool knownDirect = false) {
     std::replace(path.begin(), path.end(), '\\', '/');
     if (path.empty() || path.size() > 1024 || path.front() == '/' || path.find(':') != path.npos ||
         path.find("..") != path.npos || path.find('\0') != path.npos)
@@ -621,10 +791,13 @@ bool valid_source(std::string& path, bool mesh = false, bool mdf = false) {
             c = char(c + 32);
     if (path.starts_with("natives/stm/"))
         path.erase(0, 12);
+    if (path.starts_with("armorvariantmanager/rise/geometrycache/") || path.starts_with("armorvariantmanager/rise/stagecache/"))
+        return false;
     if (mdf) {
         if (path.ends_with(".mdf2.23"))
             path.resize(path.size() - 3);
-        return path.ends_with(".mdf2") && !path.starts_with("armorvariantmanager/rise/directcache/");
+        return path.ends_with(".mdf2") && (!path.starts_with("armorvariantmanager/rise/directcache/") ||
+                                           (knownDirect && direct_geometry_source(path)));
     }
     if (mesh) {
         if (path.ends_with(".mesh.2109148288"))
@@ -647,6 +820,38 @@ int reply(lua_State* L, const std::string& resource, const char* status, const c
     }
     return 2;
 }
+constexpr char stagesLeaseType[] = "AVM.Rise.StageCache.Lease";
+int release_stages(lua_State* L) {
+    if (auto* held = static_cast<StageLease*>(luaL_testudata(L, 1, stagesLeaseType))) {
+        held->~StageLease();
+        lua_pushnil(L);
+        lua_setmetatable(L, 1);
+    }
+    return 0;
+}
+int geometry_reply(lua_State* L, const GeometryResult& g, StageLease held) {
+    lua_createtable(L, 0, 6);
+    lua_pushliteral(L, "stages");
+    lua_setfield(L, -2, "mode");
+    auto num = [&](const char* name, unsigned value) {
+        lua_pushinteger(L, value);
+        lua_setfield(L, -2, name);
+    };
+    num("steps", g.steps);
+    num("source_mesh_slot", g.sourceMeshSlot);
+    num("source_mdf_slot", g.sourceMdfSlot);
+    lua_createtable(L, int(g.meshes.size()), 0);
+    for (size_t i = 0; i < g.meshes.size(); ++i) {
+        lua_pushlstring(L, g.meshes[i].data(), g.meshes[i].size());
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "meshes");
+    new (lua_newuserdatauv(L, sizeof(StageLease), 0)) StageLease(std::move(held));
+    luaL_setmetatable(L, stagesLeaseType);
+    lua_setfield(L, -2, "lease");
+    lua_pushliteral(L, "ready");
+    return 2;
+}
 int enqueue(lua_State* L, const std::string& key, const Job& job) {
     auto& s = state();
     std::lock_guard lock(s.mutex);
@@ -654,24 +859,39 @@ int enqueue(lua_State* L, const std::string& key, const Job& job) {
         auto& r = it->second;
         r.used = Clock::now();
         if (!r.path.empty()) {
-            if (Clock::now() - r.verified < (job.direct ? std::chrono::seconds(20) : std::chrono::minutes(5))) {
-                const auto count = reply(L, r.path, "ready");
-                if (!job.direct)
-                    return count;
-                lua_pushnil(L); // The third return is reserved for errors.
-                lua_createtable(L, 0, static_cast<int>(r.directSlots.size()));
-                for (const auto& slot : r.directSlots) {
-                    lua_pushboolean(L, slot.hasHeight);
-                    lua_rawseti(L, -2, slot.index);
+            if (Clock::now() - r.verified <
+                (job.direct ? std::chrono::seconds(20) : std::chrono::minutes(5))) {
+                if (job.steps) {
+                    if (auto held = r.geometry.playing.lock())
+                        return geometry_reply(L, r.geometry, std::move(held));
+                } else {
+                    const auto count = reply(L, r.path, "ready");
+                    if (!job.direct)
+                        return count;
+                    lua_pushnil(L); // The third return is reserved for errors.
+                    lua_createtable(L, 0, static_cast<int>(r.directSlots.size()));
+                    for (const auto& slot : r.directSlots) {
+                        lua_pushboolean(L, slot.hasHeight);
+                        lua_rawseti(L, -2, slot.index);
+                    }
+                    return 4;
                 }
-                return 4;
             }
-        } else if (r.error.empty())
+        } else if (r.error.empty()) {
+            if (job.active) {
+                auto queued = std::find_if(s.queue.begin(), s.queue.end(),
+                                           [&](const auto& row) { return row.first == key; });
+                if (queued != s.queue.end())
+                    queued->second.active = true;
+            }
             return reply(L, {}, "pending");
+        }
         if (Clock::now() < r.retry)
             return reply(L, {}, "unavailable", r.error.c_str());
     }
-    if (s.queue.size() >= 128)
+    // Keep admission headroom for real selections when prewarming has filled
+    // its ordinary queue. An existing key above is always promotable.
+    if (s.queue.size() >= (job.active ? 160u : 128u))
         return reply(L, {}, "pending");
     if (s.results.size() >= 512) {
         auto oldest = s.results.end();
@@ -731,12 +951,15 @@ int request_impl(lua_State* L, bool geometry) {
             job.cutUv = unsigned(luaL_checkinteger(L, 3));
             job.edgeUv = unsigned(luaL_optinteger(L, 10, 0));
             job.edge = luaL_checkstring(L, 8);
+            job.active=lua_isboolean(L,11) && lua_toboolean(L,11);
             if (!valid_source(job.mesh, true) || job.cutUv > 1 || job.edgeUv > 1 || job.material.empty() ||
                 job.material.size() > 4096 ||
-                (job.edge != "emissive" && job.edge != "dye" && job.edge != "none") || style == "plain")
+                (job.edge != "emissive" && job.edge != "dye" && job.edge != "none" && job.edge != "order") || style == "plain")
                 return reply(L, {}, "unavailable", "invalid surface request");
-            key = "surface|" + job.mesh + "|" + job.material + "|" + std::to_string(job.cutUv) + "|" +
-                  std::to_string(job.edgeUv) + "|" + job.edge + "|" + key;
+            const auto prefix="surface|" + job.mesh + "|" + job.material + "|" + std::to_string(job.cutUv) + "|";
+            job.orderKey=prefix+"0|order|"+key;
+            if (job.edge=="order") job.edgeUv=0;
+            key=prefix+std::to_string(job.edgeUv)+"|"+job.edge+"|"+key;
         }
         return enqueue(L, key, job);
     } catch (const std::exception& e) {
@@ -763,12 +986,46 @@ int request_direct(lua_State* L) {
         return reply(L, {}, "unavailable", e.what());
     }
 }
-int request(lua_State* L) {
-    return request_impl(L, false);
+int request_geometry(lua_State* L) {
+    size_t meshLen, mdfLen, nameLen, generationLen;
+    const auto* mesh = luaL_checklstring(L,1,&meshLen);
+    const auto* mdf = luaL_checklstring(L,2,&mdfLen);
+    const auto* name = luaL_checklstring(L, 3, &nameLen);
+    const std::string_view style = luaL_checkstring(L, 4);
+    const auto steps = luaL_optinteger(L, 5, 16);
+    const std::string_view mode = luaL_optstring(L, 6, "stages");
+    const auto* generation = luaL_optlstring(L, 7, "", &generationLen);
+    if (meshLen > 1024 || mdfLen > 1024 || !nameLen || nameLen > 4096 || generationLen > 4096 || steps < 12 ||
+        steps > 24 || (style != "amber" && style != "silver" && style != "ink") ||
+        mode != "stages")
+        return reply(L, {}, "unavailable", "invalid geometry request");
+    try {
+        Job job{};
+        job.mesh.assign(mesh, meshLen);
+        job.source.assign(mdf, mdfLen);
+        job.material.assign(name, nameLen);
+        job.style = style;
+        job.steps = static_cast<unsigned>(steps);
+        if (!valid_source(job.mesh, true) || !valid_source(job.source, false, true, true) ||
+            job.material.find('\0') != job.material.npos)
+            return reply(L, {}, "unavailable", "invalid geometry source");
+        // The name is user-authored. Delimit each field by NUL so paths or
+        // material names containing a pipe cannot alias another request.
+        std::string key = "geometry";
+        for (const auto& field :
+             {job.mesh, job.source, job.material, job.style, std::to_string(steps)}) {
+            key.push_back('\0');
+            key += field;
+        }
+        key.push_back('\0');
+        key.append(generation, generationLen);
+        return enqueue(L, key, job);
+    } catch (const std::exception& e) {
+        return reply(L, {}, "unavailable", e.what());
+    }
 }
-int request_set(lua_State* L) {
-    return request_impl(L, true);
-}
+int request(lua_State* L) { return request_impl(L, false); }
+int request_set(lua_State* L) { return request_impl(L, true); }
 using Lease = std::shared_ptr<char>;
 constexpr auto lease_type = "AVM.Rise.SurfaceCache.Lease";
 int release_lease(lua_State* L) {
@@ -819,10 +1076,19 @@ extern "C" __declspec(dllexport) int luaopen_avm_rise_cutout(lua_State* L) {
     lua_setfield(L, -2, "request_set");
     lua_pushcfunction(L, request_direct);
     lua_setfield(L, -2, "request_direct");
+    lua_pushcfunction(L, request_geometry);
+    lua_setfield(L, -2, "request_geometry");
+    lua_pushcfunction(L, ready_mesh);
+    lua_setfield(L, -2, "ready_mesh");
     lua_pushcfunction(L, ready_material);
     lua_setfield(L, -2, "ready_material");
     lua_pushcfunction(L, ready_texture);
     lua_setfield(L, -2, "ready_texture");
+    if (luaL_newmetatable(L, stagesLeaseType)) {
+        lua_pushcfunction(L,release_stages);
+        lua_setfield(L,-2,"__gc");
+    }
+    lua_pop(L,1);
     if (luaL_newmetatable(L, lease_type)) {
         lua_pushcfunction(L, release_lease);
         lua_setfield(L, -2, "__gc");

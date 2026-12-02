@@ -51,4 +51,14 @@ function Module.ready_material(path)
     if native and native.ready_material then return native.ready_material(path) end
     return false, "unavailable", failure
 end
+function Module.request_geometry(...)
+    local native = backend()
+    if native and native.request_geometry then return native.request_geometry(...) end
+    return nil, "unavailable", failure or "geometry worker unavailable"
+end
+function Module.ready_mesh(path)
+    local native = backend()
+    if native and native.ready_mesh then return native.ready_mesh(path) end
+    return false, "unavailable", failure or "geometry resource readiness unavailable"
+end
 return Module

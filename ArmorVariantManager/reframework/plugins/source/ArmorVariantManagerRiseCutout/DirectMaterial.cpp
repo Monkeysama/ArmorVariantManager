@@ -1,7 +1,8 @@
 #include "DirectMaterial.hpp"
+#include "GeneratedAssets.hpp"
+#include "GeometryCache.hpp"
 #include "SurfaceMesh.hpp"
 #include <windows.h>
-#include <bcrypt.h>
 #include <zlib.h>
 #include <algorithm>
 #include <array>
@@ -15,6 +16,7 @@
 
 namespace {
 namespace fs = std::filesystem;
+using namespace generated_assets;
 using Name = std::u16string;
 using Path = std::filesystem::path;
 void check(bool ok, const char* message) {
@@ -58,33 +60,6 @@ size_t append_name(Bytes& b, const Name& n) {
     return p;
 }
 void pad(Bytes& b, unsigned n) { b.resize((b.size() + n - 1) & ~size_t(n - 1)); }
-Bytes read(const Path& p, size_t limit) {
-    std::ifstream f(p, std::ios::binary | std::ios::ate);
-    check(bool(f), "cannot open input");
-    const auto size = f.tellg();
-    check(size > 0 && uint64_t(size) <= limit, "unexpected source size");
-    Bytes b(static_cast<size_t>(size));
-    f.seekg(0);
-    f.read(reinterpret_cast<char*>(b.data()), b.size());
-    check(bool(f), "cannot read input");
-    return b;
-}
-std::string sha(const Bytes& b) {
-    BCRYPT_ALG_HANDLE a{};
-    check(BCryptOpenAlgorithmProvider(&a, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0, "hash adapter failed");
-    std::array<unsigned char, 32> raw{};
-    auto result = BCryptHash(a, nullptr, 0, const_cast<PUCHAR>(b.data()), static_cast<ULONG>(b.size()),
-                             raw.data(), static_cast<ULONG>(raw.size()));
-    BCryptCloseAlgorithmProvider(a, 0);
-    check(result == 0, "hash failed");
-    std::string s;
-    for (auto value : raw) {
-        s += "0123456789abcdef"[value >> 4];
-        s += "0123456789abcdef"[value & 15];
-    }
-    return s;
-}
-
 struct Template {
     const char* path;
     const char* patch;
@@ -126,33 +101,6 @@ std::string normalized(Name n) {
     }
     return utf8(n);
 }
-bool on_disk(const Path& path, const std::string& expected, size_t limit) {
-    try {
-        return fs::is_regular_file(path) && sha(read(path, limit)) == expected;
-    } catch (const std::exception&) {
-        return false;
-    }
-}
-void publish(const Path& dest, const Bytes& bytes) {
-    fs::create_directories(dest.parent_path());
-    auto temp = dest;
-    temp += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
-    try {
-        std::ofstream f(temp, std::ios::binary | std::ios::trunc);
-        f.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-        f.close();
-        check(bool(f) &&
-                  MoveFileExW(temp.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH),
-              "private material publish failed");
-    } catch (...) {
-        std::error_code ec;
-        fs::remove(temp, ec);
-        throw;
-    }
-}
-bool is_digest(std::string_view value) {
-    return value.size() == 64 && value.find_first_not_of("0123456789abcdef") == value.npos;
-}
 // The current process may still have GPU references to any file it has opened.
 // Only prune the previous process's oldest content-addressed MDFs, once at startup.
 void prune_previous_run(const Path& dir) {
@@ -171,7 +119,7 @@ void prune_previous_run(const Path& dir) {
     uint64_t bytes{};
     for (size_t i = 0; i < entries.size(); ++i) {
         bytes += entries[i].file_size();
-        if (i >= 512 || bytes > 128ull * 1024 * 1024) {
+        if ((i >= 512 || bytes > 128ull * 1024 * 1024) && !touched_this_process(entries[i].path())) {
             std::error_code ec;
             fs::remove(entries[i].path(), ec);
         }
@@ -335,9 +283,11 @@ void extend_slot(Bytes& out, const Slot& slot, const MaterialExtent& box, size_t
 }
 } // namespace
 std::string generate_direct(const std::filesystem::path& root, const std::string& mesh,
-                            const std::string& mdf, std::vector<DirectSlot>& directSlots) {
+                            const std::string& mdf, std::vector<DirectSlot>& directSlots,
+                            const std::string& requiredHash) {
     auto data = read_asset(root, "natives/stm/" + mdf + ".23");
     check(data.size() <= 8u * 1024 * 1024, "MDF too large for direct adaptation");
+    const auto sourceHash = sha(data);
     const auto slots = eligible(data);
     check(!slots.empty(), "no compatible direct material layout");
     const std::string asset = "natives/stm/" + mesh + ".2109148288";
@@ -369,6 +319,8 @@ std::string generate_direct(const std::filesystem::path& root, const std::string
     if (directSlots.empty())
         throw std::runtime_error(lastError);
     const auto id = sha(data);
+    if (!requiredHash.empty() && id != requiredHash)
+        throw std::runtime_error("candidate original does not reproduce the active private MDF");
     const auto logical = std::string(cache) + "d1_" + id + ".mdf2";
     const auto file = root / "natives/STM" / (logical + ".23");
     std::error_code ec;
@@ -379,5 +331,11 @@ std::string generate_direct(const std::filesystem::path& root, const std::string
     if (!on_disk(file, id, data.size()))
         publish(file, data);
     fs::last_write_time(file, fs::file_time_type::clock::now(), ec);
+    // A private MDF cannot identify its original path by name. Save explicit
+    // provenance for the geometry worker without interrupting ordinary direct draws.
+    try {
+        remember_geometry_source(root, mesh, mdf, logical, sourceHash);
+    } catch (const std::exception&) {
+    }
     return logical;
 }

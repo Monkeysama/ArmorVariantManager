@@ -181,22 +181,27 @@ int status(lua_State *L, Outcome value, const char *reason = nullptr) {
 }
 } // namespace
 
-static int ready_resource(lua_State *L, bool material) {
+enum class ResourceKind { texture, material, mesh };
+static int ready_resource(lua_State *L, ResourceKind kind) {
     size_t n;
     const char *raw = luaL_checklstring(L, 1, &n);
     std::string logical;
-    if (material) {
-        constexpr View prefix = "armorvariantmanager/rise/directcache/d1_";
-        if (n != prefix.size() + 64 + 5)
-            return status(L, Outcome::unavailable, "invalid private MDF path");
+    const bool material = kind == ResourceKind::material;
+    if (kind != ResourceKind::texture) {
+        constexpr View direct = "armorvariantmanager/rise/directcache/d1_";
+        constexpr View geometry = "armorvariantmanager/rise/stagecache/g2_";
+        if (n > 192)
+            return status(L, Outcome::unavailable, "invalid private model path");
         logical.assign(raw, n);
         for (auto& c : logical) {
             if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
             if (c == '\\') c = '/';
         }
-        if (!logical.starts_with(prefix) || !logical.ends_with(".mdf2") ||
+        const auto prefix = material ? direct : geometry;
+        const View suffix = material ? ".mdf2" : ".mesh";
+        if (!logical.starts_with(prefix) || logical.size() != prefix.size()+64+suffix.size() || !logical.ends_with(suffix) ||
             !hex_field(View(logical).substr(prefix.size(), 64), 64))
-            return status(L, Outcome::unavailable, "MDF outside AVM direct cache");
+            return status(L, Outcome::unavailable, material ? "invalid private MDF path" : "invalid private mesh path");
     } else if (!own_texture(View(raw, n), logical))
         return status(L, Outcome::unavailable, "texture is outside AVM's generated paths");
     static const uintptr_t function = phase_function();
@@ -207,7 +212,8 @@ static int ready_resource(lua_State *L, bool material) {
     if (!lua_istable(L, -1))
         return status(L, Outcome::unavailable, "REFramework SDK unavailable");
     lua_getfield(L, -1, "create_resource");
-    lua_pushstring(L, material ? "via.render.MeshMaterialResource" : "via.render.TextureResource");
+    lua_pushstring(L, material ? "via.render.MeshMaterialResource" :
+                      kind == ResourceKind::mesh ? "via.render.MeshResource" : "via.render.TextureResource");
     // Match the caller's spelling on its original path request.
     lua_pushlstring(L, raw, n);
     if (lua_pcall(L, 2, 1, 0) || !lua_isuserdata(L, -1))
@@ -229,5 +235,6 @@ static int ready_resource(lua_State *L, bool material) {
                   value == Outcome::unavailable ? "resource identity or phase state changed" : nullptr);
 }
 
-int ready_texture(lua_State* L) { return ready_resource(L, false); }
-int ready_material(lua_State* L) { return ready_resource(L, true); }
+int ready_texture(lua_State* L) { return ready_resource(L, ResourceKind::texture); }
+int ready_material(lua_State* L) { return ready_resource(L, ResourceKind::material); }
+int ready_mesh(lua_State* L) { return ready_resource(L, ResourceKind::mesh); }

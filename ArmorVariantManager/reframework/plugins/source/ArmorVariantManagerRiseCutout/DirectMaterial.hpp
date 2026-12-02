@@ -10,4 +10,5 @@ struct DirectSlot {
 
 // Only report slots that were actually extended in the published MDF.
 std::string generate_direct(const std::filesystem::path& root, const std::string& mesh,
-                            const std::string& mdf, std::vector<DirectSlot>& directSlots);
+                            const std::string& mdf, std::vector<DirectSlot>& directSlots,
+                            const std::string& requiredHash = {});

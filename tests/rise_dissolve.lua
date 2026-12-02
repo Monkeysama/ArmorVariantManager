@@ -654,6 +654,7 @@ do
     local outfit = {path=private,reads=0,writes=0,order={"AVM_Bounds","AVM_Effect"},
         effects={[0]=vector(2,.43,-.6,1.4), [1]=vector(3,.2,.1,.8)}}
     function outfit:call(method,slot,index,value)
+        if method=="get_PreTransform" then return self.pretransformed==true end
         if method=="getMaterialVariableNum" then return 2 end
         if method=="getMaterialVariableName" then return self.order[index+1] end
         if method=="getMaterialVariableType" then return 4 end
@@ -697,6 +698,11 @@ do
     local neutral=assert(brush:bind(outfit,0,"ink"))
     brush:apply(neutral,0)
     assert(outfit.reads==1 and outfit.writes==2)
+    outfit.pretransformed=true
+    for _,style in ipairs({"amber","silver","ink"}) do
+        assert(brush:bind(outfit,0,style)==nil,"world-space POSITION was clipped against bind-space bounds")
+    end
+    outfit.pretransformed=false
 
     -- Hand back a stale slot before its first animation frame. An alternate
     -- on-disk spelling must identify the same engine resource.
@@ -833,6 +839,46 @@ do
 has_order = true
 local function ready_texture() return true,"ready" end
 local function ease(t) return t*t*(3-2*t) end
+do
+    local mesh=clothing()
+    local base=mesh.call
+    function mesh:call(method,...)
+        if method=="get_PreTransform" then return true end
+        return base(self,method,...)
+    end
+    local time,ready,colors=0,false,false
+    local alternates={}
+    local prefix="ArmorVariantManager/Rise/SurfaceCache/pretransform/"
+    local order="ArmorVariantManager/Rise/SurfaceCache/coverage/"
+    local brush=Styles.new({clock=function() return time end,ready_texture=ready_texture,
+        request_set=function(_,_,_,style,_,_,_,kind,_,_,active)
+            if kind=="order" then
+                if style=="amber" then assert(active) else assert(not active);alternates[style]=true end
+                return ready and order or nil,ready and "ready" or "pending"
+            end
+            return colors and prefix or nil,colors and "ready" or "pending"
+        end})
+    local driver=Module.new({styles=brush,clock=function() return time end,valid=function() return true end,
+        direct={request=function() error("bind-space shader cannot draw pretransformed vertices") end,
+            tick=function() end}})
+    local slot=mesh.slots[1]
+    slot.visible=false
+    driver:set_material_enabled(mesh,1,true)
+    for _=1,4 do time=time+.1;driver:tick() end
+    assert(not slot.visible and slot.textures[1].resource==slot.original[1],
+        "cold pretransformed cloth appeared before coverage was ready")
+    ready=true
+    for _=1,9 do time=time+.02;driver:tick() end
+    assert(slot.visible and slot.textures[1].resource.path==order.."order.tex")
+    assert(alternates.silver and alternates.ink)
+    assert(slot.values[1]==slot.baseline[1] and slot.values[2]>.5 and slot.values[2]<1)
+    colors=true
+    time=time+.12;driver:tick()
+    assert(slot.textures[1].resource.path==order.."order.tex")
+    time=time+2;driver:tick()
+    assert(slot.visible and not next(driver.active))
+    restored(slot)
+end
 local pixel_time, pending = 0, true
 local map = "ArmorVariantManager/Rise/TestCutout.tex"
 local pixel = Styles.new({ready_texture=ready_texture, clock=function() return pixel_time end, request_cutout=function(source, style, cutoff, channel)
@@ -901,6 +947,104 @@ assert(strand.textures[2].resource==strand.original[2] and strand.texture_writes
 close(strand.values[2],(1+253*.4)/255)
 hair_style:restore(hair_state)
 restored(strand)
+
+-- The animation target may supply a complete pixel cutout without exporting
+-- a native Dissolve multiplier. Keep its original silhouette until the first
+-- masked draw and do not hold back a ready sibling while another mask loads.
+do
+    local t,available=0,false
+    local clock=function() return t end
+    local style=Styles.new({clock=clock,ready_texture=ready_texture,
+        request_set=function() return nil,"unavailable" end,
+        request_cutout=function()
+            if available then return map,"ready" end
+            return nil,"pending"
+        end})
+    local driver=Module.new({clock=clock,valid=function() return true end,styles=style})
+    driver.duration=1
+    local outfit=clothing()
+    local white,lace=outfit.slots[0],outfit.slots[1]
+    white.visible,lace.visible=false,false
+    local base=outfit.call
+    function outfit:call(method,i,v,...)
+        if method=="getMaterialVariableName" and v==0 then return "OriginalUserFloat" end
+        if method=="setMaterialFloat" then assert(v~=0,"unrelated material value overwritten") end
+        if method=="setMaterialsEnable" and v and not self.slots[i].visible then
+            local slot=self.slots[i]
+            assert(slot.textures[1].resource~=slot.original[1],"incoming cloth was unmasked on its first draw")
+        end
+        return base(self,method,i,v,...)
+    end
+    driver:set_material_enabled(outfit,0,true)
+    driver:set_material_enabled(outfit,1,true)
+    assert(not white.visible and not lace.visible and driver:get_material_enabled(outfit,1))
+    t=.5;driver:tick()
+    assert(white.visible and white.textures[1].resource.path:match("/order%.tex$") and not lace.visible)
+    close(white.values[2],.5)
+    driver:set_material_enabled(outfit,1,false)
+    assert(not lace.visible and lace.texture_writes[1]==0)
+    driver:set_material_enabled(outfit,1,true)
+    t=1.1;driver:tick()
+    restored(white);assert(white.visible and not lace.visible and not outfit.alpha)
+    available=true
+    t=2;driver:tick()
+    assert(not lace.visible and outfit.alpha)
+    t=2.5;driver:tick()
+    close(lace.values[2],(1+253*.5)/255)
+    assert(lace.visible and lace.textures[1].resource.path==map)
+    driver:set_material_enabled(outfit,1,false)
+    t=3.1;driver:tick()
+    restored(lace);assert(not lace.visible and not outfit.alpha and not next(driver.active))
+    -- A tint or glow alone cannot change coverage. An artist's emissive map
+    -- and the plain mode must both keep their usual instant visibility.
+    function outfit:call(method,i,v,...)
+        if method=="getMaterialVariableName" and (v==0 or v==1) then return "UserParameter" end
+        return base(self,method,i,v,...)
+    end
+    driver:set_material_enabled(outfit,0,false)
+    assert(not white.visible and not next(driver.active))
+    driver.style="plain"
+    driver:set_material_enabled(outfit,1,true)
+    assert(lace.visible and not next(driver.active))
+end
+
+-- Only our own derived material can vouch for the direct pixel program.
+do
+    local t=0
+    local model=standard_mesh(false)
+    local slot=model.slots[0]
+    slot.names,slot.type,slot.visible={"AVM_Bounds","AVM_Effect"},4,false
+    slot.bounds,slot.effect=vector(0,0,0,2),vector(0,0,-.4,2.3)
+    local calls=model.call
+    function model:call(method,i,v,value)
+        if method=="getMaterialFloat4" then return v==0 and slot.bounds or slot.effect end
+        if method=="setMaterialFloat4" then assert(i==0 and v==1);slot.effect=value;return end
+        if method=="setMaterialsEnable" and v and not slot.visible and self.verify_mask then
+            assert(slot.effect.x==1 and slot.effect.y>0 and slot.effect.y<1)
+        end
+        return calls(self,method,i,v,value)
+    end
+    local driver=Module.new({clock=function() return t end,valid=function() return true end,
+        styles=Styles.new({vector=vector})})
+    driver.style,driver.duration="silver",1
+    driver:set_material_enabled(model,0,true)
+    assert(slot.visible and not next(driver.active) and slot.effect.x==0 and not model.alpha)
+    model.mdf="ArmorVariantManager/Rise/DirectCache/d1_"..string.rep("a",64)..".mdf2"
+    model.verify_mask,slot.visible=true,false
+    driver:set_material_enabled(model,0,true)
+    assert(not slot.visible and model.alpha)
+    t=.5;driver:tick()
+    assert(slot.visible and slot.effect.x==1 and slot.effect.y==.5)
+    assert(slot.effect.z==-.4 and slot.effect.w==2.3)
+    driver:abandon()
+    assert(not model.alpha and slot.effect.x==0 and slot.effect.y==0)
+    driver:set_material_enabled(model,0,false)
+    t=.9;driver:tick()
+    model.mdf="player/replacement.mdf2"
+    slot.effect=vector(9,8,7,6)
+    t=1;driver:tick()
+    assert(slot.visible and slot.effect.x==9 and not model.alpha and not next(driver.active))
+end
 
 -- The Fox material's painted emission supplies part of its normal lighting.
 -- Use a previously empty dye map and leave the original emission live, even
@@ -1069,3 +1213,45 @@ for _,resource in pairs(by_address) do
 end
 sdk = previous_sdk
 print("PASS: Rise style masks, authored cutouts, cached texture holders, reversal and fallback")
+
+-- A shader with no material controls uses the same original draw until its
+-- geometry is resident. Reversals and owner replacement release the proxy.
+do
+    local elapsed,ready,disposals=0,false,0
+    local g={
+        begin=function(target,slot) return {owner=target,slot=slot} end,
+        prepare=function() return ready,ready and "ready" or "pending" end,
+        apply=function(s,hidden)
+            s.hidden=hidden
+            s.owner.visible=hidden==0
+        end,
+        release=function() disposals=disposals+1 end,
+    }
+    local controller=Module.new({clock=function() return elapsed end,valid=function(m) return not m.dead end,
+        styles={bind=function() return nil end},geometry=g})
+    controller.duration=1
+    local unknown=mesh(false)
+    local call=unknown.call
+    function unknown:call(method,...)
+        if method=="getMesh" or method=="get_Material" then
+            return {read_qword=function() return self.generation or 1 end}
+        end
+        return call(self,method,...)
+    end
+    controller:set_material_enabled(unknown,0,false)
+    local _,s=next(controller.active)
+    assert(s and s.geometry and unknown.visible)
+    elapsed=.5;controller:tick()
+    assert(unknown.visible and s.geometry.hidden==nil)
+    ready=true;controller:tick()
+    elapsed=1;controller:tick()
+    assert(math.abs(s.geometry.hidden-.5)<.00001 and not unknown.visible)
+    controller:set_material_enabled(unknown,0,true)
+    assert(math.abs(s.from-.5)<.00001)
+    elapsed=1.6;controller:tick()
+    assert(unknown.visible and not next(controller.active) and disposals==1)
+    controller:set_material_enabled(unknown,0,false)
+    unknown.generation=2
+    controller:tick()
+    assert(unknown.visible and not next(controller.active) and disposals==2)
+end

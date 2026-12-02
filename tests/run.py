@@ -42,6 +42,7 @@ DEFAULT_TESTS = (
     "tests/rise_dissolve.lua",
     "tests/rise_dissolve_recovery.lua",
     "tests/rise_direct_material.lua",
+    "tests/rise_geometry_dissolve.lua",
     "tests/rise_runtime.lua",
     "tests/rise_application.lua",
     "tests/wilds_application.lua",

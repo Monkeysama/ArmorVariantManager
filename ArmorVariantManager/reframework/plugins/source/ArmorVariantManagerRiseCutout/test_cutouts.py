@@ -103,6 +103,29 @@ assert(v==nil and status=="unavailable")
     path = directory / (physical.stdout.splitlines()[0] + ".28")
     assert list(path.read_bytes()[56:]) == encoded
 
+    # Repeated BC7 words must behave identically to their decoded RGBA even
+    # when a smaller order map is expanded over a rectangular source.
+    w,h=32,16
+    black=bytes.fromhex("10000000c0ff03000000000000000000")
+    white=bytes.fromhex("10ffffffffff03000000000000000000")
+    def lit(x,y):
+        return (x//4+3*(y//4))%5>=2
+    blocks=b"".join(white if lit(x,y) else black for y in range(0,h,4) for x in range(0,w,4))
+    bc7=tex(w,h,98,blocks)
+    struct.pack_into("<I",bc7,48,(w//4)*16)
+    (loose.parent/"bc7.tex.28").write_bytes(bc7)
+    rgba=b"".join(bytes([255 if lit(x,y) else 0])*3+b"\xff" for y in range(h) for x in range(w))
+    (loose.parent/"rgba.tex.28").write_bytes(tex(w,h,28,rgba))
+    probe.write_text(script[:script.index('await("player/test/Card.tex"')]+'''
+for _,ch in ipairs({"red","alpha"}) do
+    await("player/test/bc7.tex",.5,ch)
+    await("player/test/rgba.tex",.5,ch)
+end
+''',encoding="utf-8")
+    compare=subprocess.check_output([str(lua),str(probe),str(dll)],cwd=folder,text=True).splitlines()
+    images=[(directory/(p+".28")).read_bytes() for p in compare]
+    assert images[0]==images[1] and images[2]==images[3]
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -171,6 +171,12 @@ std::map<std::string, MaterialExtent> material_extents(const Bytes& bytes) {
     triangles(bytes, {}, 0, false, &result);
     return result;
 }
+Bytes read_slot_mesh(const std::filesystem::path& root, const std::string& asset, const std::string& slot) {
+    auto bytes = read_asset(root, asset);
+    if (slot != "dummy" && is_dummy_mesh(bytes) && std::filesystem::is_regular_file(root / std::filesystem::u8path(asset)))
+        return read_packed_asset(root, asset);
+    return bytes;
+}
 bool is_dummy_mesh(const Bytes& bytes) {
     // Some live outfit mounts restore the stock part while a tiny, fully
     // skinned dummy remains in natives at the same path. Only this known
