@@ -203,9 +203,8 @@ function Module.new(deps)
         end
     end
     local function position(s,now)
-        if s.batch and s.batch.hold then return s.from,false end
         local t=math.max(0,math.min(1,(now-s.start)/s.seconds))
-        local phase = s.effect and t*t*(3-2*t) or t
+        local phase = s.styled and t*t*(3-2*t) or t
         return s.from+(s.to-s.from)*phase,t>=1
     end
     local function restore(s)
@@ -341,7 +340,9 @@ function Module.new(deps)
         if s and s.target==enabled then return end
         local now
         local p
-        if s then now=clock();p=position(s,now)
+        if s then
+            now=clock()
+            p=s.batch and s.from or position(s,now)
         else
             local current=mesh:call('getMaterialsEnable',index)~=false
             if current==enabled then return end
@@ -355,20 +356,21 @@ function Module.new(deps)
             if s.alpha_test and self.style~="plain" then
                 local bound,effect = pcall(styles.bind,styles,mesh,index,self.style)
                 if bound then
-                    s.effect=effect
-                    s.waiting=effect and effect.pending
-                    if effect then
-                        batch = batch or {}
-                        s.batch = batch
-                        if s.waiting then batch.hold = true end
+                    s.styled=effect~=nil
+                    -- Texture streaming belongs to this slot. An unavailable
+                    -- layer must not hold the other side of a preset change.
+                    if effect and effect.pending then
+                        local ok,ready=pcall(styles.fallback_pending,styles,effect)
+                        effect=ok and ready or nil
                     end
+                    s.effect=effect
                 end
             end
             p=current and 0 or 1;now=clock()
         end
         s.finishing=nil
         s.target=enabled;s.from=p;s.to=enabled and 0 or 1;s.start=now
-        if s.batch and s.batch.hold and s.from==s.to then settle(s,k);return end
+        if s.batch and s.from==s.to and readable then settle(s,k);return end
         s.seconds=math.max(0.001,self.duration*math.abs(s.to-p))
         if not readable then return end
         local ok=pcall(function()
@@ -378,7 +380,13 @@ function Module.new(deps)
             if not s.scalar then write(s,'Dissolve_Flag',{1,0,0,0}) end
             s.mesh:call('setMaterialsEnable',s.index,true)
         end)
-        if ok then self.active[k]=s
+        if ok then
+            -- Slots submitted by the same synchronous update share a clock
+            -- starting after its last bind, including its synchronous cost.
+            batch=batch or {}
+            batch.start=clock()
+            s.batch=batch
+            self.active[k]=s
         else
             self.errors=self.errors+1
             settle(s,k)
@@ -448,28 +456,15 @@ function Module.new(deps)
                 end
             end
         end
-        if self.enabled and #warm_queue>0 then warm_next(self) end
-        if next(self.active)==nil then
-            if self.enabled and styles.warm_tick then styles:warm_tick() end
+        if not self.enabled then
+            if next(self.active) then self:finish_all() end
             return
         end
-        if not self.enabled then self:finish_all();return end
         local now=clock()
         local meshes={}
-        -- All slots toggled by one preset start together, including when just
-        -- one of their surface fields was missing from the disk cache.
-        local pending = {}
-        for _,s in pairs(self.active) do
-            if s.waiting and not s.finishing then
-                local ok,ready = pcall(styles.prepare_cutout, styles, s.effect)
-                if not ok then s.finishing=true;self.errors=self.errors+1
-                elseif ready then s.waiting=nil;s.effect.pending=false
-                else pending[s.batch]=true end
-            end
-        end
         for k,s in pairs(self.active) do
-            if s.batch and not pending[s.batch] then
-                if s.batch.hold then s.start=now end
+            if s.batch then
+                s.start=s.batch.start
                 s.batch=nil
             end
             local ok,same=pcall(function()
@@ -493,6 +488,8 @@ function Module.new(deps)
                 end
             end
         end
+        if #warm_queue>0 then warm_next(self) end
+        if styles.warm_tick then styles:warm_tick() end
     end
 
     -- The player mesh can survive a scene notification. Return any borrowed

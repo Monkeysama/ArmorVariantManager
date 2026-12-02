@@ -92,7 +92,7 @@ function Module.new(deps)
     -- An authored map may be 4K. Share it among active slots and allow the
     -- engine to reclaim it once nothing is playing.
     local cutout_holders = setmetatable({}, {__mode = "v"})
-    local warm_jobs, prepared_sets, pool_bytes = {}, {}, 0
+    local warm_jobs, warming, prepared_sets, pool_bytes = {}, {}, {}, 0
     local pool_limit = 128 * 1024 * 1024
     local self = {}
 
@@ -270,22 +270,29 @@ function Module.new(deps)
     end
 
     local function borrow(holder) return holder end
+    local function queue_surface(s)
+        if #warm_jobs>=128 then return end
+        local f,channel=s.surface,s.cutout or s.mask
+        local key=table.concat({f.path,f.name,f.generation,f.uv,f.kind,s.style,
+            s.values.Nuki.original,s.deposit and "deposit" or ""},"|")
+        if warming[key] then return end
+        -- A prefetch can outlive both the animation and the equipment. It only
+        -- needs the source identifiers and resident frame resources.
+        local job={key=key,prewarm=true,surface=f,style=s.style,values={Nuki={original=s.values.Nuki.original}},
+            edge=not not s.edge,dye=not not s.dye,deposit=not not s.deposit,next_poll=s.next_poll,
+            prefix=s.prefix,frames=s.frames,lease=s.lease,bytes=s.bytes,layers=s.layers,
+            load_index=s.load_index,load_since=s.load_since}
+        job[s.cutout and "cutout" or "mask"]={source=channel.source,field=channel.field,generation=channel.generation}
+        warming[key]=true
+        warm_jobs[#warm_jobs+1]=job
+    end
     function self:warm(mesh, slot, style)
         local s = inspect(mesh, slot, style, borrow)
         if not s then return end
         if s.surface then
             local _, status = request_surface(s)
             if status ~= "unavailable" then
-                if #warm_jobs < 128 then
-                    -- Warm-up keeps identifiers and file handles only. Do not
-                    -- keep borrowed scene or material objects across frames.
-                    s.mesh, s.tints, s.color = nil, nil, nil
-                    local channel = s.cutout or s.mask
-                    channel.original = nil
-                    s.edge, s.dye, s.deposit = s.edge ~= nil, s.dye ~= nil, s.deposit ~= nil
-                    s.prewarm = true
-                    warm_jobs[#warm_jobs+1] = s
-                end
+                queue_surface(s)
                 return
             end
         end
@@ -355,7 +362,7 @@ function Module.new(deps)
             pool_bytes = pool_bytes - prepared_sets[key].bytes
             prepared_sets[key] = nil
         end
-        prepared_sets[s.prefix] = {frames=s.frames, lease=s.lease, bytes=bytes, used=now}
+        prepared_sets[s.prefix] = {frames=s.frames, lease=s.lease, bytes=bytes, used=now, streaming=s.streaming}
         pool_bytes = pool_bytes + bytes
     end
 
@@ -365,11 +372,14 @@ function Module.new(deps)
             local path = s.layers[s.load_index]
             local holder, status, reason = prepared_texture(s, path)
             if not holder then
-                if status == "pending" and now-s.load_since < 8 then return false end
+                if status=="pending" then
+                    s.load_since=s.load_since or now
+                    if now-s.load_since<8 then return false end
+                end
                 return nil, reason or ("surface texture " .. status .. ": " .. path)
             end
             s.load_index = s.load_index + 1
-            s.load_since = now
+            s.load_since = nil
             if os.clock()-started >= .002 and s.load_index <= #s.layers then return false end
         end
         use_order(s, s.frames[s.layers[1]])
@@ -390,13 +400,14 @@ function Module.new(deps)
                 end
                 if ok and prefix then
                     local cached = prepared_sets[prefix]
-                    if cached and (not s.deposit or cached.frames[prefix .. "deposit_01.tex"]) then
+                    if cached and (cached.streaming or not s.deposit or cached.frames[prefix .. "deposit_01.tex"]) then
                         cached.used = now
                         s.prefix, s.frames, s.lease = prefix, cached.frames, cached.lease
+                        s.streaming=cached.streaming
                         use_order(s, s.frames[prefix .. "order.tex"])
                         return true
                     end
-                    s.prefix, s.frames, s.load_index, s.load_since = prefix, {}, 1, now
+                    s.prefix, s.frames, s.load_index, s.load_since = prefix, {}, 1, nil
                     s.lease, s.bytes = lease_set(prefix)
                     s.layers = surface_frames(s)
                 else
@@ -406,8 +417,16 @@ function Module.new(deps)
             if s.prefix then
                 local ok, ready, reason = pcall(prepare_layers, s, now)
                 if ok and ready ~= nil then return ready end
+                -- The first layer is the verified order map. Failure of an
+                -- optional edge need not throw away the garment's contour.
+                if ok and s.load_index>1 then
+                    s.streaming=true
+                    use_order(s,s.frames[s.prefix.."order.tex"])
+                    remember(s,now)
+                    return true
+                end
                 why = tostring(reason or ready)
-                s.prefix, s.frames, s.layers, s.lease = nil, nil, nil, nil
+                s.prefix, s.frames, s.layers, s.lease, s.load_since = nil, nil, nil, nil, nil
             end
             if log and log.info then
                 local key = s.surface.path .. "/" .. s.surface.name .. "/" .. why
@@ -444,15 +463,34 @@ function Module.new(deps)
         return true
     end
 
+    -- A translucent coat can require a separate cutout and 31 edge images.
+    -- Use the resident order map for this animation while the complete set
+    -- warms for the next selection. Never replace an authored alpha with white.
+    function self:fallback_pending(s)
+        s.pending=nil
+        if s.surface then queue_surface(s) end
+        if s.prefix then
+            local order=prepared_texture(s,s.prefix.."order.tex")
+            if order then
+                use_order(s,order)
+                s.streaming=true
+                return s
+            end
+        end
+        s.prefix,s.frames,s.layers,s.lease=nil,nil,nil,nil
+        if s.mask then return s end
+        return nil
+    end
+
     function self:warm_tick()
-        local s = warm_jobs[#warm_jobs]
+        local s = table.remove(warm_jobs,1)
         if not s then return end
         local ok, done = pcall(self.prepare_cutout, self, s)
-        if not ok or done then warm_jobs[#warm_jobs] = nil end
+        if ok and not done then warm_jobs[#warm_jobs+1]=s else warming[s.key]=nil end
     end
 
     function self:clear_warm()
-        warm_jobs, prepared_sets, pool_bytes = {}, {}, 0
+        warm_jobs, warming, prepared_sets, pool_bytes = {}, {}, {}, 0
     end
 
     local function set_parameter(s, name, override)
@@ -546,6 +584,7 @@ function Module.new(deps)
         if not s.prefix then return texture(s.style, kind, frame) end
         local layer = kind == "dye" and "edge" or kind
         local name = ("%s%s_%02d.tex"):format(s.prefix, layer, math.max(1, math.min(31,frame)))
+        if s.streaming then return prepared_texture(s,name) end
         return s.frames[name]
     end
 
@@ -579,6 +618,13 @@ function Module.new(deps)
         local mask = s.mask and texture(s.style, "mask", frame)
         local edge = s.edge and layer_frame(s, "edge", frame)
         local dye = s.dye and layer_frame(s, "dye", frame)
+        local deposit = s.deposit and layer_frame(s, "deposit", frame)
+        if s.streaming and ((s.edge and not edge) or (s.dye and not dye) or (s.deposit and not deposit)) then
+            if type(s.frame)=="number" then self:restore(s) end
+            set_cutout_progress(s,hidden)
+            s.frame=false
+            return true
+        end
         if s.cutout and s.cutout.holder and ((s.edge and not edge) or (s.dye and not dye)) then
             self:restore(s)
             s.edge, s.dye, s.tints = nil, nil, nil
@@ -587,7 +633,6 @@ function Module.new(deps)
             s.unavailable = true
             return false
         end
-        local deposit = s.deposit and layer_frame(s, "deposit", frame)
         if s.deposit and not deposit then
             self:restore(s)
             s.deposit, s.color = nil, nil

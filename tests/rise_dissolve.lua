@@ -301,6 +301,116 @@ vector_slot.names, vector_slot.scalar_index, vector_slot.type = mark.names, 0, 4
 standard:set_material_enabled(vector_decal, 0, false)
 assert(not vector_slot.visible and vector_slot.writes == 0 and not next(standard.active))
 print("PASS: Rise standard, decal and legacy fades, independent slots, reversal, restoration and scene cleanup")
+
+-- Reproduce the Rise global body-shape preset: five chest and three waist
+-- materials per size, with only Fox_11_Coat_A_Small waiting for a texture.
+do
+    local main="ArmorVariantManager_Core.Games.Rise."
+    local Direct=require(main.."DirectMaterial")
+    local sizes={"Big","Small","Flat"}
+    local function part(stems,initial,id)
+        local m=standard_mesh(false)
+        local base=m.call
+        m.slots={}
+        for _,stem in ipairs(stems) do
+            for _,size in ipairs(sizes) do
+                local index=#m.slots+1
+                m.slots[index]={name=stem.."_"..size,size=size,visible=size==initial,value=1,writes=0}
+            end
+        end
+        function m:call(method,index,...)
+            if method=="get_MaterialNum" then return #self.slots end
+            if method=="get_MaterialReady" or method=="get_MeshReady" then return true end
+            if method=="getMesh" or method=="get_Material" then
+                local mdf=method=="get_Material"
+                return {read_qword=function() return id+(mdf and 100 or 0) end,
+                    call=function() return mdf and ("ArmorVariantManager/Rise/DirectCache/d1_"..string.rep("a",64)..".mdf2") or "part.mesh" end}
+            end
+            if method:match("^getMaterial") or method:match("^setMaterial") then index=index+1 end
+            return base(self,method,index,...)
+        end
+        return m
+    end
+    local function run(from,to,reverse,bind_cost)
+        local seconds=0
+        local function clock() return seconds end
+        local meshes={part({"Fox_10_Coat_A","Fox_11_Coat_A","Fox_10_Bowknot_Front","Fox_11_Bowknot_Front","Fox_11_SleeveBand"},from,10),
+            part({"Fox_1_Body","Fox_10_Underwear_A","Fox_11_Underwear_A"},from,20)}
+        local brush={fallbacks=0}
+        function brush:bind(m,i)
+            seconds=seconds+(bind_cost or 0)
+            local slot=m.slots[i+1]
+            return {slot=slot,pending=slot.name=="Fox_11_Coat_A_Small"}
+        end
+        function brush:fallback_pending(_) self.fallbacks=self.fallbacks+1;return nil end
+        function brush:prepare_cutout() return seconds>8 end
+        function brush:apply(s,hidden) s.slot.phase=hidden;return true end
+        function brush:restore(s) s.slot.phase=nil end
+        local valid=function()return true end
+        local driver=Module.new({styles=brush,direct=Direct.new(valid,clock),clock=clock,valid=valid})
+        driver.style,driver.duration="silver",.9
+        local scene={is_alive=valid,call=function(m,method,i,...)
+            if method=="getMaterialsEnable" then return driver:get_material_enabled(m,i) end
+            if method=="setMaterialsEnable" then return driver:set_material_enabled(m,i,...) end
+            return m:call(method,i,...)
+        end}
+        local env=setmetatable({require=function()return scene end},{__index=_G})
+        local binding=assert(loadfile("ArmorVariantManager/reframework/autorun/ArmorVariantManager_Core/Games/Rise/MeshBinding.lua","t",env))()
+        local function select_size(size)
+            for _,m in ipairs(meshes) do
+                local desired={}
+                for _,s in ipairs(m.slots) do desired[s.name]=s.size==size end
+                assert(binding.apply(m,{materials=desired}))
+            end
+        end
+        select_size(to)
+        if reverse=="before_draw" then
+            -- No intermediate image was submitted between these two clicks.
+            seconds=seconds+.1;select_size(from)
+            assert(not next(driver.active),"a reversal before the first draw must keep the original endpoints")
+            for _,m in ipairs(meshes) do
+                for _,s in ipairs(m.slots) do assert(s.visible==(s.size==from) and s.value==1) end
+            end
+            return
+        end
+        seconds=seconds+.225
+        driver:tick()
+        for _,m in ipairs(meshes) do
+            for _,s in ipairs(m.slots) do
+                if s.size==from then close(s.phase or 1-s.value,.15625)
+                elseif s.size==to then close(s.phase or 1-s.value,.84375) end
+            end
+        end
+        seconds=seconds+.225
+        driver:tick()
+        local count=0
+        for _,m in ipairs(meshes) do
+            for _,s in ipairs(m.slots) do
+                if s.size==from or s.size==to then
+                    assert(s.visible)
+                    close(s.phase or 1-s.value,.5)
+                    count=count+1
+                else assert(not s.visible) end
+            end
+        end
+        assert(count==16 and brush.fallbacks==((from=="Small" or to=="Small") and 1 or 0))
+        if reverse then select_size(from);to=from end
+        seconds=seconds+.451
+        driver:tick()
+        assert(not next(driver.active) and not driver:has_requests())
+        for _,m in ipairs(meshes) do
+            for _,s in ipairs(m.slots) do assert(s.visible==(s.size==to) and s.value==1) end
+        end
+    end
+    for _,from in ipairs(sizes) do
+        for _,to in ipairs(sizes) do
+            if from~=to then run(from,to,false) end
+        end
+    end
+    run("Small","Big",true)
+    run("Small","Big","before_draw")
+    run("Flat","Big",false,.065) -- Total bind time exceeds the configured duration.
+end
 -- Drive the real style binding through the same transition and SDK resource entry points as the game.
 local created, by_address, missing, broken_holder = {}, {}, nil, nil
 local next_address = 100
@@ -735,13 +845,15 @@ anim.duration=1
 local garment=clothing()
 local lace=garment.slots[1]
 lace.baseline[4],lace.values[4]=0,0
-anim:set_material_enabled(garment,1,false)
+local early=assert(pixel:bind(garment,1,"amber"))
+assert(early.pending)
 pixel_time=2
-anim:tick()
-assert(next(anim.active) and lace.textures[1].resource==lace.original[1] and lace.values[1]==lace.baseline[1])
+assert(not pixel:prepare_cutout(early) and lace.textures[1].resource==lace.original[1])
 pending=false
 pixel_time=2.1
-anim:tick()
+assert(pixel:prepare_cutout(early))
+pixel:restore(early)
+anim:set_material_enabled(garment,1,false)
 pixel_time=2.65
 anim:tick()
 assert(lace.textures[1].resource.path==map and lace.values[1]==lace.baseline[1] and lace.values[3]==0)
@@ -823,8 +935,8 @@ for _, style in ipairs({"amber","silver","ink"}) do
     end
 end
 
--- One preset toggle can hit a cached slot and a new material together.
--- Keep both at their endpoints until the complete set of local frames exists.
+-- A new material may still be streaming when the other slot is cached.
+-- Both animate immediately, and a new version can be used by the next play.
 local ready_slow = false
 local batched = Styles.new({ready_texture=ready_texture, clock=function() return pixel_time end, request_set=function(_,which)
     if which=="inner" and not ready_slow then return nil,"pending" end
@@ -837,23 +949,23 @@ sync:set_material_enabled(group,0,false)
 sync:set_material_enabled(group,1,false)
 pixel_time=pixel_time+.5
 sync:tick()
-for _,slot in pairs(group.slots) do
-    assert(slot.textures[1].resource==slot.original[1] and slot.values[1]==slot.baseline[1])
-end
+assert(group.slots[0].textures[1].resource.path==generated.."order.tex")
+close(group.slots[0].values[2],(1+253*ease(.5))/255)
+assert(group.slots[1].visible and not sync:get_material_enabled(group,1))
 ready_slow=true
 pixel_time=pixel_time+.2
 sync:tick()
-pixel_time=pixel_time+.3
+pixel_time=pixel_time+.4
 sync:tick()
 for _,slot in pairs(group.slots) do
-    assert(slot.textures[1].resource.path==generated.."order.tex")
-    close(slot.values[2],(1+253*ease(.3))/255)
+    assert(not slot.visible)
+    restored(slot)
 end
 sync:abandon()
 for _,slot in pairs(group.slots) do restored(slot) end
 
--- A complete directory on disk can precede GPU initialization. No member of
--- the preset may receive a new texture until the last layer is usable.
+-- A directory on disk can precede GPU initialization. Only the slot whose
+-- own dynamic layers are ready may use those layers on this play.
 do
     local phase = "pending"
     local checks, leases = 0, 0
@@ -875,14 +987,12 @@ do
     for i=0,1 do controller:set_material_enabled(outfit,i,false) end
     for n=1,12 do pixel_time=pixel_time+.03; controller:tick() end
     assert(checks>0 and leases==2)
-    for _,slot in pairs(outfit.slots) do
-        assert(slot.texture_writes[1]==0 and slot.texture_writes[2]==0)
-    end
+    assert(outfit.slots[0].textures[1].resource.path==generated.."outer/order.tex")
+    pixel_time=pixel_time+.14;controller:tick()
+    assert(outfit.slots[1].textures[2].resource.path~=generated.."inner/edge_16.tex")
     phase="ready"
     for n=1,8 do pixel_time=pixel_time+.02; controller:tick() end
-    for _,slot in pairs(outfit.slots) do
-        assert(slot.textures[1].resource.path==generated..slot.name.."/order.tex")
-    end
+    assert(outfit.slots[1].textures[1].resource.path==generated.."inner/order.tex")
     controller:finish_all()
     local state = guarded:bind(outfit,1,"amber")
     assert(not state.pending and leases==2)
@@ -905,6 +1015,51 @@ do
     assert(not slot.textures[1].resource.path:find(generated,1,true))
     safe:restore(state)
     restored(slot)
+end
+-- A single streamed-out edge frame cannot freeze Silver's cutout or borrow
+-- that image before it becomes ready. Later frames retain the full effect.
+do
+    local missing_frame=generated.."edge_16.tex"
+    local stream=Styles.new({request_set=function() return generated,"ready" end,
+        lease_set=function() return {},512 end,
+        ready_texture=function(file)
+            if file==missing_frame then return false,"pending" end
+            return true,"ready"
+        end})
+    local outfit=clothing()
+    local slot=outfit.slots[1]
+    local active=stream:bind(outfit,1,"silver")
+    assert(active.pending)
+    active=assert(stream:fallback_pending(active))
+    assert(stream:apply(active,.375) and slot.textures[2].resource.path==generated.."edge_20.tex")
+    assert(stream:apply(active,.5) and slot.textures[2].resource==slot.original[2])
+    assert(slot.textures[1].resource.path==generated.."order.tex")
+    close(slot.values[2],(1+253*.5)/255)
+    assert(stream:apply(active,.625) and slot.textures[2].resource.path==generated.."edge_12.tex")
+    stream:restore(active)
+    restored(slot)
+    missing_frame=nil
+    for i=1,60 do stream:warm_tick() end
+    assert(not stream:bind(outfit,1,"silver").pending)
+end
+do
+    local elapsed=0
+    local brush=Styles.new({clock=function() return elapsed end,request_set=function() return generated,"ready" end,
+        lease_set=function() return {},512 end,
+        ready_texture=function(file)
+            if file==generated.."edge_03.tex" then return false,"pending" end
+            return true,"ready"
+        end})
+    local outfit=clothing()
+    brush:warm(outfit,1,"silver")
+    for _=1,25 do brush:warm_tick() end
+    elapsed=9
+    for _=1,25 do brush:warm_tick() end
+    local state=brush:bind(outfit,1,"silver")
+    assert(not state.pending and state.streaming,"a delayed edge must not evict the verified order map")
+    assert(brush:apply(state,.5) and outfit.slots[1].textures[1].resource.path==generated.."order.tex")
+    brush:restore(state)
+    restored(outfit.slots[1])
 end
 end
 
