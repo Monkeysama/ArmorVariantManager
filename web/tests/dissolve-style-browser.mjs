@@ -8,23 +8,27 @@ let browser;
 before(async () => { browser = await chromium.launch({ channel: process.env.AVM_BROWSER_CHANNEL || 'msedge' }); });
 after(async () => { await browser?.close(); });
 
+async function openSettings(t, legacy) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+  t.after(() => page.close());
+  page.setDefaultTimeout(7000);
+  const url = new URL('/tests/fixture.html?controls', process.env.AVM_FIXTURE_URL || 'http://127.0.0.1:5178');
+  if (legacy) url.searchParams.set('legacy-reply', '');
+  await page.goto(url.href);
+  await page.getByRole('button', { name: 'English / Rise', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const field = page.locator('[data-setting="dissolve_style"]');
+  const combo = field.getByRole('combobox', { name: 'Dissolve Style', exact: true });
+  await combo.waitFor();
+  return { page, field, combo, trigger: field.locator('.el-select__wrapper') };
+}
+
 for (const legacy of [false, true]) {
   test(`a single option click survives late polls and ${legacy ? 'legacy snapshots' : 'save receipts'}`, async t => {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
-    t.after(() => page.close());
-    page.setDefaultTimeout(7000);
-    const url = new URL('/tests/fixture.html?controls', process.env.AVM_FIXTURE_URL || 'http://127.0.0.1:5178');
-    if (legacy) url.searchParams.set('legacy-reply', '');
-    await page.goto(url.href);
-    await page.getByRole('button', { name: 'English / Rise', exact: true }).click();
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    const field = page.locator('[data-setting="dissolve_style"]');
-    const combo = field.getByRole('combobox', { name: 'Dissolve Style', exact: true });
-    const trigger = field.locator('.el-select__wrapper');
+    const { page, field, combo, trigger } = await openSettings(t, legacy);
     const option = name => field.getByRole('option', { name, exact: true }).locator('span');
     const styleCalls = () => page.locator('#fixture-controls output').evaluate(el =>
       JSON.parse(el.textContent).calls.filter(call => call.id === 'dissolve_style').map(call => call.value));
-    await combo.waitFor();
     assert.equal((await trigger.innerText()).trim(), 'Silver Moon');
     await page.evaluate(() => {
       const original = window.reffNativeCall;
@@ -84,5 +88,53 @@ for (const legacy of [false, true]) {
     await page.locator('#setting-dissolve_duration').focus();
     await page.waitForFunction(() => window.styleRace.focus.some(msg => msg.id === 'setting-dissolve_duration' && msg.active));
     assert.equal(await page.evaluate(() => window.styleRace.focus.some(msg => msg.id === 'setting-dissolve_style' && msg.active)), false);
+  });
+}
+
+for (const placement of ['top', 'bottom']) {
+  test(`all ${placement}-opening style rows are clickable at their final coordinates on entry`, async t => {
+    const { page, field, combo, trigger } = await openSettings(t);
+    // Place the live control near the relevant viewport edge; Popper chooses the direction.
+    await page.addStyleTag({ content: '#fixture-controls { display: none !important } .avm { zoom: 1 !important }' });
+    await field.evaluate((el, side) => {
+      document.querySelector('.avm').append(el);
+      Object.assign(el.style, { position: 'fixed', zIndex: '100', width: '250px', left: '260px',
+        top: side === 'top' ? 'calc(100vh - 115px)' : '130px' });
+    }, placement);
+    await trigger.click();
+    const popper = field.locator('.el-select__popper');
+    await page.waitForFunction(() => {
+      const menu = document.querySelector('[data-setting="dissolve_style"] .el-select__popper');
+      return menu?.getBoundingClientRect().height && !menu.className.includes('enter-');
+    });
+    assert.equal(await popper.getAttribute('data-popper-placement'), placement + '-start');
+    const centers = await field.getByRole('option').evaluateAll(rows => rows.map(row => {
+      const rect = row.getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, label: row.textContent };
+    }));
+    await combo.press('Escape');
+    await popper.waitFor({ state: 'hidden' });
+    await trigger.evaluate((button, points) => {
+      button.addEventListener('click', () => {
+        window.styleOpened = performance.now();
+        window.firstStyleHits = new Promise(resolve => requestAnimationFrame(() => {
+          resolve(points.map(p => document.elementFromPoint(p.x, p.y)?.closest('[role="option"]')?.textContent));
+        }));
+      }, { once: true });
+    }, centers);
+
+    const bounds = await trigger.boundingBox();
+    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    assert.deepEqual(await page.evaluate(() => window.firstStyleHits), centers.map(point => point.label));
+    // Reproduce the fast in-game gesture; never wait for the option locator to become stable.
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, Math.max(0, 83 - (performance.now() - window.styleOpened)))));
+    const ink = centers.find(point => point.label === 'Ink Bloom');
+    await page.mouse.click(ink.x, ink.y);
+    await page.waitForFunction(() => JSON.parse(document.querySelector('#fixture-controls output').textContent)
+      .calls.some(call => call.id === 'dissolve_style'));
+    assert.equal((await trigger.innerText()).trim(), ink.label);
+    assert.equal(await combo.getAttribute('aria-expanded'), 'false');
+    assert.deepEqual(await page.locator('#fixture-controls output').evaluate(el =>
+      JSON.parse(el.textContent).calls.filter(call => call.id === 'dissolve_style').map(call => call.value)), ['ink']);
   });
 }
