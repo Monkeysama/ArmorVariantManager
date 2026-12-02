@@ -453,6 +453,10 @@ do
     local fade=Transition.new({direct=direct,styles=styles,clock=function() return 0 end,
         valid=function() return true end})
     local meshes={{id=1},{id=2},{id=3}}
+    for _,mesh in ipairs(meshes) do
+        mesh.count=2
+        function mesh:call(method) assert(method=="get_MaterialNum");return self.count end
+    end
     for _,style in ipairs({"amber","silver","ink"}) do
         fade.style=style
         for _,mesh in ipairs(meshes) do
@@ -470,6 +474,10 @@ do
     for _=1,3 do fade:tick() end
     for _,mesh in ipairs(meshes) do assert(checks[mesh]==1) end
     assert(#layers==6,"a repeated snapshot must not bake the equipped assets again")
+    fade:notice_mesh(meshes[1],2)
+    meshes[1].id,meshes[1].count=4,1
+    fade:tick();fade:tick()
+    assert(checks[meshes[1]]==2 and #layers==7 and layers[7][2]==0,"use the replacement model's real slot count")
 end
 for _,style in ipairs({"amber","silver","ink"}) do
     local _,m,fade,baked=warm_fixture(style)

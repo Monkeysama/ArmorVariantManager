@@ -101,11 +101,11 @@ function Module.new(deps)
         if self.style~=job.style or not valid(job.mesh) then warmed[job.mesh]=nil;return end
         local tag=warm_key(job.mesh)
         if job.slot==nil or job.tag~=tag then
-            if job.slot~=nil then
-                local ok,count=pcall(job.mesh.call,job.mesh,"get_MaterialNum")
-                if not ok or type(count)~="number" then warmed[job.mesh]=nil;return end
-                job.count=count
-            end
+            -- The component may already wear different equipment than it did
+            -- when the UI observed its slot count.
+            local ok,count=pcall(job.mesh.call,job.mesh,"get_MaterialNum")
+            if not ok or type(count)~="number" then warmed[job.mesh]=nil;return end
+            job.count=count
             job.tag,job.slot,job.coverage=tag,0,nil
             job.deadline=clock()+18
             job.surface=styles.prefers_surface and styles.prefers_surface(job.mesh)
