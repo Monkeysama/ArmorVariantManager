@@ -30,7 +30,7 @@ async function toggle(value: boolean | string | number = draft.value) {
       <ElButton v-if="saveState === 'retry'" :disabled="disabled" @click="toggle()">{{ t('applyValue') }}</ElButton>
     </div>
     <ConditionNumber v-else-if="field.type === 'number'" :id="id" :value="field.value as number" :label="field.label" :min="field.min" :max="field.max" :step="field.step" :disabled="disabled" :save="save" :t="t" />
-    <DissolveStyleSetting v-else-if="field.id === 'dissolve_style'" :field="field" :disabled="disabled" :save="save" />
+    <DissolveStyleSetting v-else-if="field.id === 'dissolve_style'" :id="id" :field="field" :disabled="disabled" :save="save" />
     <ConditionSelect v-else :value="field.value as string | number" :label="field.label" :options="field.options ?? []" :disabled="disabled" :save="save" :t="t" />
     <p v-if="field.description || field.reason" :id="id + '-note'" class="setting-note">{{ field.description }}<span v-if="field.reason" class="setting-reason">{{ field.reason }}</span></p>
   </div>

@@ -209,19 +209,6 @@ body { background: transparent; }
 .settings-fields > .setting-control > .el-button { justify-self: start; }
 .settings-fields > .setting-control > .setting-note { grid-row: 4; }
 .setting-control { min-width: 0; }
-.dissolve-style { grid-row: 1 / span 3; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
-.dissolve-style legend { padding: 0; }
-.style-options { display: flex; flex-wrap: wrap; gap: 0 1em; }
-.style-options label { display: inline-flex; align-items: center; gap: .4em; min-height: var(--avm-control-height); cursor: pointer; }
-.style-options input { width: 1em; height: 1em; margin: 0; accent-color: var(--avm-accent); }
-.style-options input:focus-visible { outline: 2px solid var(--avm-accent); outline-offset: 2px; }
-.dissolve-style:disabled label { color: var(--avm-muted); cursor: not-allowed; }
-@supports not (accent-color: auto) {
-  .style-options input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .style-options input + span::before { content: ''; display: inline-block; width: .8em; height: .8em; margin-inline-end: .4em; border: 1px solid currentColor; border-radius: 50%; }
-  .style-options input:checked + span::before { background: var(--avm-accent); box-shadow: inset 0 0 0 2px var(--avm-bg); }
-  .style-options input:focus-visible + span { outline: 2px solid var(--avm-accent); outline-offset: 2px; }
-}
 .setting-toggle-line { display: flex; align-items: center; gap: 8px; min-height: var(--avm-control-height); }
 .setting-toggle-line > .el-checkbox { flex: 1; }
 .setting-toggle-line .el-checkbox { min-width: 0; height: auto; padding: 3px 0; align-items: center; }

@@ -5,7 +5,19 @@ import type { Documentation, Imports, Perform, Snapshot } from './types';
 import { normalizeDocumentation, normalizeImports, normalizeSnapshot, withDissolveStyle } from './snapshot';
 
 export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
-  const client = createReffClient(createEmbeddedTransport());
+  const embedded = createEmbeddedTransport();
+  const client = createReffClient({
+    ...embedded,
+    call(method, params) {
+      // REFF 1.0.6 treats the select's readonly text input as an IME editor.
+      // Leave focus in the list so its first option click reaches WebView2.
+      if (method === 'ui.input.focus' && params?.inputId === 'setting-dissolve_style') {
+        const input = document.getElementById(params.inputId);
+        if (input instanceof HTMLInputElement && input.readOnly) return Promise.resolve({});
+      }
+      return embedded.call(method, params);
+    },
+  });
   const stopInput = installInputFocusReporter(client);
   const snapshot = shallowRef<Snapshot | null>(null);
   const busy = shallowRef(false);

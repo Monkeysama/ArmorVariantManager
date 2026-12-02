@@ -350,8 +350,18 @@ test("Rise settings use actual option callbacks and transition file", function()
     assert(not transition.enabled and finishes == 2 and not transition.settings_error)
 end)
 
-test("Rise style defaults, saved choices and single-click native settings", function()
-    local saved, writes, clicked, writable = {}, 0, nil, true
+test("Rise dropdown and settings metadata preserve style and duration", function()
+    local saved,writes,selected,writable=nil,0,nil,true
+    local previous_imgui=imgui
+    local initial_index,slider_value
+    imgui={text_colored=function() end, checkbox=function(_,value) return false,value end,
+        slider_float=function(_,value) slider_value=value;return false,value end,
+        combo=function(label,current,labels)
+            assert(label=="dissolve_style##avm_dissolve_style")
+            S.equal(labels,{"dissolve_style_amber","dissolve_style_silver","dissolve_style_ink","dissolve_style_plain"})
+            initial_index=current
+            return selected~=nil,selected or current
+        end}
     local function load_transition()
         return Dissolve.new({clock=function() return 0 end, valid=function() return true end,
             store={load=function() return S.copy(saved) end, save=function(_, data)
@@ -361,34 +371,40 @@ test("Rise style defaults, saved choices and single-click native settings", func
                 return true
             end}})
     end
-    assert(load_transition().style=="silver")
-    saved={style="unknown", extension=7}
-    assert(load_transition().style=="silver")
-    for _,style in ipairs({"silver","amber","ink","plain"}) do
-        saved.style=style
-        assert(load_transition().style==style)
+    local global=session("Rise",{})
+    local function check_config(config,style,index,duration)
+        saved=config
+        local t=load_transition()
+        t:draw_ui(function(key) return key end)
+        assert(t.style==style and t.duration==duration and initial_index==index and slider_value==duration)
+        local options=new(global,Rise.new({config=global.value,transition=t}))
+        local snapshot=fields(options.snapshot())
+        assert(snapshot.dissolve_style.type=="select" and snapshot.dissolve_style.value==style)
+        assert(snapshot.dissolve_duration.type=="number" and snapshot.dissolve_duration.value==duration)
+        assert(writes==0,"opening settings must not write defaults")
+        return t
     end
-    local transition=load_transition()
-    local previous_imgui=imgui
-    imgui={text=function() end, same_line=function() end, text_colored=function() end,
-        slider_float=function(_,value) return false,value end,
-        checkbox=function(label,value)
-            if label:match("##avm_style_(%w+)$")==clicked and clicked then return true,not value end
-            return false,value
-        end}
-    local function select_style(style)
-        clicked=style
+    check_config(nil,"silver",2,.9)
+    check_config({},"silver",2,.9)
+    check_config({style="unknown",duration=.42},"silver",2,.42)
+    check_config({duration=.75},"silver",2,.75)
+    check_config({style="amber"},"amber",1,.9)
+    check_config({style="silver",duration=1.35},"silver",2,1.35)
+    check_config({style="ink",duration=.67},"ink",3,.67)
+    local transition=check_config({style="plain",duration=.55,extension=7},"plain",4,.55)
+    local function select_style(index)
+        selected=index
         transition:draw_ui(function(key) return key end)
     end
-    select_style("ink")
-    assert(transition.style=="ink" and saved.style=="ink" and saved.extension==7 and writes==1)
-    select_style("ink")
+    select_style(3)
+    assert(transition.style=="ink" and saved.style=="ink" and saved.extension==7 and saved.duration==.55 and writes==1)
+    select_style(3)
     assert(transition.style=="ink" and writes==1)
     writable=false
-    select_style("silver")
+    select_style(2)
     assert(transition.style=="ink" and saved.style=="ink" and transition.settings_error=="disk full")
     writable=true
-    select_style("silver")
+    select_style(2)
     assert(transition.style=="silver" and saved.style=="silver" and not transition.settings_error and writes==3)
     imgui=previous_imgui
 end)

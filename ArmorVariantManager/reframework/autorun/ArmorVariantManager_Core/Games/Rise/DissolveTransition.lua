@@ -12,6 +12,8 @@ local Module = {
         {value="plain", label="dissolve_style_plain"},
     },
 }
+local style_indices={}
+for index,option in ipairs(Module.options) do style_indices[option.value]=index end
 local Store = require("ArmorVariantManager_Core.Config.Store")
 local SETTINGS_PATH = 'ArmorVariantManager/DissolveTransitions.json'
 
@@ -676,13 +678,12 @@ function Module.new(deps)
         if changed then self.enabled=value end
         local changed_duration,changed_style=false,false
         if self.enabled then
-            imgui.text(translate('dissolve_style'))
-            for index,option in ipairs(Module.options) do
-                if index%2==0 then imgui.same_line() end
-                local pressed,selected=imgui.checkbox(translate(option.label)..'##avm_style_'..option.value,self.style==option.value)
-                if pressed and selected and self.style~=option.value then
-                    self.style,changed_style=option.value,true
-                end
+            local labels={}
+            for index,option in ipairs(Module.options) do labels[index]=translate(option.label) end
+            local current=style_indices[self.style] or style_indices[Module.default_style]
+            local changed_selection,selected=imgui.combo(translate('dissolve_style')..'##avm_dissolve_style',current,labels)
+            if changed_selection and selected~=current then
+                self.style,changed_style=Module.options[selected].value,true
             end
             local duration
             changed_duration,duration=imgui.slider_float(translate('dissolve_duration')..'##avm_dissolve',self.duration,0.1,2.0)
@@ -707,9 +708,7 @@ function Module.new(deps)
         local ok,cfg=pcall(store.load, SETTINGS_PATH)
         if ok and type(cfg)=='table' then
             settings=cfg
-            for _,option in ipairs(Module.options) do
-                if option.value==cfg.style then st.style=cfg.style;break end
-            end
+            if style_indices[cfg.style] then st.style=cfg.style end
             if type(cfg.enabled)=='boolean' then st.enabled=cfg.enabled end
             if type(cfg.duration)=='number' and cfg.duration==cfg.duration then
                 st.duration=math.max(0.1,math.min(2,cfg.duration))
