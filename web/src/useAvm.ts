@@ -84,7 +84,7 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
     return importsRead;
   }
   async function loadPalette(target: PaletteTarget) {
-    const result = normalizePaletteParameters(await client.call<PaletteParameters>('monkeysama.avm.material_params', { ...target }));
+    const result = normalizePaletteParameters(await client.call<PaletteParameters>('monkeysama.avm.action', { kind: 'material-params', ...target }));
     return result.bodyId === target.bodyId && result.part === target.part && result.material === target.material
       ? result.params : [];
   }

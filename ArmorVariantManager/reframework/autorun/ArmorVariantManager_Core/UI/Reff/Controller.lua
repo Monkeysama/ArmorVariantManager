@@ -81,6 +81,8 @@ function Controller.new(deps)
     function controller.action(request)
         assert(type(request) == "table", "操作参数无效")
         local kind = request.kind
+        -- 用同一已声明的方法按需读取，避免运行中的 REFF 宿主仍持有旧清单。
+        if kind == "material-params" then return controller.material_params(request) end
         if kind == "theme" then
             assert(Controller.theme(request.value) == request.value, "主题选项无效")
             assert(deps.set_theme(request.value), "主题保存失败")

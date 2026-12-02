@@ -248,7 +248,7 @@ function applyCondition(request: ConditionAction) {
     previewCalls.push(params); if (previewCalls.length > 50) previewCalls.shift(); renderStatus();
     return { ...state.preview, status: params.visible ? state.preview?.status : 'preview_disabled' };
   }
-  if (method === 'monkeysama.avm.material_params' && paletteFixture) {
+  if (method === 'monkeysama.avm.action' && params.kind === 'material-params' && paletteFixture) {
     const entry = { ...params, resolved: false };
     paletteReads.push(entry); renderStatus();
     const { bodyId, part, material } = params;

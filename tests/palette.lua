@@ -244,8 +244,10 @@ controller.action({kind="material-param", bodyId="armor", preset="On", group="Fi
 assert(#writes_seen == 2 and writes_seen[2][4] == "Metal")
 assert(not pcall(controller.action, {kind="material-param", bodyId="old", preset="On", group="First", part=0,
     material="cloth", param="Metal"}))
-S.equal(controller.material_params({bodyId="armor", part=1, material="cloth"}).params, {{name="1:cloth"}})
-S.equal(controller.material_params({bodyId="old", part=1, material="cloth"}).params, {}, "stale equipment reads nothing")
+S.equal(controller.action({kind="material-params", bodyId="armor", part=1, material="cloth"}),
+    {bodyId="armor",part=1,material="cloth",params={{name="1:cloth"}}})
+S.equal(controller.action({kind="material-params", bodyId="old", part=1, material="cloth"}).params, {},
+    "stale equipment reads nothing")
 
 -- 原生编辑器在展开时按需读取；读写均使用真实应用接口。
 do

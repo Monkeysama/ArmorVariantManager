@@ -714,7 +714,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             send("preset",{name="Tinted"})
             frames[1]()
             assert(rough[0]==0.75 and rough[1]==0.5,"the active preset's override reaches the mesh")
-            local list=handlers["monkeysama.avm.material_params"]({bodyId="armor",part=0,material="cloth"})
+            local list=send("material-params",{part=0,material="cloth"})
             S.equal(list.params,{{name="Rough",type="float",value=0.75,original=0.5}})
             send("material-param",{preset="Tinted",group="",part=0,material="cloth",param="Rough"})
             frames[1]()

@@ -661,7 +661,12 @@ test("isolated SDK registers controller methods and unregisters on reset", funct
             for method in assert(manifest:match('"methods"%s*:%s*(%b[])')):gmatch('"([^"]+)"') do
                 declared[method]=true
             end
-            for method in pairs(methods) do
+            for method, handler in pairs(methods) do
+                -- REFF SDK 拒绝非法方法名时，本插件的所有方法都会失去注册。
+                assert(#method <= 96 and method:match("^[a-z0-9][a-z0-9%.%-]*[a-z0-9]$")
+                    and not method:find("..",1,true) and not method:find("--",1,true)
+                    and method:sub(1,#id+1) == id .. "." and type(handler) == "function",
+                    "REFF SDK rejects method: " .. method)
                 assert(declared[method],"registered method missing from manifest: " .. method)
                 declared[method]=nil
             end
@@ -670,12 +675,13 @@ test("isolated SDK registers controller methods and unregisters on reset", funct
             assert(methods["monkeysama.avm.action"] == f.controller.action)
             assert(methods["monkeysama.avm.documentation"] == f.controller.documentation,"documentation method was not forwarded")
             assert(methods["monkeysama.avm.imports"] == f.controller.imports,"manual import list method was not forwarded")
-            assert(methods["monkeysama.avm.material_params"] == f.controller.material_params,"material parameter list method was not forwarded")
             assert(methods["monkeysama.avm.preview"] == f.controller.preview,"preview intent method was not forwarded")
-            local count=0;for _ in pairs(methods) do count=count+1 end;assert(count == 6,"expected six registered methods")
+            local count=0;for _ in pairs(methods) do count=count+1 end;assert(count == 5,"expected five registered methods")
             S.equal(methods["monkeysama.avm.preview"]({visible=true}), {available=false,enabled=false,status="preview_native_missing"})
             serializable(methods["monkeysama.avm.snapshot"](),f.forbidden)
             assert(methods["monkeysama.avm.action"]({kind="theme",value="reff"}).theme == "reff")
+            S.equal(methods["monkeysama.avm.action"]({kind="material-params",bodyId="armor",part=0,material="cloth"}),
+                {bodyId="armor",part=0,material="cloth",params={}}, "older hosts can read through the existing action permission")
             assert(documentation_reads == 0 and import_reads == 0)
             local imports=methods["monkeysama.avm.imports"]()
             serializable(imports,f.forbidden)
