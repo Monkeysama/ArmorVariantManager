@@ -1,6 +1,7 @@
 #pragma once
 #include "Pak.hpp"
 #include <array>
+#include <map>
 #include <string>
 
 struct BindPoint {
@@ -16,3 +17,7 @@ struct SurfaceAtlas {
 };
 SurfaceAtlas mesh_atlas(const Bytes& bytes, const std::string& material, unsigned uv);
 bool is_dummy_mesh(const Bytes& bytes);
+struct MaterialExtent {
+    std::array<float, 3> low, high;
+};
+std::map<std::string, MaterialExtent> material_extents(const Bytes& bytes);

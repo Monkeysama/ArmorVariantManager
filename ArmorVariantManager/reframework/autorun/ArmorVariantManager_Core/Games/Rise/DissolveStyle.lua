@@ -2,7 +2,9 @@
 -- texture separately. Leave a garment's own cutouts intact during the effect.
 local Module = {}
 local Cutouts = require("ArmorVariantManager_Core.Games.Rise.CutoutCache")
+local Holders = require("ArmorVariantManager_Core.Games.Rise.ResourceHolder")
 local styles = {amber = true, silver = true, ink = true}
+local direct_styles = {silver=1, amber=2, ink=3}
 local white_masks = {
     ["mastermaterial/textures/nullmsk1.tex"] = true,
     ["systems/rendering/nullwhite.tex"] = true,
@@ -32,24 +34,11 @@ local palettes = {
 }
 
 local function retain_texture(resource, current)
-    local ptr = resource:get_address()
-    local holder = resource:create_holder("via.render.TextureResourceHolder")
-    if not holder or holder:read_qword(0x10) ~= ptr
-        or (current and holder:get_address() == current:get_address()) then return nil end
-    -- Frame-local counts can be exposed as unsigned 0xffffffff in Rise.
-    -- REFramework tracks this promotion and deduplicates existing Lua refs.
-    holder:add_ref()
-    if holder:read_qword(0x10) ~= ptr then return nil end
-    return holder
+    return Holders.retain(resource,"via.render.TextureResourceHolder",current)
 end
 
 local function snapshot_texture(current)
-    -- The mesh may update its own holder in place. Preserve the original
-    -- texture generation in an independent holder, even across hot reloads.
-    local ptr = current:read_qword(0x10)
-    if ptr == 0 then return nil end
-    local original = sdk.to_resource(sdk.to_ptr(ptr))
-    return original and retain_texture(original, current)
+    return Holders.snapshot(current,"via.render.TextureResourceHolder")
 end
 
 local function load_texture(path)
@@ -147,6 +136,21 @@ function Module.new(deps)
 
     local function inspect(mesh, slot, style, keep)
         if not styles[style] then return nil end
+        -- Only AVM's derived MDF declares this pair. Bounds remain zero on
+        -- slots whose original bind pose the native worker could not read.
+        local direct, bounds
+        local variable_count=mesh:call("getMaterialVariableNum",slot)
+        for i=math.max(0,variable_count-2),variable_count-1 do
+            local name=mesh:call("getMaterialVariableName",slot,i)
+            if (name=="AVM_Effect" or name=="AVM_Bounds") and mesh:call("getMaterialVariableType",slot,i)==4 then
+                local v=mesh:call("getMaterialFloat4",slot,i)
+                if name=="AVM_Effect" then direct={index=i,x=v.x,y=v.y,z=v.z,w=v.w}
+                else bounds=v.w end
+            end
+        end
+        if direct and bounds and bounds>0 and (style~="silver" or direct.w>0) then
+            return {mesh=mesh,slot=slot,style=style,direct=direct}
+        end
         local ok, count = pcall(mesh.call, mesh, "getMaterialTextureNum", slot)
         if not ok or type(count) ~= "number" or count <= 0 then return nil end
         local state = {mesh = mesh, slot = slot, style = style, values = {}}
@@ -181,7 +185,7 @@ function Module.new(deps)
         end
         if hair_layout and not state.mask and not state.cutout then state.cutout = base_alpha end
         if not state.edge and not state.mask and not state.cutout and not dye then return nil end
-        for i = 0, mesh:call("getMaterialVariableNum", slot) - 1 do
+        for i = 0, variable_count - 1 do
             local name = mesh:call("getMaterialVariableName", slot, i)
             if (parameters[name] or (style == "ink" and ink_parameters[name])
                 or name == "S_col_R_Emissive_intensity" or name == "S_col_G_Emissive_intensity")
@@ -483,6 +487,14 @@ function Module.new(deps)
 
     function self:restore(s)
         if not s then return end
+        if s.direct then
+            local v=s.direct
+            if v.changed then
+                s.mesh:call("setMaterialFloat4",s.slot,v.index,vector(v.x,v.y,v.z,v.w))
+                v.changed=nil
+            end
+            return
+        end
         for _, channel in pairs({mask = s.mask, edge = s.edge, dye = s.dye, deposit = s.deposit, cutout = s.cutout}) do
             if channel.changed then
                 s.mesh:call("setMaterialTexture", s.slot, channel.index, channel.original)
@@ -517,6 +529,13 @@ function Module.new(deps)
 
     function self:apply(s, hidden)
         if not s or s.unavailable then return false end
+        if s.direct then
+            local v=s.direct
+            if hidden<=0 then self:restore(s);return true end
+            v.changed=true
+            s.mesh:call("setMaterialFloat4",s.slot,v.index,vector(direct_styles[s.style],1-hidden,v.z,v.w))
+            return true
+        end
         if hidden <= 0 or hidden >= 1 then
             if s.frame ~= nil then self:restore(s) end
             return false

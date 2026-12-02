@@ -41,4 +41,14 @@ function Module.ready_texture(path)
     if native and native.ready_texture then return native.ready_texture(path) end
     return false, "unavailable", failure
 end
+function Module.request_direct(...)
+    local native = backend()
+    if native and native.request_direct then return native.request_direct(...) end
+    return nil, "unavailable", failure
+end
+function Module.ready_material(path)
+    local native = backend()
+    if native and native.ready_material then return native.ready_material(path) end
+    return false, "unavailable", failure
+end
 return Module

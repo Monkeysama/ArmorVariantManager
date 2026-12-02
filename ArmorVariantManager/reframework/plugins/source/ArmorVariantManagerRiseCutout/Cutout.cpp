@@ -1,4 +1,5 @@
 #include "Pak.hpp"
+#include "DirectMaterial.hpp"
 #include "SurfaceFrames.hpp"
 #include "TextureReady.hpp"
 #include <windows.h>
@@ -152,13 +153,14 @@ struct Job {
     float nuki;
     std::string mesh, material, edge;
     unsigned cutUv{}, edgeUv{};
-    bool white{};
+    bool white{}, direct{};
 };
 struct State {
     std::mutex mutex;
     std::deque<std::pair<std::string, Job>> queue;
     struct Result {
         std::string path, error;
+        std::vector<DirectSlot> directSlots;
         uint64_t textureBytes{};
         Clock::time_point retry{}, used = Clock::now(), verified = Clock::now();
     };
@@ -592,8 +594,12 @@ DWORD WINAPI worker(void*) noexcept {
         }
         State::Result result;
         try {
-            result.path = work.second.mesh.empty() ? generate(game_root(), work.second)
-                                                  : generate_surface(game_root(), work.second, result.textureBytes);
+            if (work.second.direct)
+                result.path = generate_direct(game_root(), work.second.mesh, work.second.source, result.directSlots);
+            else if (work.second.mesh.empty())
+                result.path = generate(game_root(), work.second);
+            else
+                result.path = generate_surface(game_root(), work.second, result.textureBytes);
         } catch (const std::exception& e) {
             result.error = e.what();
             result.retry = Clock::now() + std::chrono::seconds(5);
@@ -605,7 +611,7 @@ DWORD WINAPI worker(void*) noexcept {
         s.results[work.first] = std::move(result);
     }
 }
-bool valid_source(std::string& path, bool mesh = false) {
+bool valid_source(std::string& path, bool mesh = false, bool mdf = false) {
     std::replace(path.begin(), path.end(), '\\', '/');
     if (path.empty() || path.size() > 1024 || path.front() == '/' || path.find(':') != path.npos ||
         path.find("..") != path.npos || path.find('\0') != path.npos)
@@ -615,6 +621,11 @@ bool valid_source(std::string& path, bool mesh = false) {
             c = char(c + 32);
     if (path.starts_with("natives/stm/"))
         path.erase(0, 12);
+    if (mdf) {
+        if (path.ends_with(".mdf2.23"))
+            path.resize(path.size() - 3);
+        return path.ends_with(".mdf2") && !path.starts_with("armorvariantmanager/rise/directcache/");
+    }
     if (mesh) {
         if (path.ends_with(".mesh.2109148288"))
             path.resize(path.size() - 11);
@@ -624,6 +635,75 @@ bool valid_source(std::string& path, bool mesh = false) {
         path.resize(path.size() - 3);
     return path.ends_with(".tex");
 }
+int reply(lua_State* L, const std::string& resource, const char* status, const char* reason = nullptr) {
+    if (resource.empty())
+        lua_pushnil(L);
+    else
+        lua_pushlstring(L, resource.data(), resource.size());
+    lua_pushstring(L, status);
+    if (reason) {
+        lua_pushstring(L, reason);
+        return 3;
+    }
+    return 2;
+}
+int enqueue(lua_State* L, const std::string& key, const Job& job) {
+    auto& s = state();
+    std::lock_guard lock(s.mutex);
+    if (auto it = s.results.find(key); it != s.results.end()) {
+        auto& r = it->second;
+        r.used = Clock::now();
+        if (!r.path.empty()) {
+            if (Clock::now() - r.verified < (job.direct ? std::chrono::seconds(20) : std::chrono::minutes(5))) {
+                const auto count = reply(L, r.path, "ready");
+                if (!job.direct)
+                    return count;
+                lua_pushnil(L); // The third return is reserved for errors.
+                lua_createtable(L, 0, static_cast<int>(r.directSlots.size()));
+                for (const auto& slot : r.directSlots) {
+                    lua_pushboolean(L, slot.hasHeight);
+                    lua_rawseti(L, -2, slot.index);
+                }
+                return 4;
+            }
+        } else if (r.error.empty())
+            return reply(L, {}, "pending");
+        if (Clock::now() < r.retry)
+            return reply(L, {}, "unavailable", r.error.c_str());
+    }
+    if (s.queue.size() >= 128)
+        return reply(L, {}, "pending");
+    if (s.results.size() >= 512) {
+        auto oldest = s.results.end();
+        for (auto it = s.results.begin(); it != s.results.end(); ++it) {
+            if (it->second.path.empty() && it->second.error.empty())
+                continue;
+            if (oldest == s.results.end() || it->second.used < oldest->second.used)
+                oldest = it;
+        }
+        if (oldest != s.results.end())
+            s.results.erase(oldest);
+    }
+    s.results[key] = {};
+    s.queue.emplace_back(key, job);
+    if (!s.working) {
+        s.working = true;
+        // REFramework can collect package.loadlib handles on Lua reset.
+        // Keep the image resident while the worker and its caches exist.
+        HMODULE self{};
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                                reinterpret_cast<LPCWSTR>(&worker), &self) ||
+            !QueueUserWorkItem(worker, nullptr, WT_EXECUTELONGFUNCTION)) {
+            s.working = false;
+            s.queue.pop_back();
+            auto& r = s.results[key];
+            r.error = "worker unavailable";
+            r.retry = Clock::now() + std::chrono::seconds(5);
+            return reply(L, {}, "unavailable", r.error.c_str());
+        }
+    }
+    return reply(L, {}, "pending");
+}
 int request_impl(lua_State* L, bool geometry) {
     size_t len;
     auto* raw = luaL_checklstring(L, geometry ? 5 : 1, &len);
@@ -631,23 +711,11 @@ int request_impl(lua_State* L, bool geometry) {
     std::string style = luaL_checkstring(L, geometry ? 4 : 2);
     const auto f = luaL_checknumber(L, geometry ? 6 : 3);
     std::string ch = luaL_optstring(L, geometry ? 7 : 4, "red");
-    auto reply = [&](const std::string& resource, const char* status, const char* reason = nullptr) {
-        if (resource.empty())
-            lua_pushnil(L);
-        else
-            lua_pushlstring(L, resource.data(), resource.size());
-        lua_pushstring(L, status);
-        if (reason) {
-            lua_pushstring(L, reason);
-            return 3;
-        }
-        return 2;
-    };
     const bool white = geometry && ch == "white";
     if ((!white && !valid_source(path)) ||
         (style != "plain" && style != "ink" && style != "amber" && style != "silver") || !std::isfinite(f) ||
         (ch != "red" && ch != "alpha" && !white))
-        return reply({}, "unavailable", "invalid cutout request");
+        return reply(L, {}, "unavailable", "invalid cutout request");
     try {
         const bool alpha = ch == "alpha";
         const float gate = alpha ? std::fma(.9998f, float(f), .0001f) : std::clamp(float(f), .0001f, .9999f);
@@ -666,57 +734,33 @@ int request_impl(lua_State* L, bool geometry) {
             if (!valid_source(job.mesh, true) || job.cutUv > 1 || job.edgeUv > 1 || job.material.empty() ||
                 job.material.size() > 4096 ||
                 (job.edge != "emissive" && job.edge != "dye" && job.edge != "none") || style == "plain")
-                return reply({}, "unavailable", "invalid surface request");
+                return reply(L, {}, "unavailable", "invalid surface request");
             key = "surface|" + job.mesh + "|" + job.material + "|" + std::to_string(job.cutUv) + "|" +
                   std::to_string(job.edgeUv) + "|" + job.edge + "|" + key;
         }
-        auto& s = state();
-        std::lock_guard lock(s.mutex);
-        if (auto it = s.results.find(key); it != s.results.end()) {
-            auto& r = it->second;
-            r.used = Clock::now();
-            if (!r.path.empty()) {
-                if (Clock::now() - r.verified < std::chrono::minutes(5))
-                    return reply(r.path, "ready");
-            } else if (r.error.empty())
-                return reply({}, "pending");
-            if (Clock::now() < r.retry)
-                return reply({}, "unavailable", r.error.c_str());
-        }
-        if (s.queue.size() >= 128)
-            return reply({}, "pending");
-        if (s.results.size() >= 512) {
-            auto oldest = s.results.end();
-            for (auto it = s.results.begin(); it != s.results.end(); ++it) {
-                if (it->second.path.empty() && it->second.error.empty())
-                    continue;
-                if (oldest == s.results.end() || it->second.used < oldest->second.used)
-                    oldest = it;
-            }
-            if (oldest != s.results.end())
-                s.results.erase(oldest);
-        }
-        s.results[key] = {};
-        s.queue.emplace_back(key, job);
-        if (!s.working) {
-            s.working = true;
-            // REFramework can collect package.loadlib handles on Lua reset.
-            // Keep the image resident while the worker and its caches exist.
-            HMODULE self{};
-            if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-                                    reinterpret_cast<LPCWSTR>(&worker), &self) ||
-                !QueueUserWorkItem(worker, nullptr, WT_EXECUTELONGFUNCTION)) {
-                s.working = false;
-                s.queue.pop_back();
-                auto& r = s.results[key];
-                r.error = "worker unavailable";
-                r.retry = Clock::now() + std::chrono::seconds(5);
-                return reply({}, "unavailable", r.error.c_str());
-            }
-        }
-        return reply({}, "pending");
+        return enqueue(L, key, job);
     } catch (const std::exception& e) {
-        return reply({}, "unavailable", e.what());
+        return reply(L, {}, "unavailable", e.what());
+    }
+}
+int request_direct(lua_State* L) {
+    size_t m, f, g;
+    const auto* mesh = luaL_checklstring(L, 1, &m);
+    const auto* mdf = luaL_checklstring(L, 2, &f);
+    const auto* generation = luaL_optlstring(L, 3, "", &g);
+    if (m > 1024 || f > 1024 || g > 4096)
+        return reply(L, {}, "unavailable", "invalid direct request length");
+    try {
+        Job job{};
+        job.direct = true;
+        job.source.assign(mdf, f);
+        job.mesh.assign(mesh, m);
+        if (!valid_source(job.mesh, true) || !valid_source(job.source, false, true))
+            return reply(L, {}, "unavailable", "invalid source mesh or MDF path");
+        std::string key = "direct|" + job.mesh + "|" + job.source + "|" + std::string(generation, g);
+        return enqueue(L, key, job);
+    } catch (const std::exception& e) {
+        return reply(L, {}, "unavailable", e.what());
     }
 }
 int request(lua_State* L) {
@@ -773,6 +817,10 @@ extern "C" __declspec(dllexport) int luaopen_avm_rise_cutout(lua_State* L) {
     lua_setfield(L, -2, "request");
     lua_pushcfunction(L, request_set);
     lua_setfield(L, -2, "request_set");
+    lua_pushcfunction(L, request_direct);
+    lua_setfield(L, -2, "request_direct");
+    lua_pushcfunction(L, ready_material);
+    lua_setfield(L, -2, "ready_material");
     lua_pushcfunction(L, ready_texture);
     lua_setfield(L, -2, "ready_texture");
     if (luaL_newmetatable(L, lease_type)) {

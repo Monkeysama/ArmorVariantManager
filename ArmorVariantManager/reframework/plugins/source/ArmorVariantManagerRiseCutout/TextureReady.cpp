@@ -106,7 +106,55 @@ uintptr_t phase_function() {
 
 enum class Outcome { ready, pending, unavailable };
 
-Outcome check_phase(uintptr_t address, uintptr_t function, const wchar_t *path, int length) {
+using Resource = unsigned char*;
+template <typename T> T field(Resource base, size_t offset) {
+    return *reinterpret_cast<const T*>(base + offset);
+}
+Outcome finish(Resource resource, uintptr_t function) {
+    if (!resource || !resource[0x38])
+        return Outcome::pending;
+    if (resource[0x38] != 1 || resource[0x39] > 1)
+        return Outcome::unavailable;
+    if (!resource[0x39])
+        reinterpret_cast<bool (*)(void*)>(function)(resource);
+    return resource[0x39] == 1 ? Outcome::ready : Outcome::pending;
+}
+// Verified Rise 16.0.2.0 MeshMaterialResource layout. Complete child GPU
+// resources before finalizing the parent, as in the game's normal mesh setter.
+Outcome finish_material(Resource parent, uintptr_t function) {
+    if (!parent[0x38])
+        return Outcome::pending;
+    if (parent[0x38] != 1)
+        return Outcome::unavailable;
+    auto data = field<Resource>(parent, 0x50), materials = field<Resource>(parent, 0x58);
+    if (!data || !materials)
+        return Outcome::pending;
+    const auto count = field<uint16_t>(data, 6);
+    if (field<uint32_t>(data, 0) != 0x0046444d || !count || count > 256)
+        return Outcome::unavailable;
+    for (unsigned i = 0; i < count; ++i) {
+        auto slot = materials + i * 0x110, header = data + 16 + i * 80;
+        if (field<Resource>(slot, 0x30) != header)
+            return Outcome::unavailable;
+        const auto master = finish(field<Resource>(slot, 0x38), function);
+        if (master != Outcome::ready)
+            return master;
+        const auto textures = field<Resource>(slot, 0x40);
+        const auto n = field<uint32_t>(slot, 0x48);
+        if (n > 1024 || n != field<uint32_t>(header, 20))
+            return Outcome::unavailable;
+        if (n && !textures)
+            return Outcome::pending;
+        for (unsigned j = 0; j < n; ++j) {
+            const auto image = finish(field<Resource>(textures, 16 * j + 8), function);
+            if (image != Outcome::ready)
+                return image;
+        }
+    }
+    return finish(parent, function);
+}
+
+Outcome check_phase(uintptr_t address, uintptr_t function, const wchar_t *path, int length, bool material) {
     // The SDK supplies a counted REResource created by its own typed path
     // request. No caller-provided userdata or raw addresses are accepted.
     __try {
@@ -115,13 +163,7 @@ Outcome check_phase(uintptr_t address, uintptr_t function, const wchar_t *path, 
         if (!name || wcsnlen_s(name, size_t(length) + 1) != size_t(length) ||
             CompareStringOrdinal(name, length, path, length, TRUE) != CSTR_EQUAL)
             return Outcome::unavailable;
-        if (resource[0x38] == 0)
-            return Outcome::pending;
-        if (resource[0x38] != 1 || resource[0x39] > 1)
-            return Outcome::unavailable;
-        if (!resource[0x39])
-            reinterpret_cast<bool (*)(void *)>(function)(resource);
-        return resource[0x39] == 1 ? Outcome::ready : Outcome::pending;
+        return material ? finish_material(resource, function) : finish(resource, function);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return Outcome::unavailable;
     }
@@ -139,25 +181,37 @@ int status(lua_State *L, Outcome value, const char *reason = nullptr) {
 }
 } // namespace
 
-int ready_texture(lua_State *L) {
+static int ready_resource(lua_State *L, bool material) {
     size_t n;
     const char *raw = luaL_checklstring(L, 1, &n);
     std::string logical;
-    if (!own_texture(View(raw, n), logical))
+    if (material) {
+        constexpr View prefix = "armorvariantmanager/rise/directcache/d1_";
+        if (n != prefix.size() + 64 + 5)
+            return status(L, Outcome::unavailable, "invalid private MDF path");
+        logical.assign(raw, n);
+        for (auto& c : logical) {
+            if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+            if (c == '\\') c = '/';
+        }
+        if (!logical.starts_with(prefix) || !logical.ends_with(".mdf2") ||
+            !hex_field(View(logical).substr(prefix.size(), 64), 64))
+            return status(L, Outcome::unavailable, "MDF outside AVM direct cache");
+    } else if (!own_texture(View(raw, n), logical))
         return status(L, Outcome::unavailable, "texture is outside AVM's generated paths");
     static const uintptr_t function = phase_function();
     if (!function)
-        return status(L, Outcome::unavailable, "unsupported Rise texture initialization build");
+        return status(L, Outcome::unavailable, "unsupported Rise resource initialization build");
     const std::wstring wide(logical.begin(), logical.end());
     lua_getglobal(L, "sdk");
     if (!lua_istable(L, -1))
         return status(L, Outcome::unavailable, "REFramework SDK unavailable");
     lua_getfield(L, -1, "create_resource");
-    lua_pushliteral(L, "via.render.TextureResource");
+    lua_pushstring(L, material ? "via.render.MeshMaterialResource" : "via.render.TextureResource");
     // Match the caller's spelling on its original path request.
     lua_pushlstring(L, raw, n);
     if (lua_pcall(L, 2, 1, 0) || !lua_isuserdata(L, -1))
-        return status(L, Outcome::unavailable, "SDK texture acquisition failed");
+        return status(L, Outcome::unavailable, "SDK resource acquisition failed");
     const int res = lua_gettop(L);
     lua_getfield(L, res, "get_address");
     lua_pushvalue(L, res);
@@ -166,11 +220,14 @@ int ready_texture(lua_State *L) {
         address = static_cast<uintptr_t>(lua_tointeger(L, -1));
     lua_pop(L, 1);
     const auto value =
-        address ? check_phase(address, function, wide.c_str(), int(wide.size())) : Outcome::unavailable;
+        address ? check_phase(address, function, wide.c_str(), int(wide.size()), material) : Outcome::unavailable;
     lua_getfield(L, res, "release");
     lua_pushvalue(L, res);
     if (lua_pcall(L, 1, 0, 0))
-        return status(L, Outcome::unavailable, "SDK texture reference release failed");
+        return status(L, Outcome::unavailable, "SDK resource reference release failed");
     return status(L, value,
-                  value == Outcome::unavailable ? "texture identity or phase state changed" : nullptr);
+                  value == Outcome::unavailable ? "resource identity or phase state changed" : nullptr);
 }
+
+int ready_texture(lua_State* L) { return ready_resource(L, false); }
+int ready_material(lua_State* L) { return ready_resource(L, true); }

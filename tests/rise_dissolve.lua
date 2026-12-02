@@ -30,11 +30,11 @@ local m=mesh(true)
 local originals=S.copy(m.vectors)
 fade:set_material_enabled(m,0,false)
 assert(m.visible and not fade:get_material_enabled(m,0))
-now=.1775; fade:tick()
+now=.45; fade:tick()
 assert(math.abs(m.vectors[1].x-.5)<1e-10)
 fade:set_material_enabled(m,0,true)
 assert(fade:get_material_enabled(m,0))
-now=.3551; fade:tick()
+now=.9001; fade:tick()
 assert(m.visible and not next(fade.active)); S.equal(m.vectors,originals)
 
 -- 隐藏网格不能被渐隐重新启用；完成时恢复原材质参数。

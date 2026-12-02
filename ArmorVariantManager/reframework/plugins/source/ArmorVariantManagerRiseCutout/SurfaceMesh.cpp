@@ -52,7 +52,8 @@ struct Stream {
     unsigned stride{}, offset{};
 };
 std::vector<Triangle> triangles(const Bytes& bytes, const std::string& name, unsigned channel,
-                                bool inspectPlaceholder = false) {
+                                bool inspectPlaceholder = false,
+                                std::map<std::string, MaterialExtent>* extents = nullptr) {
     Reader f{bytes};
     const auto version = f.get<uint32_t>(4);
     require(f.get<uint32_t>(0) == 0x4853454d &&
@@ -62,10 +63,12 @@ std::vector<Triangle> triangles(const Bytes& bytes, const std::string& name, uns
     require(main && buffer && remap && names && f.get<uint8_t>(main) > 0, "missing mesh geometry");
     uint32_t count = f.get<uint8_t>(main + 1), nameCount = f.get<uint16_t>(18);
     std::vector<bool> selected(count, false);
+    std::vector<std::string> labels(count);
     for (unsigned i = 0; i < count; i++) {
         auto n = f.get<uint16_t>(remap + 2 * i);
         require(n < nameCount, "invalid mesh material map");
-        selected[i] = f.name(f.ptr(names + 8 * n)) == name;
+        labels[i] = f.name(f.ptr(names + 8 * n));
+        selected[i] = extents || labels[i] == name;
     }
     require(std::find(selected.begin(), selected.end(), true) != selected.end(), "material absent from mesh");
     auto lod = f.ptr(main + 64), elements = f.ptr(buffer), vb = f.ptr(buffer + 8), ib = f.ptr(buffer + 16);
@@ -82,10 +85,12 @@ std::vector<Triangle> triangles(const Bytes& bytes, const std::string& name, uns
         if (f.get<uint16_t>(e) == channel + 2)
             uvs = s;
     }
-    require(positions.stride == 12 && uvs.stride == 4 && positions.offset < vbSize && uvs.offset < vbSize,
+    require(positions.stride == 12 && positions.offset < vbSize &&
+                (extents || (uvs.stride == 4 && uvs.offset < vbSize)),
             "unsupported position or UV layout");
     bool wide = f.get<uint8_t>(main + 6) != 0;
     std::vector<Triangle> result;
+    size_t totalTriangles = 0;
     for (unsigned g = 0; g < f.get<uint8_t>(lod); g++) {
         auto group = f.ptr(lod + 16 + 8 * g);
         for (unsigned s = 0; s < f.get<uint8_t>(group + 1); s++) {
@@ -97,16 +102,33 @@ std::vector<Triangle> triangles(const Bytes& bytes, const std::string& name, uns
                     "unsupported mesh subdivision");
             auto count = f.get<uint32_t>(sub + 4), first = f.get<uint32_t>(sub + 8),
                  start = f.get<uint32_t>(sub + 12);
-            require(count % 3 == 0 && result.size() + count / 3 <= 1000000 &&
+            totalTriangles += count / 3;
+            require(count % 3 == 0 && totalTriangles <= 1000000 &&
                         (uint64_t(first) + count) * (wide ? 4 : 2) <= ibSize,
                     "invalid mesh index range");
             const size_t rowStart = result.size();
-            result.resize(rowStart + count / 3);
+            if (!extents)
+                result.resize(rowStart + count / 3);
+            MaterialExtent* extent{};
+            if (extents && count) {
+                constexpr float inf = std::numeric_limits<float>::infinity();
+                extent = &extents->try_emplace(labels[id], MaterialExtent{{inf, inf, inf}, {-inf, -inf, -inf}})
+                              .first->second;
+            }
             for (unsigned i = 0; i < count; i++) {
                 const auto v = uint64_t(start) + (wide ? f.get<uint32_t>(ib + 4ull * (first + i))
                                                        : f.get<uint16_t>(ib + 2ull * (first + i)));
                 auto pos = uint64_t(positions.offset) + v * 12, uv = uint64_t(uvs.offset) + v * 4;
-                require(pos + 12 <= vbSize && uv + 4 <= vbSize, "invalid mesh vertex index");
+                require(pos + 12 <= vbSize && (extents || uv + 4 <= vbSize), "invalid mesh vertex index");
+                if (extent) {
+                    for (unsigned axis = 0; axis < 3; ++axis) {
+                        const auto value = f.get<float>(vb + pos + 4 * axis);
+                        require(std::isfinite(value), "invalid bind position");
+                        extent->low[axis] = std::min(extent->low[axis], value);
+                        extent->high[axis] = std::max(extent->high[axis], value);
+                    }
+                    continue;
+                }
                 Corner c{f.get<float>(vb + pos),
                          f.get<float>(vb + pos + 4),
                          f.get<float>(vb + pos + 8),
@@ -120,7 +142,7 @@ std::vector<Triangle> triangles(const Bytes& bytes, const std::string& name, uns
             }
         }
     }
-    require(!result.empty(), "empty material geometry");
+    require(totalTriangles != 0, "empty material geometry");
     return result;
 }
 float area_uv(const Triangle& t) {
@@ -144,6 +166,11 @@ BindPoint world_corner(const Corner& c, const Corner& lo, const Corner& hi, floa
     return p;
 }
 } // namespace
+std::map<std::string, MaterialExtent> material_extents(const Bytes& bytes) {
+    std::map<std::string, MaterialExtent> result;
+    triangles(bytes, {}, 0, false, &result);
+    return result;
+}
 bool is_dummy_mesh(const Bytes& bytes) {
     // Some live outfit mounts restore the stock part while a tiny, fully
     // skinned dummy remains in natives at the same path. Only this known

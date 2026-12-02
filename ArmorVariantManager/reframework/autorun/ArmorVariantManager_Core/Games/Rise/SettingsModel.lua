@@ -5,7 +5,7 @@ local Model = {}
 
 function Model.new(deps)
     local defaults, config, transition = Defaults.new(), deps.config, deps.transition
-    local transition_settings = transition or { enabled = true, duration = 0.355 }
+    local transition_settings = transition or { enabled = true, duration = Dissolve.default_duration }
     local model = { sections = Settings.sections(defaults) }
     local function transition_available()
         if transition then return true end
@@ -26,7 +26,7 @@ function Model.new(deps)
         { id = "dissolve_style", label = "dissolve_style", type = "select", default = "amber",
             owner = transition_settings, path = { "style" }, options = Dissolve.options,
             save = save_transition, available = transition_available },
-        { id = "dissolve_duration", label = "dissolve_duration", type = "number", default = 0.355,
+        { id = "dissolve_duration", label = "dissolve_duration", type = "number", default = Dissolve.default_duration,
             owner = transition_settings, path = { "duration" }, save = save_transition, available = transition_available,
             min = 0.1, max = 2, step = 0.01 },
     } }

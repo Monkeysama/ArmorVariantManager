@@ -1,6 +1,8 @@
 -- 仅接管材质显隐，不启用整个 Mesh 或 GameObject。
 local Styles = require("ArmorVariantManager_Core.Games.Rise.DissolveStyle")
+local Direct = require("ArmorVariantManager_Core.Games.Rise.DirectMaterial")
 local Module = {
+    default_duration = 0.9,
     options = {
         {value="amber", label="dissolve_style_amber"},
         {value="silver", label="dissolve_style_silver"},
@@ -25,7 +27,9 @@ function Module.new(deps)
     local vector = deps.vector or function(x,y,z,w) return Vector4f.new(x,y,z,w) end
     local store, settings = deps.store or Store, {}
     local styles = deps.styles or Styles.new()
-    local st = {active={}, enabled=true, duration=0.355, style="amber", completed=0, errors=0}
+    local direct = deps.direct or (not deps.clock and Direct.new(valid,clock))
+    local requests = {}
+    local st = {active={}, enabled=true, duration=Module.default_duration, style="amber", completed=0, errors=0}
     local function key(mesh,index) return tostring(mesh)..':'..index end
     local function values(v) return {v.x,v.y,v.z,v.w} end
     local function write(s,name,v)
@@ -37,11 +41,54 @@ function Module.new(deps)
     local batch
     local warmed = setmetatable({}, {__mode = "k"})
     local warm_queue = {}
+    local function warm_key(mesh)
+        if direct and direct.warm_key then
+            local ok,tag=pcall(direct.warm_key,direct,mesh)
+            if ok then return tag end
+        end
+    end
+    local function poll_coverage(job)
+        local ok,status,coverage
+        if direct and direct.warm then ok,status,coverage=pcall(direct.warm,direct,job.mesh) end
+        if ok and status=="pending" and clock()<job.deadline then return end
+        job.checked=true
+        if ok and status=="ready" and type(coverage)=="table" then job.coverage=coverage end
+        if status=="unavailable" then job.tag=warm_key(job.mesh) end
+    end
     function st:notice_mesh(mesh, count)
         if not self.enabled or self.style=="plain" or count<=0 or not styles.warm then return end
-        if warmed[mesh]==self.style then return end
-        warmed[mesh]=self.style
-        warm_queue[#warm_queue+1]={mesh=mesh, count=count, slot=0, style=self.style}
+        local tag=warm_key(mesh)
+        local prior=warmed[mesh]
+        if prior and prior.style==self.style and prior.count==count and prior.tag==tag then return end
+        local job={mesh=mesh, count=count, slot=0, style=self.style, tag=tag, deadline=clock()+18}
+        poll_coverage(job)
+        warmed[mesh]=job
+        warm_queue[#warm_queue+1]=job
+    end
+    local function warm_next(self)
+        local job=table.remove(warm_queue,1)
+        if not job or warmed[job.mesh]~=job then return end
+        if self.style~=job.style or not valid(job.mesh) then warmed[job.mesh]=nil;return end
+        if job.tag~=warm_key(job.mesh) then
+            local ok,count=pcall(job.mesh.call,job.mesh,"get_MaterialNum")
+            if ok and type(count)=="number" then self:notice_mesh(job.mesh,count) end
+            return
+        end
+        if not job.checked then poll_coverage(job) end
+        if job.checked then
+            -- A zero-based entry is present only for an extended slot. Flat
+            -- bounds support amber and ink but still need Silver's fallback.
+            while job.slot<job.count do
+                local i=job.slot
+                job.slot=i+1
+                local has_height=job.coverage and job.coverage[i]
+                if has_height==nil or (job.style=="silver" and not has_height) then
+                    pcall(styles.warm,styles,job.mesh,i,job.style)
+                    break
+                end
+            end
+        end
+        if job.slot<job.count then warm_queue[#warm_queue+1]=job end
     end
     local function acquire_alpha(s)
         if s.alpha then return end
@@ -212,8 +259,28 @@ function Module.new(deps)
     end
 
     -- 动画期间返回目标显隐，避免绑定层将暂时可见误认为应用失败。
+    function st:has_requests() return next(requests)~=nil end
+    local function matches_request(r)
+        if not valid(r.mesh) then return false end
+        local owner=direct:matches_source(r.mesh,r.model,r.source)
+        if owner~=true then return owner end
+        local name=r.mesh:call("getMaterialName",r.index)
+        if not name or name=="" then return nil end
+        r.name=r.name or name
+        return r.name==name
+    end
+    local function request_owner(r)
+        local ok,owner=pcall(matches_request,r)
+        if ok then return owner end
+        return nil
+    end
     function st:get_material_enabled(mesh,index)
         local k=key(mesh,index)
+        local queued=requests[k]
+        if queued then
+            if request_owner(queued)~=false then return queued.enabled end
+            requests[k]=nil
+        end
         local s=self.active[k]
         if s then
             local ok,same=pcall(alive,s)
@@ -224,7 +291,7 @@ function Module.new(deps)
     end
 
     -- 反向切换从当前位置继续，不重新开始完整时长。
-    function st:set_material_enabled(mesh,index,enabled)
+    local function start_material(self,mesh,index,enabled)
         enabled=enabled==true
         local k=key(mesh,index)
         local s=self.active[k]
@@ -293,18 +360,69 @@ function Module.new(deps)
             settle(s,k)
         end
     end
+    function st:set_material_enabled(mesh,index,enabled)
+        enabled=enabled==true
+        local k=key(mesh,index)
+        local queued=requests[k]
+        if queued then
+            local owner=request_owner(queued)
+            if owner==nil then
+                queued.enabled=enabled
+                return
+            end
+            if owner and queued.enabled==enabled then return end
+            requests[k]=nil
+            local others=false
+            for _,r in pairs(requests) do if r.mesh==mesh then others=true;break end end
+            if not others and direct then direct:cancel(mesh) end
+        end
+        if direct and self.enabled and self.style~="plain" and not self.active[k] then
+            local readable,current=pcall(mesh.call,mesh,"getMaterialsEnable",index)
+            if readable and current==enabled then return end
+            local playing=false
+            for _,s in pairs(self.active) do if s.mesh==mesh then playing=true;break end end
+            if not playing then
+                local ok,status,model,source=pcall(direct.request,direct,mesh)
+                if ok and status=="pending" then
+                    local named,name=pcall(mesh.call,mesh,"getMaterialName",index)
+                    requests[k]={mesh=mesh,index=index,name=named and name or nil,enabled=enabled,
+                        model=model,source=source}
+                    return
+                end
+            end
+        end
+        start_material(self,mesh,index,enabled)
+    end
 
     -- 每帧推进并检查对象身份，原生隐藏时结束而非重新显示。
     function st:tick()
         batch = nil
-        local job=warm_queue[#warm_queue]
-        if job and self.enabled then
-            if self.style==job.style and valid(job.mesh) then
-                pcall(styles.warm,styles,job.mesh,job.slot,job.style)
-                job.slot=job.slot+1
-            else job.slot=job.count end
-            if job.slot>=job.count then warm_queue[#warm_queue]=nil end
+        if direct then
+            local busy={}
+            for _,s in pairs(self.active) do busy[s.mesh]=true end
+            direct:tick(busy)
+            if not self.enabled then
+                if next(requests) or next(self.active) then self:finish_all() end
+                return
+            end
+            -- Calls waiting on the same garment are released together. A
+            -- freshly equipped mesh never inherits operations on its old slots.
+            for k,r in pairs(requests) do
+                local same=request_owner(r)
+                if same==false then requests[k]=nil
+                elseif same then
+                    local polled,status=pcall(direct.request,direct,r.mesh)
+                    if polled and status~="pending" then
+                        requests[k]=nil
+                        if status=="unavailable" and warmed[r.mesh] then
+                            self:notice_mesh(r.mesh,warmed[r.mesh].count)
+                        end
+                        start_material(self,r.mesh,r.index,r.enabled)
+                    end
+                end
+            end
         end
+        if self.enabled and #warm_queue>0 then warm_next(self) end
         if next(self.active)==nil then
             if self.enabled and styles.warm_tick then styles:warm_tick() end
             return
@@ -354,14 +472,17 @@ function Module.new(deps)
     -- The player mesh can survive a scene notification. Return any borrowed
     -- render pass and scalar on surviving bindings before dropping references.
     function st:abandon()
+        requests={}
         warmed=setmetatable({}, {__mode = "k"})
         warm_queue={}
         if styles.clear_warm then styles:clear_warm() end
-        local meshes={}
+        local meshes,busy={},{}
         for k,s in pairs(self.active) do
-            if s.scalar then settle(s,k,nil,meshes)
+            if s.scalar then
+                if not settle(s,k,nil,meshes) then busy[s.mesh]=true end
             else self.active[k]=nil end
         end
+        if direct then direct:clear(busy) end
     end
     function st:finish_all()
         local reason
@@ -372,6 +493,17 @@ function Module.new(deps)
                 self.errors=self.errors+1
                 reason=reason or tostring(err)
             end
+        end
+        for k,r in pairs(requests) do
+            local ok,err=pcall(function()
+                local same=matches_request(r)
+                assert(same~=nil,"Rise material is rebuilding")
+                if same then r.mesh:call("setMaterialsEnable",r.index,r.enabled) end
+            end)
+            if ok then requests[k]=nil else reason=reason or tostring(err) end
+        end
+        if direct and not next(self.active) and not next(requests) and not direct:clear() then
+            reason=reason or "Rise material restoration is pending"
         end
         return reason==nil,reason
     end

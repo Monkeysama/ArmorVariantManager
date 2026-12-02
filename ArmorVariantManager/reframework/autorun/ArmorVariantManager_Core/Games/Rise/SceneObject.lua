@@ -29,7 +29,8 @@ function SceneObject.call(obj, method, ...)
     -- Route AVM reads to intended visibility while a native material stays on
     -- for the fade. Includes cached MeshBinding writes and both UI backends.
     local transition=SceneObject.material_transition
-    if method=='getMaterialsEnable' and transition and next(transition.active) then
+    if method=='getMaterialsEnable' and transition and
+        (next(transition.active) or (transition.has_requests and transition:has_requests())) then
         return transition:get_material_enabled(obj,...)
     elseif method=='setMaterialsEnable' and transition and (transition.enabled or next(transition.active)) then
         return transition:set_material_enabled(obj,...)
