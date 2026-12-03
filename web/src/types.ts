@@ -5,12 +5,12 @@ export interface ConditionTarget { index: number; group: string; preset: string 
 export interface ConditionNode { index: number; duration: number; targets: ConditionTarget[] }
 export interface ConditionRule {
   index: number; label: string; targets: ConditionTarget[]; chain_nodes?: ConditionNode[];
-  [key: string]: number | string | ConditionTarget[] | ConditionNode[] | undefined;
+  [key: string]: boolean | number | string | ConditionTarget[] | ConditionNode[] | undefined;
 }
-export interface ConditionField {
-  key: string; label: string; kind: 'number' | 'select'; default: number | string;
+export type ConditionField = {
+  key: string; label: string; enabledBy?: string;
   min?: number; max?: number; step?: number; sliderMax?: number; modes?: number[]; options?: { value: number | string; label: string }[];
-}
+} & ({ kind: 'boolean'; default: boolean } | { kind: 'number' | 'select'; default: number | string });
 export interface ConditionDefinition {
   id: string; label: string; enabled: boolean; priority: number; fields: ConditionField[];
   canAdd: boolean; canRemove: boolean; rules: ConditionRule[]; stateLabel?: string; warning?: string;
@@ -35,7 +35,29 @@ export interface DocumentationSection { id: string; title: string; heading?: str
 export interface Documentation { sections: DocumentationSection[] }
 export interface ImportFile { path: string; name: string }
 export interface Imports { bodyId: string; files: ImportFile[] }
+export type PaletteComponent = 'x' | 'y' | 'z' | 'w';
+export type PaletteValue = number | Partial<Record<PaletteComponent, number>>;
+export type PaletteValues = Record<string, PaletteValue>;
+export interface PaletteParameter {
+  name: string; type: 'float' | 'float4'; value?: number | number[]; original?: number | number[];
+  restored?: true | Partial<Record<PaletteComponent, number>>;
+}
+export interface PaletteTarget { bodyId: string; part: number; material: string }
+export interface PaletteParameters extends PaletteTarget {
+  params: PaletteParameter[]; reason?: string; mdf?: MdfStatus;
+}
+export interface MdfStatus { status: 'ok' | 'none' | 'plugin' | 'packed'; path?: string; reason?: string }
+export interface MdfPlan { path: string; keys: string[] }
+export type MdfSelection = PaletteTarget & { preset: string; group: string };
+export interface PaletteSnapshot {
+  editable: boolean;
+  undoCount?: number;
+  presets: Record<string, Record<string, Record<string, PaletteValues>>> | null;
+}
 export interface Preview { available: boolean; enabled: boolean; status: string; error?: string }
+export type ShapeKeyOption = string | 0;
+export interface ShapeKeyRow { name: string; available: boolean; options: string[]; option?: ShapeKeyOption }
+export interface ShapeKeyEditor { available: boolean; editable: boolean; rows: ShapeKeyRow[]; blockedBy?: string; failure?: string }
 export interface Snapshot {
   game: 'Wilds' | 'Rise'; version: string; bodyId: string; weapon: boolean; suspended: boolean;
   gameDisplayHeight?: number;
@@ -47,6 +69,11 @@ export interface Snapshot {
   conditions: Conditions | null;
   settings?: Settings;
   preview?: Preview;
+  shapeKeys?: ShapeKeyEditor;
+  palette?: PaletteSnapshot;
+  materialEditing?: boolean;
+  mdfBackups?: string[];
+  mdfResult?: { path: string; exact?: boolean; reason?: string };
 }
 export interface ConditionAction {
   kind: 'condition';
@@ -54,11 +81,19 @@ export interface ConditionAction {
     | 'target_add' | 'target_delete' | 'target_set' | 'chain_add' | 'chain_delete' | 'chain_set' | 'test_hp' | 'test_damage';
   condition?: string; rule?: number; node?: number; target?: number; field?: string; value?: boolean | number | string;
 }
+export type PaletteAction =
+  | ({ kind: 'material-param'; preset: string; group: string; param: string; value?: PaletteValue } & PaletteTarget)
+  | { kind: 'material-undo'; preset: string; group: string; bodyId: string }
+  | ({ kind: 'material-export'; name: string } & MdfSelection)
+  | ({ kind: 'material-mdf-save' } & MdfSelection & MdfPlan);
+
 export type Action =
   | ConditionAction
+  | PaletteAction
   | { kind: 'mode'; weapon: boolean }
   | { kind: 'theme'; value: PanelTheme }
   | { kind: 'setting'; id: string; value?: SettingValue }
+  | { kind: 'shape-key'; preset: string; group: string; keyGroup: string; option?: ShapeKeyOption }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; offset: -1 | 1 }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; target: string; after: boolean; group: string; weapon: boolean }
   | { kind: 'group' | 'preset' | 'save' | 'delete-preset' | 'default' | 'delete-group'; name: string }
@@ -68,5 +103,6 @@ export type Action =
   | { kind: 'materials'; part: number; group: string; selectionMode: boolean; changes: Record<string, boolean> }
   | { kind: 'selection' | 'selection-global'; enabled: boolean }
   | { kind: 'import-preset'; path: string }
+  | { kind: 'material-mdf-restore'; path: string; weapon: boolean }
   | { kind: 'find' | 'restore' | 'dismiss-backup' };
 export type Perform = (action: Action) => Promise<boolean>;

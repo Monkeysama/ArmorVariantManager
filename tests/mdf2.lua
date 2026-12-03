@@ -1,0 +1,122 @@
+local autorun = arg[1] or "ArmorVariantManager/reframework/autorun"
+package.path = autorun .. "/?.lua;" .. package.path
+local S = dofile("tests/support.lua")
+local prefix = "ArmorVariantManager_Core.Runtime."
+local Mdf = require(prefix .. "Mdf2")
+local Files = require(prefix .. "MaterialFiles")
+local Writer = require(prefix .. "Palette")
+
+-- A v45 loose MDF with one material, one scalar, one vector and an untouched scalar.
+local function fixture()
+    local bytes = string.rep("\0", 512)
+    local function put(offset, format, ...)
+        local value = string.pack("<" .. format, ...)
+        bytes = bytes:sub(1,offset) .. value .. bytes:sub(offset + #value + 1)
+    end
+    local function text(offset, value) put(offset, "c" .. (#value * 2), (value:gsub(".", "%0\0"))) end
+    put(0, "I4I2I2", Mdf.MAGIC, 1, 1)
+    put(16, "I8I4i4i4", 220, 0, 32, 3)
+    put(16+52, "I8I8I8I8I8", 128, 0, 0, 320, 290)
+    put(128, "I8I4I4i4I2", 238, 0, 0, 0, 1)
+    put(152, "I8I4I4i4I2", 254, 0, 0, 4, 4)
+    put(176, "I8I4I4i4I2", 274, 0, 0, 20, 1)
+    text(220, "cloth"); text(238, "Rough"); text(254, "Tint"); text(274, "Metal"); text(290, "x.mmtr")
+    put(320, "ffffff", 0.5, 0.125, 0.25, 0.5, 1, 0.25)
+    return bytes
+end
+local original = fixture()
+local overrides = {Rough=0.75, Tint={z=0.875}}
+local changed, keys = Mdf.patch(original, 45, "cloth", overrides)
+S.equal(keys, {"Rough","Tint.z"})
+assert(#changed == #original)
+for index = 1, #original do
+    if (index <= 320 or index > 324) and (index <= 332 or index > 336) then
+        assert(changed:byte(index) == original:byte(index), "MDF patch altered unrelated bytes")
+    end
+end
+S.equal(Mdf.restore_values(changed, original, 45), {cloth={Rough=0.5,Tint={z=0.5}}})
+assert(not pcall(Mdf.patch, original, 45, "cloth", {Tint=1}))
+assert(not pcall(Mdf.patch, original, 45, "cloth", {Rough={x=1}}))
+assert(not pcall(Mdf.patch, original, 45, "cloth", {Rough=1, Missing=1}))
+assert(not pcall(Mdf.patch, original:sub(1,190), 45, "cloth", overrides))
+
+local function vector(x,y,z,w) return {x=x,y=y,z=z,w=w} end
+local path = "natives/STM/player/cloth.mdf2.45"
+local mesh = {values={0.875, vector(0.75,0.5,0.875,0.25), 0.25}}
+local refuse, fail = false, false
+function mesh:call(method, _, index, value)
+    if method == "get_MaterialNum" then return 1 end
+    if method == "getMaterialName" then return "cloth" end
+    if method == "getMaterialVariableNum" then return 3 end
+    if method == "getMaterialVariableName" then return ({"Rough","Tint","Metal"})[index+1] end
+    if method == "getMaterialVariableType" then return ({1,4,1})[index+1] end
+    if method == "getMaterialFloat" or method == "getMaterialFloat4" then return self.values[index+1] end
+    if method == "setMaterialFloat" or method == "setMaterialFloat4" then
+        if refuse and index == 0 then refuse=false; return false end
+        self.values[index+1] = value
+    end
+    if method == "get_Material" then
+        return {call=function(_, name) assert(name=="get_ResourcePath"); return "player/cloth.mdf2" end}
+    end
+end
+local disk, backup, json, writes = original, nil, nil, 0
+local native = {
+    game_file_exists=function(p) return p == path and disk ~= nil end,
+    read_game_file=function(p) assert(p==path); return disk, "not found" end,
+    read_mdf_backup=function(p) assert(p==path); return backup, "missing backup" end,
+    mdf_has_backups=function() return backup ~= nil end,
+    mdf_backup_changed=function(p) return p==path and backup~=nil and disk~=backup end,
+    write_mdf_file=function(p, expected, data, restore)
+        assert(p==path and expected==disk)
+        if fail then return false, "file busy" end
+        if restore then assert(data==backup)
+        else backup=backup or disk end
+        disk, writes = data, writes + 1
+        return true
+    end,
+}
+local files = Files.new({version=45,bridge=function() return native end,save_json=function(p,value)
+    assert(p=="ArmorVariantManager/mdf2_presets/MHWILDS/Tint.json")
+    json=value
+    return true
+end})
+assert(files.status(mesh).status == "ok" and not files.has_backups())
+assert(files.export(mesh,"cloth","Tint").exact)
+assert(json["Property List"][1]["Value"]==0.875)
+S.equal(json["Property List"][2]["Value"], {0.75,0.5,0.875,0.25})
+assert(json["Material Header"]["Master Material Path"]=="x.mmtr")
+assert(Files.preset_json(json,function() return '{"Texture Bindings": null}' end) == '{"Texture Bindings": []}')
+disk = nil
+local fallback = files.export(mesh,"cloth","Tint")
+assert(not fallback.exact and fallback.reason and json["Material Header"]["Master Material Path"]=="")
+disk = original
+assert(not pcall(files.save, mesh,"cloth",overrides,path,{"Metal"}))
+local plan = files.plan(mesh,"cloth",overrides)
+assert(files.save(mesh,"cloth",overrides,plan.path,plan.keys).count == 2)
+assert(files.has_backups() and files.backup_changed(path) and disk==changed and backup==original)
+assert(mesh.values[1]==0.875, "saving leaves the current material unchanged")
+local writer = Writer.new({vector=vector})
+local active = {cloth={Rough=0.875,Tint={x=0.75,z=0.875}}}
+writer.apply("hunter",mesh,active)
+fail=true
+assert(not files.restore(path,{mesh},writer))
+assert(disk==changed and mesh.values[1]==0.875 and mesh.values[2].z==0.875, "a failed write rolls back live edits")
+fail=false
+refuse=true
+assert(not files.restore(path,{mesh},writer) and disk==changed and writes==1, "a rejected live setter leaves disk intact")
+assert(files.restore(path,{mesh},writer))
+assert(disk==original and not files.backup_changed(path))
+assert(mesh.values[1]==0.5 and mesh.values[2].z==0.5 and mesh.values[2].w==0.25)
+writer.apply("hunter",mesh,active)
+assert(mesh.values[1]==0.5 and mesh.values[2].z==0.5 and mesh.values[2].x==0.75, "active preset cannot undo explicit restoration")
+local copy = {values={0.75,vector(0.75,0.5,0.875,0.25),0.25},call=mesh.call}
+writer.sync_preview(mesh,copy)
+assert(copy.values[1]==0.5 and copy.values[2].z==0.5,"the portrait also picks up restored values")
+writer.apply("hunter",mesh,{cloth={Rough=0.625,Tint={x=0.75,z=0.875}}})
+assert(mesh.values[1]==0.625 and mesh.values[2].z==0.5,"a changed target resumes just its affected parameter")
+writer.resume_edits()
+writer.apply("hunter",mesh,active)
+assert(mesh.values[1]==0.875 and mesh.values[2].z==0.875, "preset remains available")
+writer.restore("hunter")
+assert(mesh.values[1]==0.5 and mesh.values[2].z==0.5, "new edits capture the restored defaults")
+print("PASS: MDF v45 JSON, range-safe selective patch, original backup, transactional disk/live restore and preset resumption")

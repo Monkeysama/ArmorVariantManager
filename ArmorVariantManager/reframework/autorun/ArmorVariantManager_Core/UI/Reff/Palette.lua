@@ -1,73 +1,89 @@
 local Palette = require("ArmorVariantManager_Core.Presets.Palette")
 local ReffPalette = {}
 
--- 调色的界面数据与操作；参数分组、含义和控件布局由网页决定。
--- deps.set(preset, part, material, param, value, component, body_id)、deps.params(part, material)。
--- mdf2 文件（可选，游戏不支持时省略）：deps.file(part, material)、deps.export(part, material, name)、
--- deps.write(preset, part, material, body_id)、deps.files（busy / result）。
+local function group_owner(context)
+    local config = context.config
+    return config and (context.group == "" and config or config.groups and config.groups[context.group])
+end
+
+local function same_value(first, second)
+    if type(first) ~= "table" or type(second) ~= "table" then return first == second end
+    for _, key in ipairs(Palette.COMPONENTS) do
+        if first[key] ~= second[key] then return false end
+    end
+    return true
+end
+
+-- REFF 撤销只作用于当前装备和预设；原生入口继续使用共用的保存事务。
 function ReffPalette.new(deps)
     local self = {}
+    local history, history_id, history_preset = {}, nil, nil
 
-    -- snapshot.palette：
-    --   editable  当前可编辑（有装备、未在切换）
-    --   presets   当前分组中带调色覆盖的预设 { [预设名] = { [部位] = { [材质] = { [参数] = 数值 | { x..w } } } } }
-    --   file      mdf2 文件：{ busy, result = 最近一次写入 { path, values, ok, error },
-    --             export = 最近一次导出 { path（相对 reframework/data）, exact, reason } }；游戏不支持时没有这个字段
-    local last_export
+    local function sync_history(context, owner)
+        local preset = context.id and owner and owner.presets and owner.presets[context.selected]
+        if context.id ~= history_id or preset ~= history_preset then
+            history, history_id, history_preset = {}, context.id, preset
+        end
+        return preset
+    end
+
     function self.snapshot(context)
-        local result = { editable = context.id ~= nil and not context.suspended, presets = {} }
-        local owner = result.editable and context.config and (context.group == "" and context.config
-            or context.config.groups and context.config.groups[context.group])
-        for name, preset in pairs(owner and owner.presets or {}) do
+        local editable = context.id ~= nil and not context.suspended and not context.selecting
+        local owner = group_owner(context)
+        sync_history(context, owner)
+        local result = { editable=editable, presets={}, undoCount=#history }
+        for name, preset in pairs(editable and owner and owner.presets or {}) do
             local values = Palette.read(preset)
             if next(values) then result.presets[name] = values end
         end
-        if deps.files then result.file = { busy = deps.files.busy(), result = deps.files.result(), export = last_export } end
         return result
     end
 
-    local function part_valid(part) return type(part) == "number" or type(part) == "string" end
-
-    -- request = { preset, group, part, material, param, value, component }；
-    -- value 为数值、{ x..w } 中要改的分量，或省略 / null 表示取消。
+    -- value 可以是数值或要合并的分量表，省略则取消参数或指定分量的覆盖。
     function self.action(request, context)
-        if request.group ~= context.group then return false, "分组已变化，请重新操作" end
+        if context.selecting or request.group ~= context.group then return false, "分组已变化，请重新操作" end
         if type(request.preset) ~= "string" or request.preset == "" then return false, "预设名称无效" end
-        if not part_valid(request.part) then return false, "部位无效" end
-        return deps.set(request.preset, tostring(request.part), request.material, request.param, request.value,
-            request.component, context.id)
+        if request.materialEditing == true and request.preset ~= context.selected then return false, "预设已变化，请重新操作" end
+        if type(request.part) ~= "number" and type(request.part) ~= "string" then return false, "部位无效" end
+        local preset = sync_history(context, group_owner(context))
+        local part, material, param = tostring(request.part), request.material, request.param
+        local record = preset and request.preset == context.selected
+        local before = record and Palette.value(preset, part, material, param)
+        local saved, reason = deps.set(request.preset, part, material, param, request.value, request.component, context.id)
+        if saved and record then
+            local after = Palette.value(preset, part, material, param)
+            if not same_value(before, after) then
+                history[#history + 1] = {part=part, material=material, param=param, before=before, after=after}
+            end
+        end
+        return saved, reason
     end
 
-    -- request = { part, material, name }：导出 RE Mesh Editor 材质预设到
-    -- reframework/data/ArmorVariantManager/mdf2_presets/<游戏>/<name>.json。
-    function self.export(request, context)
-        if not deps.export then return false, "此游戏暂不支持" end
-        if not context.id or context.suspended then return false, "没有当前装备" end
-        if not part_valid(request.part) or type(request.material) ~= "string" then return false, "材质无效" end
-        local result, reason = deps.export(tostring(request.part), request.material, request.name)
-        if not result then return false, reason end
-        last_export = result
-        return true
+    function self.undo(request, context)
+        if context.selecting or request.group ~= context.group or request.preset ~= context.selected then
+            return false, "预设已变化，请重新操作"
+        end
+        local preset = sync_history(context, group_owner(context))
+        local step = history[#history]
+        if not step then return true end
+        if not same_value(Palette.value(preset, step.part, step.material, step.param), step.after) then
+            return false, "参数已在其他界面修改，无法撤销此步"
+        end
+        local saved, reason = deps.set(context.selected, step.part, step.material, step.param, step.before, nil, context.id, true)
+        if saved then history[#history] = nil end
+        return saved, reason
     end
 
-    -- request = { preset, group, part, material }：把该预设在这个部位的覆盖写进 material 所在的 mdf2；结果见快照 file.result。
-    function self.write(request, context)
-        if not deps.write then return false, "此游戏暂不支持" end
-        if request.group ~= context.group then return false, "分组已变化，请重新操作" end
-        if type(request.preset) ~= "string" or request.preset == "" then return false, "预设名称无效" end
-        if not part_valid(request.part) or type(request.material) ~= "string" then return false, "材质无效" end
-        local result, reason = deps.write(request.preset, tostring(request.part), request.material, context.id)
-        if not result then return false, reason end
-        return true
-    end
-
-    -- 按需读取一个材质的参数，不随每秒快照传输。file 为材质所在 mdf2 的 { path, status }（游戏支持时）。
+    -- 按需读取一个材质的参数，不随每秒快照传输。
     function self.params(request, context)
         local result = { bodyId = context.id or "", part = request.part, material = request.material, params = {} }
-        if not context.id or context.suspended or type(request.material) ~= "string" then return result end
-        local params, reason = deps.params(tostring(request.part), request.material)
+        if not context.id or context.suspended or context.selecting or type(request.material) ~= "string"
+            or (type(request.part) ~= "number" and type(request.part) ~= "string") then return result end
+        local params, reason = deps.params(tostring(request.part), request.material, true)
         result.params, result.reason = params or {}, reason
-        if deps.file then result.file = deps.file(tostring(request.part), request.material) end
+        if request.materialEditing == true and deps.mdf_info then
+            result.mdf = deps.mdf_info(tostring(request.part), request.material, context.weapon)
+        end
         return result
     end
 

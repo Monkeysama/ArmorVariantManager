@@ -1,13 +1,27 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch, type Ref } from 'vue';
 import { REFF_UI_VERSION } from '@reff/ui';
 import { createEmbeddedTransport, createReffClient, installInputFocusReporter } from '@reff-sdk/index';
-import type { Documentation, Imports, Perform, Snapshot } from './types';
-import { normalizeDocumentation, normalizeImports, normalizeSnapshot } from './snapshot';
+import type { Action, Documentation, Imports, MdfPlan, MdfSelection, PaletteAction, PaletteParameters, PaletteTarget, Perform, Snapshot } from './types';
+import { useText } from './i18n';
+import { normalizeDocumentation, normalizeImports, normalizePaletteParameters, normalizeSnapshot, withDissolveStyle } from './snapshot';
 
-export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
-  const client = createReffClient(createEmbeddedTransport());
+export function useAvm(helpOpen: Readonly<Ref<boolean>>, materialEditing: Readonly<Ref<boolean>>) {
+  const embedded = createEmbeddedTransport();
+  const client = createReffClient({
+    ...embedded,
+    call(method, params) {
+      // REFF 1.0.6 treats the select's readonly text input as an IME editor.
+      // Leave focus in the list so its first option click reaches WebView2.
+      if (method === 'ui.input.focus' && params?.inputId === 'setting-dissolve_style') {
+        const input = document.getElementById(params.inputId);
+        if (input instanceof HTMLInputElement && input.readOnly) return Promise.resolve({});
+      }
+      return embedded.call(method, params);
+    },
+  });
   const stopInput = installInputFocusReporter(client);
   const snapshot = shallowRef<Snapshot | null>(null);
+  const { t } = useText(snapshot);
   const busy = shallowRef(false);
   const loading = shallowRef(true);
   const error = shallowRef('');
@@ -23,19 +37,27 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
   let read: Promise<void> | undefined;
   let documentationRead: Promise<void> | undefined;
   let importsRead: Promise<Imports> | undefined;
+  let activeWrite: Promise<boolean> | undefined;
+  let paletteWrites = Promise.resolve(true);
   let timer: number | undefined;
 
   function refresh() {
     if (disposed || busy.value || read || documentationRead || importsRead || document.hidden || !ready) return;
     const revision = actionRevision;
-    read = client.call<Snapshot>('monkeysama.avm.snapshot').then(value => {
-      if (!disposed && revision === actionRevision) snapshot.value = normalizeSnapshot(value);
+    const editing = materialEditing.value;
+    read = client.call<Snapshot>('monkeysama.avm.snapshot', editing ? { materialEditing: true } : undefined).then(value => {
+      if (!disposed && revision === actionRevision && editing === materialEditing.value) snapshot.value = normalizeSnapshot(value);
     }).catch(reason => {
       if (!disposed && revision === actionRevision) error.value = reason instanceof Error ? reason.message : String(reason);
     })
-      .finally(() => { read = undefined; loading.value = false; });
+      .finally(() => {
+        read = undefined;
+        loading.value = false;
+        if (editing !== materialEditing.value) void refresh();
+      });
     return read;
   }
+  watch(materialEditing, () => { void refresh(); });
   function loadDocumentation(retry = false) {
     if (retry) documentationError.value = '';
     if (disposed || !ready || !helpOpen.value || !documentationKey.value || documentation.value || documentationError.value || busy.value || documentationRead || importsRead) return;
@@ -71,6 +93,13 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
     })().finally(() => { importsRead = undefined; loadDocumentation(); });
     return importsRead;
   }
+  async function loadPalette(target: PaletteTarget) {
+    const result = normalizePaletteParameters(await client.call<PaletteParameters>('monkeysama.avm.action', {
+      kind: 'material-params', materialEditing: true, ...target,
+    }));
+    return result.bodyId === target.bodyId && result.part === target.part && result.material === target.material
+      ? result : { ...target, params: [] };
+  }
   async function connect() {
     loading.value = true;
     error.value = '';
@@ -82,10 +111,15 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
     } catch (reason) { error.value = reason instanceof Error ? reason.message : String(reason); }
     finally { loading.value = false; }
   }
-  // Action replies carry a fresh snapshot, so an in-flight poll need not delay a write.
-  const perform: Perform = async action => {
-    if (busy.value || !ready || disposed) return false;
+  // A reply supersedes any poll started before the action.
+  const perform: Perform = action => {
+    if (busy.value || !ready || disposed) return Promise.resolve(false);
+    activeWrite = writeAction(action);
+    return activeWrite;
+  };
+  async function writeAction(action: Action) {
     const bodyId = snapshot.value?.bodyId ?? '';
+    const editing = materialEditing.value;
     busy.value = true;
     actionRevision += 1;
     notice.value = '';
@@ -93,17 +127,50 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
       await documentationRead;
       // The picker displays list-read errors; they must not block unrelated writes.
       await importsRead?.catch(() => undefined);
-      const params = action.kind === 'mode' || action.kind === 'theme' ? action : { ...action, bodyId };
-      const value = await client.call<Snapshot>('monkeysama.avm.action', params);
+      const params = {
+        ...action,
+        ...('bodyId' in action || action.kind === 'mode' || action.kind === 'theme' ? {} : { bodyId }),
+        ...(editing ? { materialEditing: true } : {}),
+      };
+      const style = snapshot.value?.game === 'Rise' && action.kind === 'setting' && action.id === 'dissolve_style' && typeof action.value === 'string' ? action.value : undefined;
+      const value = await client.call<Snapshot | { saved: boolean }>('monkeysama.avm.action', style === undefined ? params : { ...params, reply: 'ack' });
       if (disposed) return false;
-      snapshot.value = normalizeSnapshot(value);
+      if ('saved' in value) {
+        if (value.saved !== true || style === undefined || !snapshot.value) throw new Error('Invalid AVM setting acknowledgement');
+        snapshot.value = withDissolveStyle(snapshot.value, style);
+      } else {
+        if (editing === materialEditing.value) snapshot.value = normalizeSnapshot(value);
+        const mdf = value.mdfResult;
+        if (mdf && action.kind === 'material-export') {
+          notice.value = `${t(mdf.exact === false ? 'mdfExportPartial' : 'mdfExported')} ${mdf.path}${mdf.reason ? ' · ' + mdf.reason : ''}`;
+        } else if (mdf && action.kind === 'material-mdf-save') notice.value = t('mdfSaved');
+        else if (mdf && action.kind === 'material-mdf-restore') notice.value = t('mdfRestored');
+      }
       error.value = '';
       return true;
     } catch (reason) {
       if (!disposed) error.value = reason instanceof Error ? reason.message : String(reason);
       return false;
-    } finally { busy.value = false; loadDocumentation(); }
-  };
+    } finally {
+      busy.value = false;
+      loadDocumentation();
+      if (editing !== materialEditing.value) void refresh();
+    }
+  }
+  function performPalette(action: PaletteAction) {
+    paletteWrites = paletteWrites.then(async () => {
+      while (busy.value && activeWrite) await activeWrite;
+      const current = snapshot.value;
+      if (!materialEditing.value || !current?.materialEditing || current.bodyId !== action.bodyId
+        || current.group !== action.group || current.selectedPreset !== action.preset) return false;
+      return perform(action);
+    });
+    return paletteWrites;
+  }
+  async function planMdf(selection: MdfSelection) {
+    await paletteWrites;
+    return client.call<MdfPlan>('monkeysama.avm.action', { kind: 'material-mdf-plan', materialEditing: true, ...selection });
+  }
   const visible = () => { if (!document.hidden) void refresh(); };
   onMounted(() => {
     void connect();
@@ -117,5 +184,5 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>) {
     document.removeEventListener('visibilitychange', visible);
     stopInput(); client.dispose();
   });
-  return { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation: () => loadDocumentation(true), loadImports };
+  return { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation: () => loadDocumentation(true), loadImports, loadPalette, performPalette, planMdf };
 }

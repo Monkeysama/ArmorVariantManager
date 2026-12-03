@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, shallowRef, watch } from 'vue';
 import { ElButton, ElCheckbox, ElConfigProvider, REFF_ELEMENT_LOCALES } from '@reff/ui';
 import CatalogPane from './CatalogPane.vue';
 import MaterialsPane from './MaterialsPane.vue';
+import MaterialPalette from './MaterialPalette.vue';
+import type { PaletteTarget } from './types';
 import ConditionsPane from './ConditionsPane.vue';
 import SettingsPane from './SettingsPane.vue';
 import HelpPane from './HelpPane.vue';
@@ -11,7 +13,8 @@ import { useAvm } from './useAvm';
 import { useText } from './i18n';
 
 const tab = shallowRef<'parts' | 'conditions' | 'settings' | 'help'>('parts');
-const { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation, loadImports } = useAvm(computed(() => tab.value === 'help'));
+const paletteMode = shallowRef(false);
+const { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation, loadImports, loadPalette, performPalette, planMdf } = useAvm(computed(() => tab.value === 'help'), paletteMode);
 const { t, english } = useText(snapshot);
 const showApplying = shallowRef(false);
 watch(busy, (applying, _, onCleanup) => {
@@ -65,14 +68,52 @@ async function setPreview(value: unknown) {
   try { await perform({ kind: 'setting', id: 'portrait_enabled', value: previewIntent.value }); }
   finally { previewIntent.value = null; }
 }
-watch(() => snapshot.value?.selectionMode, selecting => { if (selecting) tab.value = 'parts'; });
+watch(() => snapshot.value?.selectionMode, selecting => {
+  if (selecting) { setPaletteMode(false); tab.value = 'parts'; }
+});
+const paletteTarget = shallowRef<PaletteTarget | null>(null);
+const paletteAvailable = computed(() => snapshot.value?.game === 'Wilds' && snapshot.value.palette !== undefined);
+const paletteReady = computed(() => !!snapshot.value?.materialEditing && !!snapshot.value.palette?.editable
+  && snapshot.value.presets.some(preset => preset.name === snapshot.value?.selectedPreset));
+const paletteValues = computed(() => {
+  const target = paletteTarget.value;
+  const current = snapshot.value;
+  if (target && current) return current.palette?.presets?.[current.selectedPreset]?.[target.part]?.[target.material];
+});
+const palettePart = computed(() => snapshot.value?.parts.find(part => part.index === paletteTarget.value?.part));
+const paletteTargetAvailable = computed(() => !!palettePart.value?.available
+  && palettePart.value.materials.some(material => material.name === paletteTarget.value?.material));
+function setPaletteMode(value: unknown) {
+  paletteMode.value = value === true;
+  if (paletteMode.value) tab.value = 'parts';
+  else paletteTarget.value = null;
+}
+function tuneMaterial(part: number, material: string) {
+  const current = snapshot.value;
+  if (!paletteMode.value || !paletteReady.value || !current) return;
+  if (paletteTarget.value?.part === part && paletteTarget.value.material === material) return;
+  paletteTarget.value = { bodyId: current.bodyId, part, material };
+}
+watch([() => snapshot.value?.bodyId, () => snapshot.value?.weapon, () => snapshot.value?.group,
+  () => snapshot.value?.selectedPreset, paletteReady], () => { paletteTarget.value = null; });
+watch(tab, value => { if (value !== 'parts') setPaletteMode(false); });
+watch(paletteTargetAvailable, available => { if (!available) paletteTarget.value = null; });
+watch(paletteAvailable, available => { if (!available) setPaletteMode(false); });
 const restoreConfirmation = shallowRef(false);
-watch([() => snapshot.value?.game, () => snapshot.value?.bodyId, () => snapshot.value?.weapon, tab], () => { restoreConfirmation.value = false; });
+const mdfRestoreTarget = shallowRef<string | null>(null);
+const backupRevision = computed(() => snapshot.value?.mdfBackups?.join('\n') ?? '');
+watch([() => snapshot.value?.game, () => snapshot.value?.bodyId, () => snapshot.value?.weapon, tab], () => {
+  restoreConfirmation.value = false;
+  mdfRestoreTarget.value = null;
+});
 async function restore() {
   if (await perform({ kind: 'restore' })) restoreConfirmation.value = false;
 }
 async function dismissBackup() {
   if (await perform({ kind: 'dismiss-backup' })) restoreConfirmation.value = false;
+}
+async function restoreMdf(path: string) {
+  if (await perform({ kind: 'material-mdf-restore', path, weapon: snapshot.value?.weapon === true })) mdfRestoreTarget.value = null;
 }
 </script>
 
@@ -83,7 +124,12 @@ async function dismissBackup() {
       <div class="context-strip"><div class="mode-switch" :aria-label="t('armor') + ' / ' + t('weapon')">
           <ElButton :class="{ selected: !snapshot?.weapon }" :disabled="busy || !snapshot" :aria-pressed="!snapshot?.weapon" @click="perform({ kind: 'mode', weapon: false })">{{ t('armor') }}</ElButton>
           <ElButton :class="{ selected: snapshot?.weapon }" :disabled="busy || !snapshot" :aria-pressed="!!snapshot?.weapon" @click="perform({ kind: 'mode', weapon: true })">{{ t('weapon') }}</ElButton>
-        </div><span class="equipment-id">{{ snapshot?.bodyId || '—' }}</span><ElCheckbox v-if="snapshot?.game === 'Wilds' && snapshot.preview" :model-value="previewIntent ?? previewOpen" :disabled="busy" @change="setPreview">{{ t('preview') }}</ElCheckbox></div>
+        </div><span class="equipment-id">{{ snapshot?.bodyId || '—' }}</span>
+        <div v-if="snapshot?.game === 'Wilds'" class="view-options">
+          <ElCheckbox v-if="snapshot.preview" :model-value="previewIntent ?? previewOpen" :disabled="busy" @change="setPreview">{{ t('preview') }}</ElCheckbox>
+          <ElCheckbox v-if="paletteAvailable" :model-value="paletteMode" :disabled="busy" @change="setPaletteMode">{{ t('paletteMode') }}</ElCheckbox>
+        </div>
+      </div>
       <div id="file-tools" class="file-tools"></div><div class="avm-body">
       <PortraitPane v-if="previewOpen && snapshot?.preview" :client="client" :preview="snapshot.preview" :t="t" />
       <div class="avm-content">
@@ -99,15 +145,30 @@ async function dismissBackup() {
             <div class="button-pair"><ElButton :disabled="busy" @click="restoreConfirmation = false">{{ t('cancel') }}</ElButton><ElButton :disabled="disabled" @click="restore">{{ t('restore') }}</ElButton></div>
           </div>
         </div>
-        <div class="workspace">
-          <CatalogPane :active="true" :snapshot="snapshot" :busy="busy" :perform="perform" :load-imports="loadImports" :t="t" @notice="notice = $event" />
+        <div v-for="path in snapshot.mdfBackups ?? []" :key="path" class="backup-warning state-banner" role="status">
+          <p>{{ t(mdfRestoreTarget === path ? 'mdfConfirmRestore' : 'mdfBackupChanged') }} <span style="overflow-wrap: anywhere">{{ path }}</span></p>
+          <div class="button-pair backup-actions">
+            <ElButton v-if="mdfRestoreTarget === path" :disabled="busy" @click="mdfRestoreTarget = null">{{ t('cancel') }}</ElButton>
+            <ElButton :disabled="disabled || snapshot.suspended" @click="mdfRestoreTarget === path ? restoreMdf(path) : mdfRestoreTarget = path">
+              {{ t('mdfRestore') }}
+            </ElButton>
+          </div>
+        </div>
+        <div class="workspace" :class="{ 'palette-workspace': paletteTarget }">
+          <CatalogPane :active="!paletteTarget" :snapshot="snapshot" :busy="busy" :perform="perform" :load-imports="loadImports" :t="t" @notice="notice = $event" />
           <div class="detail-column"><nav class="footer-tabs" :aria-label="t('title')">
           <button v-for="item in (['parts', 'conditions', 'settings', 'help'] as const)" :key="item" :aria-current="tab === item ? 'page' : undefined" @click="tab = item">{{ t(item) }}</button>
-        </nav><MaterialsPane v-show="tab === 'parts'" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
+        </nav><MaterialsPane v-show="tab === 'parts'" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t"
+          :palette-mode="paletteMode" :can-tune="paletteMode && paletteReady" :tuning="paletteTarget" @tune="tuneMaterial" />
         <ConditionsPane v-show="tab === 'conditions'" :key="snapshot.bodyId" :world-theme="worldTheme" :conditions="snapshot.conditions" :busy="busy" :perform="perform" :t="t" />
         <SettingsPane v-show="tab === 'settings'" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
         <HelpPane v-show="tab === 'help'" :documentation="documentation" :loading="documentationLoading" :error="documentationError" :t="t" @retry="retryDocumentation" />
-        </div></div>
+          </div>
+          <MaterialPalette v-if="paletteTarget" :target="paletteTarget" :part-label="palettePart?.label" :group="snapshot.group"
+            :preset="snapshot.selectedPreset" :values="paletteValues" :undo-count="snapshot.palette?.undoCount ?? 0"
+            :busy="busy" :load="loadPalette" :perform="performPalette" :plan-mdf="planMdf" :backup-revision="backupRevision" :t="t"
+            @back="setPaletteMode(false)" />
+        </div>
       </template>
       </div>
       </div>

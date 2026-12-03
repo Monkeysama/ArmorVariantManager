@@ -30,6 +30,20 @@ const zh = {
   chainNodes: '链式节点', chainNode: '节点', addNode: '新增节点', removeNode: '移除节点', nodeDuration: '持续时间（秒）', noNodes: '添加节点，按顺序设置每一步的持续时间与目标。',
   conditionTest: '游戏内测试', testHp: 'HP（%）', setHp: '设置 HP', testDamage: '受击测试（减少 25 HP）', noConditions: '当前装备没有可用条件。',
   applyValue: '保存', validNumber: '请输入有效数值',
+  paletteMode: '材质编辑模式', paletteParameters: '材质参数', paletteSearch: '搜索参数', paletteLoading: '正在读取材质参数…',
+  paletteEmpty: '此材质没有可调参数。', paletteRemove: '还原参数', paletteRetry: '重新读取参数', palettePreset: '写入预设',
+  paletteBack: '返回分组', paletteHistory: '修改步数', paletteUndo: '撤销一步', paletteRetryEdit: '重试修改', paletteChoosePreset: '选择一个已保存的预设后即可编辑材质。',
+  paletteNoMatches: '没有匹配的参数。', paletteColor: '选择颜色',
+  mdfExport: '导出 JSON', mdfExportName: '导出文件名', mdfSave: '保存到 MDF', mdfRestore: '还原 MDF',
+  mdfConfirmSave: '将当前预设改过的参数写入材质默认值，影响使用同一 MDF 的预设。原文件会备份。',
+  mdfConfirmRestore: '从备份还原 MDF 文件及当前游戏中的对应材质参数。', mdfBackupChanged: '当前装备的 MDF 文件与备份不同。',
+  mdfNeedsLoose: '需要可写的松散 MDF 文件。', mdfNeedsOverrides: '当前预设没有修改此材质。',
+  mdfSaved: 'MDF 已保存。重启游戏，或在换装重新加载材质后生效。', mdfRestored: '已还原 MDF 文件和游戏内参数。',
+  mdfExported: '已导出', mdfExportPartial: '已导出运行时数据，母材质信息需在 Blender 补齐。',
+  sksLink: 'SKS 键组联动', sksInherit: '不指定', sksOff: '关闭键组', sksMissingOption: '已失效',
+  sksUnavailable: 'ShapeKeySystem 当前不可用。',
+  sksBlocked: 'SKS 选择由其他插件控制',
+  sksOptions: '选项', sksBinding: '绑定到', sksChoosePreset: '先选择一个已保存的防具预设。',
 };
 type Key = keyof typeof zh;
 const en: Record<Key, string> = {
@@ -61,6 +75,20 @@ const en: Record<Key, string> = {
   chainNodes: 'Chain nodes', chainNode: 'Node', addNode: 'Add node', removeNode: 'Remove node', nodeDuration: 'Duration (seconds)', noNodes: 'Add nodes to set the duration and targets for each step.',
   conditionTest: 'In-game test', testHp: 'HP (%)', setHp: 'Set HP', testDamage: 'Damage test (−25 HP)', noConditions: 'No conditions available for this equipment.',
   applyValue: 'Save', validNumber: 'Enter a valid number',
+  paletteMode: 'Material editing mode', paletteParameters: 'Material parameters', paletteSearch: 'Search parameters', paletteLoading: 'Reading material parameters…',
+  paletteEmpty: 'No adjustable parameters on this material.', paletteRemove: 'Reset parameter', paletteRetry: 'Reload parameters', palettePreset: 'Save to preset',
+  paletteBack: 'Back to groups', paletteHistory: 'Edit steps', paletteUndo: 'Undo step', paletteRetryEdit: 'Retry edit', paletteChoosePreset: 'Select a saved preset to edit materials.',
+  paletteNoMatches: 'No matching parameters.', paletteColor: 'Choose color',
+  mdfExport: 'Export JSON', mdfExportName: 'Export filename', mdfSave: 'Save to MDF', mdfRestore: 'Restore MDF',
+  mdfConfirmSave: 'Save this preset’s changes as the material defaults. This affects presets using the same MDF. The original is backed up.',
+  mdfConfirmRestore: 'Restore the MDF file and the corresponding live parameters from its backup.', mdfBackupChanged: 'The equipped MDF file differs from its backup.',
+  mdfNeedsLoose: 'A writable loose MDF file is required.', mdfNeedsOverrides: 'This preset has no changes for the material.',
+  mdfSaved: 'MDF saved. Restart the game or re-equip to reload the material.', mdfRestored: 'The MDF file and live parameters were restored.',
+  mdfExported: 'Exported', mdfExportPartial: 'Runtime data exported. Complete the master material in Blender.',
+  sksLink: 'SKS key groups', sksInherit: 'No override', sksOff: 'Turn group off', sksMissingOption: 'Unavailable',
+  sksUnavailable: 'ShapeKeySystem is unavailable.',
+  sksBlocked: 'SKS selection controlled by',
+  sksOptions: 'Options', sksBinding: 'Binding to', sksChoosePreset: 'Select a saved armor preset first.',
 };
 export type Translate = (key: Key) => string;
 export function useText(snapshot: Ref<Snapshot | null>) {

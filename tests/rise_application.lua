@@ -41,7 +41,8 @@ loaded[rise .. "Signals"] = {
 local env = setmetatable({os={clock=function() return now end},
     sdk={find_type_definition=function() return {get_method=function(_, name) return name end} end,
         hook=function(method, before) if method=="onChangedGameStatus" then hooks.scene=before end end},
-    re={on_script_reset=function(callback) hooks.reset=callback end},
+    re={on_script_reset=function(callback) hooks.reset=callback end,
+        on_pre_application_entry=function(name, callback) hooks[name]=callback end},
 }, {__index=_G})
 env.require=function(name)
     if loaded[name] then return loaded[name] end
@@ -52,6 +53,8 @@ local function preset(value) return {["0"]={materials={cloth=value}}} end
 local original={default_preset="Base",presets={Base=preset(true),Hide=preset(false)},groups={},
     enable_transform=true,transform_type="weapon", custom={retained=7},
     weapon_transform_rules={{state="drawn",targets={{group="",preset="Hide"}}}}}
+original.presets.Base.sks = {Hair="Long", Coat="Visible"}
+original.presets.Hide.sks = {Coat="Hidden"}
 local files={armor=S.copy(original),backup_armor=S.copy(original)}
 local fail=false
 local store={config_path=function(id) return id end, backup_path=function(id) return "backup_"..id end,
@@ -69,7 +72,12 @@ frame(20)
 local config=app.load("armor")
 assert(not cloth(a) and cloth(b))
 assert(app.appearance.overrides.armor["0"].materials.cloth)
+local facade = dofile("tests/app_fixture.lua").new("Rise", {backend=app, session=session})
+S.equal(facade.shape_key_selection(), {Hair="Long", Coat="Hidden"},
+    "a sparse condition overlays the active manual SKS preset")
 assert(app.set_enabled("armor",config,false) and cloth(a))
+S.equal(facade.shape_key_selection(), {Hair="Long", Coat="Visible"},
+    "ending the condition restores its manual SKS choices")
 frame(10); assert(cloth(a) and cloth(b))
 assert(app.set_enabled("armor",config,true) and not cloth(a))
 -- 修改目标时武器信号不变，也必须立即重编译，而不是复用旧隐藏结果。

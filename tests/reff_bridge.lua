@@ -69,6 +69,28 @@ local function controller_fixture(game)
     return state
 end
 
+test("Rise style write can acknowledge persistence without enumerating equipment", function()
+    local f = controller_fixture("Rise")
+    local style = "silver"
+    local request = {kind="setting", id="dissolve_style", value="ink", reply="ack"}
+    f.deps.settings = {
+        action=function(change, context)
+            assert(context == f.context)
+            style = change.value
+            return true
+        end,
+        snapshot=function() return {style=style} end,
+    }
+    S.equal(f.controller.action(request), {saved=true})
+    assert(style == "ink" and f.parts_calls == 0)
+    request.reply = nil
+    assert(f.controller.action(request).settings.style == "ink" and f.parts_calls == 1)
+    request.reply = "ack"
+    f.deps.settings.action = function() return false, "写入失败" end
+    rejects(function() f.controller.action(request) end, "写入失败")
+    assert(f.parts_calls == 1)
+end)
+
 for _, game in ipairs({"Wilds","Rise"}) do
     test(game .. " serializable detached snapshot", function()
         local f=controller_fixture(game)
@@ -543,6 +565,9 @@ for _, game in ipairs({"Wilds","Rise"}) do
                 {name="outside",enabled=true,editable=false,owner="Other",hidden=false,groups={}}})
             f.context.group="Current"
             assert(#f.parts.snapshot(f.context)[1].materials == 2,"ordinary group leaked foreign materials")
+            local all_materials=f.parts.snapshot(f.context,nil,true)[1].materials
+            assert(#all_materials == 3 and all_materials[3].name == "outside"
+                and not all_materials[3].editable, "editing can list the whole mesh without granting visibility ownership")
             f.context.group="Hide"
             local global=f.parts.snapshot(f.context)[1].materials
             assert(#global == 1 and global[1].name == "global","global group ignored its material mask")
@@ -639,7 +664,12 @@ test("isolated SDK registers controller methods and unregisters on reset", funct
             for method in assert(manifest:match('"methods"%s*:%s*(%b[])')):gmatch('"([^"]+)"') do
                 declared[method]=true
             end
-            for method in pairs(methods) do
+            for method, handler in pairs(methods) do
+                -- REFF SDK 拒绝非法方法名时，本插件的所有方法都会失去注册。
+                assert(#method <= 96 and method:match("^[a-z0-9][a-z0-9%.%-]*[a-z0-9]$")
+                    and not method:find("..",1,true) and not method:find("--",1,true)
+                    and method:sub(1,#id+1) == id .. "." and type(handler) == "function",
+                    "REFF SDK rejects method: " .. method)
                 assert(declared[method],"registered method missing from manifest: " .. method)
                 declared[method]=nil
             end
@@ -648,12 +678,13 @@ test("isolated SDK registers controller methods and unregisters on reset", funct
             assert(methods["monkeysama.avm.action"] == f.controller.action)
             assert(methods["monkeysama.avm.documentation"] == f.controller.documentation,"documentation method was not forwarded")
             assert(methods["monkeysama.avm.imports"] == f.controller.imports,"manual import list method was not forwarded")
-            assert(methods["monkeysama.avm.material_params"] == f.controller.material_params,"material parameter list method was not forwarded")
             assert(methods["monkeysama.avm.preview"] == f.controller.preview,"preview intent method was not forwarded")
-            local count=0;for _ in pairs(methods) do count=count+1 end;assert(count == 6,"expected six registered methods")
+            local count=0;for _ in pairs(methods) do count=count+1 end;assert(count == 5,"expected five registered methods")
             S.equal(methods["monkeysama.avm.preview"]({visible=true}), {available=false,enabled=false,status="preview_native_missing"})
             serializable(methods["monkeysama.avm.snapshot"](),f.forbidden)
             assert(methods["monkeysama.avm.action"]({kind="theme",value="reff"}).theme == "reff")
+            S.equal(methods["monkeysama.avm.action"]({kind="material-params",bodyId="armor",part=0,material="cloth"}),
+                {bodyId="armor",part=0,material="cloth",params={}}, "older hosts can read through the existing action permission")
             assert(documentation_reads == 0 and import_reads == 0)
             local imports=methods["monkeysama.avm.imports"]()
             serializable(imports,f.forbidden)

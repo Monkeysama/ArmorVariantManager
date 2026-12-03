@@ -14,7 +14,12 @@ export function settingsFor(game: 'Wilds' | 'Rise'): Settings {
     ...(game === 'Rise' ? [
       { id: 'multiplayer', label: 'Multiplayer', scope: 'global' as const, fields: [{ id: 'enable_multiplayer', label: 'Enable multiplayer', type: 'boolean' as const, value: true }] },
       { id: 'transitions', label: 'Dissolve transitions', scope: 'global' as const, fields: [
-        { id: 'dissolve_enabled', label: 'Enable dissolve transitions', type: 'boolean' as const, value: true }, number('dissolve_duration', 'Transition duration (seconds)', .3, .1, 2, .01),
+        { id: 'dissolve_enabled', label: 'Enable dissolve transitions', type: 'boolean' as const, value: true },
+        { id: 'dissolve_style', label: 'Dissolve Style', type: 'select' as const, value: 'silver', options: [
+          { value: 'amber', label: 'Amber Crystal' }, { value: 'silver', label: 'Silver Moon' },
+          { value: 'ink', label: 'Ink Bloom' }, { value: 'plain', label: 'Plain Dissolve' },
+        ] },
+        number('dissolve_duration', 'Transition duration (seconds)', .3, .1, 2, .01),
       ] },
       { id: 'graphics', label: 'Image quality', scope: 'global' as const, fields: [
         { id: 'enable_image_quality', label: 'Override image quality', type: 'boolean' as const, value: false }, number('image_quality_rate', 'Image quality multiplier', 1, .1, 4, .05),

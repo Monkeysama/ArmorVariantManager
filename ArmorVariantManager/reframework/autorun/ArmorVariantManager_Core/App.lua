@@ -1,6 +1,7 @@
 local Palette = require("ArmorVariantManager_Core.Presets.Palette")
 local PresetGroups = require("ArmorVariantManager_Core.Presets.Groups")
 local PresetEditor = require("ArmorVariantManager_Core.Presets.Editor")
+local ShapeKeys = require("ArmorVariantManager_Core.Presets.ShapeKeys")
 local App = {}
 
 function App.new(options)
@@ -158,66 +159,31 @@ function App.new(options)
 
     -- 设置当前分组某个预设的材质参数覆盖；value 为 nil 时取消。写盘失败时恢复原值。
     -- part 为部位键（"0".."5"，武器为对象序号），参数含义见 Presets/Palette.lua 的 set。
-    function app.set_preset_material_param(preset_name, part, material, param, value, component, body_id)
+    function app.set_preset_material_param(preset_name, part, material, param, value, component, body_id, replace)
         if not backend.palette then return false, "此游戏暂不支持调色" end
-        if not body_id or not workspace.config then return false end
-        local owner = PresetEditor.target(workspace.config, state.group)
-        local preset = owner and owner.presets and owner.presets[preset_name]
+        if not body_id or body_id ~= state.body_id or body_id ~= workspace.get_body_id()
+            or runtime.is_suspended() or state.selecting then
+            return false, app.translate("palette_context_changed")
+        end
+        local preset = workspace.get_current_preset_data(preset_name)
         if not preset then return false, "预设已不存在" end
         local previous = deep_copy_table(preset[Palette.FIELD])
-        local changed, reason = Palette.set(preset, tostring(part), material, param, value, component)
+        local changed, reason = Palette.set(preset, tostring(part), material, param, value, component, replace)
         if not changed then return reason == nil, reason end
         local saved, save_reason = app.save_current_config_to_file(body_id, true)
         if saved == false then
             preset[Palette.FIELD] = previous
             return false, save_reason
         end
+        if backend.palette.writer then backend.palette.writer.resume_edits() end
         return true
     end
 
     -- 本地猎人当前装备某个部位、某个材质的 float / float4 参数（名称、类型、当前值、被覆盖时的原值）。
-    function app.material_params(part, material)
+    function app.material_params(part, material, mesh_order)
         if not backend.material_params then return nil, "此游戏暂不支持调色" end
-        return backend.material_params(tostring(part), material, state.weapon == true)
-    end
-
-    -- 材质所在 mdf2 能否读写：{ path, status }，status 为 ok / packed / plugin / none。
-    function app.material_file(part, material)
-        if not backend.material_file then return { status = "none", reason = "此游戏暂不支持" } end
-        return backend.material_file(tostring(part), material, state.weapon == true)
-    end
-
-    -- 把本地猎人当前装备的一个材质导出成 RE Mesh Editor 材质预设（参数取当前值，含调色覆盖）。
-    -- 返回 { path, exact, reason }：exact 为 false 时读不到 mdf2，只用了运行时数据，reason 是原因。
-    function app.export_material_preset(part, material, name)
-        if not backend.export_material then return nil, "此游戏暂不支持" end
-        return backend.export_material(tostring(part), material, name, state.weapon == true)
-    end
-
-    -- 把当前分组某个预设在这个部位的调色覆盖写进 material 所在的 mdf2（第一次覆盖前留 .avm_bak），本局立即换上。
-    -- 换上后从该预设删除已写进文件的覆盖值并保存：这些值已成为文件原值，所有预设都会用到。
-    -- 换上要等几帧，返回 { path, values } 表示已开始；进度和结果见 backend.files.result()。
-    function app.write_material_file(preset_name, part, material, body_id)
-        if not backend.write_material_file then return nil, "此游戏暂不支持" end
-        if not body_id or not workspace.config then return nil, "没有当前装备" end
-        local config = workspace.config
-        local owner = PresetEditor.target(config, state.group)
-        local preset = owner and owner.presets and owner.presets[preset_name]
-        if not preset then return nil, "预设已不存在" end
-        part = tostring(part)
-        local overrides = Palette.read(preset)[part]
-        if not overrides then return nil, "该部位没有调色覆盖" end
-        return backend.write_material_file(part, overrides, material, state.weapon == true, function(written)
-            -- 换上时预设可能已被删除或改名：按对象本身清理，仍在配置里才保存
-            for name, params in pairs(written) do
-                for param in pairs(params) do Palette.set(preset, part, name, param, nil) end
-            end
-            local still = owner.presets and owner.presets[preset_name] == preset
-            if still then
-                local saved, reason = backend.save(body_id, config, true)
-                if saved == false then error(reason or "save failed") end
-            end
-        end)
+        if type(material) ~= "string" or material == "" then return {} end
+        return backend.material_params(tostring(part), material, state.weapon == true, mesh_order)
     end
 
     -- 将备份写回主配置文件，成功后同步工作区。
@@ -237,12 +203,59 @@ function App.new(options)
         local data = backend.capture(workspace.config, state.group, body_id, state.weapon,
             workspace.is_material_in_current_context, workspace.get_effective_group_presets(body_id), material_intent)
         if not data then return false end
+        local target = PresetEditor.target(workspace.config, state.group)
+        ShapeKeys.carry(target and target.presets and target.presets[preset_name], data)
         local saved, reason = PresetEditor.write(workspace.config, state.group, preset_name, data, function(preserve)
             return app.save_current_config_to_file(body_id, preserve)
         end)
         workspace.update_preset_names_list()
         return saved, reason
     end
+
+    -- 设置当前分组某个预设的 SKS 键组选项；option 为 nil 时取消该键组。只改防具配置，写盘失败恢复原值。
+    function app.set_preset_shape_key(preset_name, group, option, body_id)
+        if not body_id or not workspace.config then return false end
+        if state.weapon or (game.wilds and backend.is_weapon_id(body_id)) then return false, "键组联动只用于防具" end
+        local target = PresetEditor.target(workspace.config, state.group)
+        local preset = target and target.presets and target.presets[preset_name]
+        if not preset then return false, "预设已不存在" end
+        local previous = preset[ShapeKeys.FIELD]
+        local snapshot = type(previous) == "table" and {} or previous
+        if type(previous) == "table" then for key, value in pairs(previous) do snapshot[key] = value end end
+        local changed, reason = ShapeKeys.set(preset, group, option)
+        if not changed then return false, reason end
+        local saved, save_reason = app.save_current_config_to_file(body_id, true)
+        if saved == false then
+            preset[ShapeKeys.FIELD] = snapshot
+            return false, save_reason
+        end
+        return true
+    end
+
+    -- 本地猎人当前防具生效的键组选项。nil 表示本帧不动 SKS：暂停、无角色或该装备尚未解算。
+    function app.shape_key_selection()
+        if runtime.is_suspended() then return nil end
+        local character = runtime.actors.local_player()
+        if not character then return nil end
+        local id = runtime.equipment.body_id(character)
+        if not id then return nil end
+        local config = config_session.load(id)
+        if not config then return {} end
+        local context = appearance.state:peek(tostring(character), "armor", id, config)
+        if not context then return nil end
+        return ShapeKeys.resolve(config, context.groups, context.targets, appearance.groups[id])
+    end
+
+    -- 联动是可选能力：出错后停止推送并保留原因给界面，不影响材质应用。
+    function app.update_shape_keys()
+        local link = app.shape_keys
+        if not link or link.failure then return end
+        local ok, reason = pcall(function()
+            if link.available() then link.push(app.shape_key_selection()) end
+        end)
+        if not ok then link.failure = tostring(reason) end
+    end
+
     function app.load_manual_preset_file(file_path, body_id)
         if not manual_import or not body_id or body_id ~= workspace.get_body_id()
             or body_id ~= state.body_id or runtime.is_suspended() then

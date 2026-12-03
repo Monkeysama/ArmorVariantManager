@@ -31,9 +31,11 @@ ArmorVariantManager/
       ArmorVariantManager_Portrait.dll  荒野预览与姿态插件
       source/
         ArmorVariantManagerPortrait/  C++ 实现与原生离线测试
+        ArmorVariantManagerRiseCutout/ 崛起材质派生、透明贴图合成、PAK 读取及原生回归
         Shared/                       Lua/sol2 构建输入、SDK 头和许可
     reff/plugins/monkeysama.avm/       REFF 清单与已构建页面
   natives/STM/ArmorVariantManager/Portrait/  相机、资源与 RT 资产
+  natives/STM/ArmorVariantManager/Rise/Dissolve/  崛起三种风格的裁切、光边和墨线贴图
 web/                                  Vue 页面、构建脚本与网页测试夹具
 tests/                                Lua 回归、共享测试工具与发布测试
 build_release.py                      发布目录、ZIP 与库存检查
@@ -41,6 +43,31 @@ build_release.py                      发布目录、ZIP 与库存检查
 ```
 
 共享业务不直接依赖游戏 SDK；游戏适配层处理托管对象和专属能力。界面通过 `App` 操作配置，角色活动状态不能混入界面选择状态。旧 JSON 与公开业务 `require` 转接仍有兼容用途，不按文件名批量删除。
+
+## 溶解过渡
+
+材质参数约定、出现方式和《荒野》的配置字段见 [docs/DISSOLVE.md](docs/DISSOLVE.md)。
+
+`Runtime/Dissolve.lua` 是与游戏无关的溶解核心，只通过组件方法读写材质：
+
+| 接口 | 作用 |
+|---|---|
+| `Dissolve.settings(duration, forward, appear)` | 构造一次过渡；`appear` 为 `Dissolve.MORPH`（原地互换）或 `Dissolve.REVERSE`（倒放） |
+| `core:use(settings)` | 选定之后 `set_*` 使用的过渡；`nil` 为瞬间开关，并收回正在播放的动画 |
+| `core:set_material(mesh, j, want, cur)`、`core:set_mesh(mesh, want, cur, allow_enable)` | 代替 `setMaterialsEnable`、`set_Enabled`；`cur` 为调用前的引擎值 |
+| `core:material_target(mesh, j)`、`core:mesh_target(mesh)` | 动画期间返回目标显隐，没有动画时返回 `nil` |
+| `core:update()` | 每帧推进一次 |
+| `core:finish_all()`、`core:abandon()` | 脚本重置时播完并还原变量；切场景时只丢弃引用 |
+
+动画期间引擎里的消失方仍是开启状态。凡是根据显隐决定是否写入的地方，读取都要经过 `material_target` / `mesh_target`，否则会把正在消失的材质当成已显示而跳过写入。
+
+《荒野》的接入在 `Games/Wilds/Dissolve.lua`：`call` / `ui_call` 包装显隐读写，传给材质应用、预设捕获和 `MaterialView`；`Appearance.resolve` 在规则变化时调用 `rules_changed`，由引起变化的规则选过渡。
+
+《崛起》的 `DissolveTransition` 可改用同一核心，对应关系为：`Dissolve.settings(duration, true, Dissolve.REVERSE)`；`SceneObject.call` 中的 `getMaterialsEnable` / `setMaterialsEnable` 分别改走 `material_target` / `set_material`；`tick` 改为 `update`。迁移时要确认的行为差异：
+
+- `Dissolve_Flag`：核心只改 y 分量，`DissolveTransition` 在动画期间写入 `(1, 0, 0, 0)`。
+- 荒野材质通过 `Dissolve_Rate` 播放过渡。《崛起》的琥珀裂晶、银紫流光和墨染洇花支持原版 `PL_Default` 和已核对版本的 `Moon_MatCap`。原生模块读取当前装备网格的绑定姿态，为每个兼容槽生成独立的模型范围。着色器用原始顶点位置和这个范围生成三种纹样。Deferred 程序将彩边写入底色，Forward 程序将彩边合成到可见颜色。深度和阴影程序同步裁切，同时保留原材质的镂空、法线、自发光与 MatCap。其余槽沿用按像素裁切的网格或 UV 纹样，也兼容标量 `Dissolve`、贴花透明度及旧版双参数材质。
+- 部件：核心也溶解整个部件；《崛起》目前不对部件调用。
 
 ## 开发环境
 
@@ -105,19 +132,28 @@ Copy-Item release/build/portrait/Release/ArmorVariantManager_Portrait.dll ArmorV
 - `Presets/Palette.lua`：`palette` 字段的读取、设置（`set`）、覆盖保存沿用（`carry`）与按合成顺序合并（`resolve`），不依赖游戏。
 - `Runtime/Palette.lua`：写入器，只用组件方法读写 float / float4 参数。`apply(角色键, 网格, 部位覆盖)` 每帧比对后写入并记录原值；`begin` / `finish` 包住一个角色本帧的应用，丢弃不再出现的网格；`inspect` 给界面列参数；`reset` 在切场景时调用。
 - 《荒野》在 `Games/Wilds/Palette.lua` 按部位查网格，`Games/Wilds/Application.lua` 包装处理器，在材质开关写入后应用，并提供 `material_params`。
-- 界面：快照字段 `palette`、操作 `material-param`、按需读取的 `monkeysama.avm.material_params`（`UI/Reff/Palette.lua`）。
-
-mdf2 文件（导出材质预设、写入 mdf2）：
-
-- `Runtime/Mdf2.lua`：mdf2 解析、原地改参数值、导出 RE Mesh Editor 材质预设，以及路径换算。结构照 RE Mesh Editor 的 `modules/mdf/file_re_mdf.py`，按扩展名里的版本号选择材质条目布局（v19–v30、v31–v50、v51 起），不依赖游戏。
-- `Runtime/MaterialFiles.lua`：文件服务。`status` / `export` / `start` / `tick` / `reset` / `cleanup`。写入时覆盖原文件，另写重载副本 `<名字>_avmr<n>.mdf2.<版本>` 并异步换上；副本路径记在 `reframework/data/ArmorVariantManager/mdf2_reload_copies.json`，下次启动游戏时删除，脚本重置时不删。
-- 原生插件 `GameFiles.cpp` 提供 `read_game_file`、`game_file_exists`、`write_game_file`（第一次覆盖前留 `.avm_bak`）、`write_reload_copy`、`remove_reload_copies`、`game_session`，只放行游戏目录 `natives/` 下的 `.mdf2.<版本>`。
-- 《荒野》在 `Games/Wilds/Application.lua` 提供 `material_file`、`export_material`、`write_material_file`，换上后清掉写入器中这些网格的状态（`writer.forget`）并刷新外观；`App` 的 `write_material_file` 在换上时从预设删除已写进文件的参数并保存。
-- 界面：`material_params` 结果附带 `file = { path, status }`；快照 `palette.file = { busy, result, export }`；操作 `material-export`、`material-file-write`。
+- 全身预览在原生姿态同步确认网格和材质布局有效后，从对应猎人网格复制调色参数的实际值。取消覆盖后同步一次还原值，然后停止读取该参数。
+- `monkeysama.avm.snapshot` 返回 `palette`，请求的 `materialEditing` 为 true 时返回材质编辑态数据。`monkeysama.avm.action` 处理 `material-param`、`material-params` 和 `material-undo`（`UI/Reff/Palette.lua`）。
 
 《崛起》接入时：后端提供 `palette`（含 `reset`）与 `material_params(part, material, weapon)`，在材质应用之后对每个角色、槽位调用写入器；外观上下文需要同时保存 `groups` 与 `targets`。
 
+《荒野》MDF 导出、保存和备份还原由 `Runtime/MaterialFiles.lua` 和 `Runtime/Mdf2.lua` 处理。现行写入版本为 v45。原生文件接口只替换已存在的松散 MDF，在现有数据备份目录保留首次原件并比对调用方刚解析的文件内容。保存沿用游戏的加载流程。还原通过网格的 float / float4 接口同时恢复变化的运行值，文件落盘失败会回滚本次运行值变更。
+
+REFF 共用 `monkeysama.avm.action`。材质编辑模式用 `material-export`、`material-mdf-plan`、`material-mdf-save`，还原用 `material-mdf-restore`。快照的 `mdfBackups` 列出当前装备与备份不同的文件。
+
 ## 生成发布包
+
+### 崛起材质模块
+
+`AVM_RiseCutout.dll`、`PL_Default.avmdelta` 和 `Moon_MatCap.avmdelta` 同放在 `reframework/autorun/ArmorVariantManager_Core/Games/Rise/bin/`。DLL 由 `plugins/source/ArmorVariantManagerRiseCutout/` 的同名 CMake target 构建。后两个文件只含构建各自私有主材质所需的差量。`tools/rise_material/build.py` 接受 `--template PL_Default` 或 `--template Moon_MatCap` 以及本机提取的原模板。游戏运行时核对源文件和重建结果的 SHA-256，按装备实际引用的模板独立处理。当前直接着色路径与 Steam 16.0.2.0 的资源就绪流程配套。
+
+原生入口 `request_direct(mesh, mdf, generation)` 从有效的松散资源或编号 PAK 补丁读取装备。它保留材质顺序、贴图表和作者参数，为布局匹配的槽追加 `AVM_Bounds` 和 `AVM_Effect`。成功时第四个 Lua 返回值记录实际扩展的槽，键为从 0 开始的槽号，值为该槽是否有有效的垂直高度。预热按风格跳过可直接绘制的槽，银紫对水平网格继续使用备用路径。派生材质保存到 `natives/STM/ArmorVariantManager/Rise/DirectCache/`，名称取自内容摘要。Lua 通过 `ready_material(path)` 等待主材质与贴图就绪，再在隐藏组件上检查该装备的绑定。后台贴图路径和已生成的 UV 资源继续服务自定义模板。三套原生回归为 `test_direct.py`、`test_surface.py` 和 `test_cutouts.py`。`test_direct.py --help` 给出运行实物夹具测试所需的参数。
+
+重建直接着色差量使用 Windows 版 REasy 0.7.8 的 Python、DXC 和 PySide6 环境。输入为本机提取的 `pl_default.mmtr.220427553`。顶点阶段传递模型绑定姿态的位置。三个 HLSL 文件在像素阶段读取材质范围，计算覆盖率和光边颜色。Forward 穿戴通道根据同一像素原底色与受光结果估算边缘亮度。Deferred 写入 RT1 的漫反射颜色，保留 RT0 的自发光和材质标识。构建脚本会编译相关渲染通道、检查主材质接口，并验证差量可还原完整着色器。原材质和目标材质的 SHA-256 在原生模块 DirectMaterial.cpp 中按模板记录。
+
+```powershell
+python tools/rise_material/build.py <原版主材质> <输出.avmdelta> --reasy-source <REasy源码目录> --runtime-dir <含dxcompiler.dll的运行库目录> --python-libs <PySide6所在目录>
+```
 
 `dev` 与 `main` 都保存完整源码，不再将去注释产物反向覆盖到 `main`。发布脚本不会替你构建 DLL 或网页；原生或网页变化时，先提交对应的已构建产物。
 
@@ -140,7 +176,7 @@ release/release-notes.md
 
 tag 的版本会写入产物中的 Lua 入口和 REFF 清单，源码不改。省略 `--tag` 时沿用 Lua 入口版本，也可用 `--version` 指定本地候选版本；`--release-notes` 提取该版本日志到包外。
 
-通用包供两款游戏使用，清单声明 `MHWILDS` 和 `MHRISE`。包内只有 Lua、独立预览 DLL、预览资产和 REFF 插件页面；不包含独立许可证、说明、更新日志、源码、测试、用户数据或 REFramework/REFF 本体。必要许可合并到页面的 `avm-notices` 元数据，源码许可文件继续保留。Lua、JavaScript、CSS 和 HTML 注释在打包副本中移除，字符串与游戏内帮助内容不变。
+通用包供两款游戏使用，清单声明 `MHWILDS` 和 `MHRISE`。包内包含 Lua、独立预览 DLL、预览资产、崛起溶解模块、着色器差量、溶解纹理和 REFF 插件页面。《崛起》专用包同样带溶解模块和差量。派生的游戏材质仅在各自安装目录生成。必要许可合并到页面的 `avm-notices` 元数据，源码许可文件继续保留。Lua、JavaScript、CSS 和 HTML 注释在打包副本中移除，字符串与游戏内帮助内容不变。
 
 同名产物已存在时默认拒绝覆盖，确认目标后才能用 `--overwrite`。旧自动化显式使用的 `--game wilds`、`--game rise`、`--game all` 仍保留原输出含义，日常构建不需要这些参数。
 

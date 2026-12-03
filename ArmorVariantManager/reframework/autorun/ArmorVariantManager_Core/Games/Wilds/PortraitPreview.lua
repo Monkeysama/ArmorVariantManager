@@ -6,8 +6,9 @@ local function finite(value)
 end
 
 -- 正式入口使用自有相机和纹理，菜单头像始终由游戏自己管理。
-function PortraitPreview.game_adapter()
+function PortraitPreview.game_adapter(sync_palette)
     local camera = require("ArmorVariantManager_Core.Games.Wilds.PortraitCamera").new({
+        sync_palette = sync_palette,
         log = function(message) log.info("[AVM Portrait] " .. message) end,
     })
     function camera.output()
@@ -74,7 +75,7 @@ end
 -- 独立状态机不写任何 JSON；绘制回调只提交矩形/开关，所有 SDK 操作留在游戏帧。
 function PortraitPreview.new(deps)
     deps = deps or {}
-    local adapter = deps.adapter or PortraitPreview.game_adapter()
+    local adapter = deps.adapter or PortraitPreview.game_adapter(deps.sync_palette)
     local clock = deps.clock or os.clock
     local bridge = deps.bridge or function() return rawget(_G, "avm_portrait") or rawget(_G, "avm_bridge") end
     local self = { enabled = false, status = "preview_off", error = nil, host = "legacy",

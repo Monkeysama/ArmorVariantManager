@@ -1,4 +1,4 @@
-import type { ConditionAction, ConditionDefinition, ConditionField, ConditionRule, Conditions, ImportFile, Snapshot } from '../src/types';
+import type { ConditionAction, ConditionDefinition, ConditionField, ConditionRule, Conditions, ImportFile, PaletteComponent, PaletteValue, PaletteValues, ShapeKeyOption, Snapshot } from '../src/types';
 import { settingsFor } from './settings-schema';
 import { documentationFor } from './documentation-fixture';
 
@@ -18,6 +18,11 @@ function threshold(id: string, label: string, min: number): ConditionDefinition 
     rules: [{ index: 1, label, threshold: 50, targets: [{ index: 1, group: '上身', preset: '无外套' }] }, { index: 2, label, threshold: 25, targets: [] }] };
 }
 function wildsConditions(): Conditions {
+  const dissolveFields: ConditionField[] = [
+    { key: 'dissolve_enabled', label: '启用溶解过渡', kind: 'boolean', default: false },
+    { key: 'dissolve_hide_time', label: '进入时长（秒）', kind: 'number', min: 0, step: .1, sliderMax: 30, default: .5, enabledBy: 'dissolve_enabled' },
+    { key: 'dissolve_show_time', label: '退出时长（秒）', kind: 'number', min: 0, step: .1, sliderMax: 30, default: .5, enabledBy: 'dissolve_enabled' },
+  ];
   const damageFields: ConditionField[] = [
     { key: 'mode', label: '动作模式', kind: 'select', default: 1, options: [{ value: 1, label: '普通' }, { value: 2, label: '循环' }, { value: 3, label: '链式' }] },
     { key: 'condition_delay', label: '条件延迟（秒）', kind: 'number', min: 0, step: .1, sliderMax: 60, default: 0 },
@@ -41,7 +46,7 @@ function wildsConditions(): Conditions {
     fixed('greatsword_level', '大剑蓄力等级', 'level', [0, 1, 2, 3]),
     fixed('bow_level', '弓蓄力等级', 'level', [1, 2, 3, 4]),
     fixed('hammer_level', '大锤蓄力等级', 'level', [0, 1, 2, 3]),
-  ].map((definition, index) => ({ ...definition, priority: index + 1 })) };
+  ].map((definition, index) => ({ ...definition, priority: index + 1, fields: [...definition.fields, ...dissolveFields] })) };
 }
 function riseConditions(): Conditions {
   return { enabled: true, canEnable: true, parallel: false, selected: 'weapon', targets: structuredClone(targetGroups), definitions: [
@@ -68,6 +73,36 @@ const initial: Snapshot = {
   })), theme: 'white', language: 'zh-CN', selectionMode: false, selectionGlobal: false, pending: {}, conditions: wildsConditions(), settings: settingsFor('Wilds'),
 };
 let state = structuredClone(initial);
+const paletteFixture = new URLSearchParams(location.search).has('palette');
+const mdfFixture = new URLSearchParams(location.search).has('mdf');
+const mdfPath = 'natives/STM/armor/body.mdf2.45';
+let mdfChanged = false;
+const paletteValues = new Map<string, Record<string, Record<string, PaletteValues>>>();
+function paletteKey(preset: string) { return JSON.stringify([state.bodyId, state.group, preset]); }
+let historyKey = '';
+let paletteHistory: { material: PaletteValues; param: string; before?: PaletteValue }[] = [];
+function history() {
+  const key = paletteKey(state.selectedPreset);
+  if (key !== historyKey) { historyKey = key; paletteHistory = []; }
+  return paletteHistory;
+}
+if (paletteFixture) {
+  for (const part of state.parts) {
+    const cape = part.materials.find(material => material.name.endsWith('cape_outer'));
+    if (cape) cape.owner = '腰部装饰';
+  }
+}
+let slowPaletteRead = false;
+const paletteReads: Record<string, unknown>[] = [];
+const shapeKeyValues = new Map<string, Map<string, ShapeKeyOption>>();
+const shapeKeyFixture = new URLSearchParams(location.search).has('shape-keys');
+const emptyShapeKeyFixture = new URLSearchParams(location.search).has('empty-sks');
+function presetShapeKeyValues() {
+  const id = JSON.stringify([state.group, state.selectedPreset]);
+  if (!shapeKeyValues.has(id)) shapeKeyValues.set(id, new Map());
+  return shapeKeyValues.get(id)!;
+}
+if (shapeKeyFixture) presetShapeKeyValues().set('旧版键组', '已移除的选项');
 const scalePreferences = new Map<string, boolean>();
 const previewFixture = new URLSearchParams(location.search).has('preview');
 const previewSeam = new URLSearchParams(location.search).has('preview-seam');
@@ -145,7 +180,7 @@ const importFiles: ImportFile[] = [
 ];
 let status: HTMLOutputElement | undefined;
 const sortInput = { nativeDragStarts: 0, captures: 0, releases: 0 };
-function renderStatus() { if (status) status.textContent = JSON.stringify({ polls, peak, calls, documents, imports, layouts, sortInput, previewCalls, previewRegistrations, previewRemovals }); }
+function renderStatus() { if (status) status.textContent = JSON.stringify({ polls, peak, calls, documents, imports, paletteReads, layouts, sortInput, previewCalls, previewRegistrations, previewRemovals }); }
 for (const [type, counter] of [['dragstart', 'nativeDragStarts'], ['gotpointercapture', 'captures'], ['lostpointercapture', 'releases']] as const) {
   document.addEventListener(type, event => {
     if (!(event.target instanceof Element) || !event.target.closest('.catalog-list')) return;
@@ -153,8 +188,28 @@ for (const [type, counter] of [['dragstart', 'nativeDragStarts'], ['gotpointerca
   }, true);
 }
 const wait = (delay = 120) => new Promise(resolve => setTimeout(resolve, delay));
-function snapshot() {
+function snapshot(materialEditing = false) {
   const value = structuredClone(state);
+  if (mdfFixture) value.mdfBackups = mdfChanged ? [mdfPath] : [];
+  if (paletteFixture && state.game === 'Wilds') {
+    value.materialEditing = materialEditing && !state.selectionMode;
+    if (state.group && !value.materialEditing && !state.selectionMode) {
+      value.parts.forEach(part => { part.materials = part.materials.filter(material => material.owner === state.group); });
+    }
+    value.palette = { editable: !!state.bodyId && !state.selectionMode && !state.suspended, undoCount: history().length,
+      presets: Object.fromEntries(state.presets.flatMap(preset => {
+        const values = paletteValues.get(paletteKey(preset.name));
+        return values ? [[preset.name, structuredClone(values)]] : [];
+      })) };
+  }
+  if (shapeKeyFixture && !state.weapon) {
+    const values = presetShapeKeyValues();
+    value.shapeKeys = { available: true, editable: !!state.bodyId && !state.suspended, rows: emptyShapeKeyFixture ? [] : [
+      { name: 'materials', available: true, options: ['A', 'B'], option: values.get('materials') },
+      { name: 'Coat', available: true, options: ['Open', 'Closed'], option: values.get('Coat') },
+      ...(values.has('旧版键组') ? [{ name: '旧版键组', available: false, options: [], option: values.get('旧版键组') }] : []),
+    ] };
+  }
   const scale = value.settings!.sections.flatMap(section => section.fields).find(field => field.id === 'reff_scale_with_panel')!;
   scale.value = scalePreferences.get(value.game + ':' + value.theme) ?? ['white', 'black', 'glass'].includes(value.theme);
   if (catalogFixture) {
@@ -192,7 +247,7 @@ function applyCondition(request: ConditionAction) {
   }
   if (request.op === 'rule_delete') { definition.rules.splice(request.rule! - 1, 1); definition.rules.forEach((rule, index) => { rule.index = index + 1; }); return; }
   const rule = definition.rules[request.rule! - 1];
-  if (request.op === 'rule_set') { rule[request.field!] = request.value as string | number; return; }
+  if (request.op === 'rule_set') { rule[request.field!] = request.value; return; }
   if (request.op === 'chain_add') { rule.chain_nodes!.push({ index: rule.chain_nodes!.length + 1, duration: 1, targets: [] }); return; }
   if (request.op === 'chain_delete') { rule.chain_nodes!.splice(request.node! - 1, 1); rule.chain_nodes!.forEach((node, index) => { node.index = index + 1; }); return; }
   const node = request.node ? rule.chain_nodes![request.node - 1] : undefined;
@@ -213,6 +268,21 @@ function applyCondition(request: ConditionAction) {
   if (method === 'monkeysama.avm.preview') {
     previewCalls.push(params); if (previewCalls.length > 50) previewCalls.shift(); renderStatus();
     return { ...state.preview, status: params.visible ? state.preview?.status : 'preview_disabled' };
+  }
+  if (method === 'monkeysama.avm.action' && params.kind === 'material-params' && paletteFixture) {
+    const entry = { ...params, resolved: false };
+    paletteReads.push(entry); renderStatus();
+    const { bodyId, part, material } = params;
+    const parameters = state.bodyId === bodyId && material !== 'body_lining' ? [
+      { name: 'BaseColor', type: 'float4', value: [0.4, 0.5, 0.6, 1] },
+      { name: 'Roughness', type: 'float', value: 0.3 },
+      { name: 'EmissiveIntensity', type: 'float', value: 1 },
+    ] : null;
+    const delay = slowPaletteRead ? 1200 : 80; slowPaletteRead = false;
+    await wait(delay);
+    entry.resolved = true; renderStatus();
+    return { bodyId, part, material, params: parameters,
+      ...(mdfFixture && params.materialEditing === true ? { mdf: { status: 'ok', path: mdfPath } } : {}) };
   }
   if (!['monkeysama.avm.snapshot', 'monkeysama.avm.action', 'monkeysama.avm.documentation', 'monkeysama.avm.imports'].includes(method)) throw new Error(`Fixture: unknown method ${method}`);
   active += 1; peak = Math.max(active, peak);
@@ -237,13 +307,68 @@ function applyCondition(request: ConditionAction) {
     if (method === 'monkeysama.avm.snapshot') {
       polls += 1;
       if (emptyTables) return { ...structuredClone(state), bodyId: '', groups: null, presets: {}, parts: null, pending: null, conditions: null };
-      return snapshot();
+      return snapshot(params?.materialEditing === true);
     }
     calls.push(params);
     if (failNext) { failNext = false; throw new Error('测试：保存失败，名称已保留'); }
     const kind = params.kind as string;
     if (!['theme', 'mode', 'setting'].includes(kind) && params.bodyId !== state.bodyId) throw new Error('装备已变化，请重试');
+    if (mdfFixture && kind === 'material-mdf-plan') {
+      if (!params.materialEditing) throw new Error('需要编辑模式');
+      return { path: mdfPath, keys: ['Roughness'] };
+    }
+    if (mdfFixture && (kind === 'material-mdf-save' || kind === 'material-export' || kind === 'material-mdf-restore')) {
+      if (kind === 'material-mdf-restore') {
+        if (!mdfChanged || params.path !== mdfPath) throw new Error('没有 MDF 备份');
+        mdfChanged = false;
+      } else {
+        if (!params.materialEditing) throw new Error('需要编辑模式');
+        if (kind === 'material-mdf-save') {
+          if (params.path !== mdfPath || JSON.stringify(params.keys) !== '["Roughness"]') throw new Error('目标已变化');
+          mdfChanged = true;
+        }
+      }
+      return { ...snapshot(params.materialEditing === true),
+        mdfResult: kind === 'material-export' ? { path: `MHWILDS/${params.name}.json`, exact: true } : { path: mdfPath } };
+    }
     if (kind === 'condition') applyCondition(params as unknown as ConditionAction);
+    else if (kind === 'material-param' && paletteFixture) {
+      if (params.group !== state.group || params.preset !== state.selectedPreset || state.selectionMode) throw new Error('装备或分组已变化');
+      const key = paletteKey(String(params.preset));
+      const preset = paletteValues.get(key) ?? {};
+      paletteValues.set(key, preset);
+      const material = (preset[String(params.part)] ??= {})[String(params.material)] ??= {};
+      const param = String(params.param);
+      const before = structuredClone(material[param]);
+      if (params.component) {
+        const component = params.component as PaletteComponent;
+        const current = material[param];
+        const vector = typeof current === 'object' ? current : {};
+        if (typeof params.value === 'number') vector[component] = params.value;
+        else delete vector[component];
+        if (Object.keys(vector).length) material[param] = vector;
+        else delete material[param];
+      } else if (typeof params.value === 'number') material[param] = params.value;
+      else if (typeof params.value === 'object' && params.value) {
+        const current = material[param];
+        material[param] = { ...(typeof current === 'object' ? current : {}), ...params.value };
+      } else delete material[param];
+      if (JSON.stringify(before) !== JSON.stringify(material[param])) history().push({ material, param, before });
+    }
+    else if (kind === 'material-undo' && paletteFixture) {
+      if (params.group !== state.group || params.preset !== state.selectedPreset || state.selectionMode) throw new Error('预设已变化');
+      const step = history().pop();
+      if (step) {
+        if (step.before === undefined) delete step.material[step.param];
+        else step.material[step.param] = step.before;
+      }
+    }
+    else if (kind === 'shape-key' && shapeKeyFixture) {
+      if (state.weapon || params.group !== state.group || params.preset !== state.selectedPreset) throw new Error('装备或分组已变化');
+      const group = String(params.keyGroup);
+      if (params.option === undefined) presetShapeKeyValues().delete(group);
+      else presetShapeKeyValues().set(group, params.option as ShapeKeyOption);
+    }
     else if (kind === 'theme') state.theme = params.value as Snapshot['theme'];
     else if (kind === 'setting') {
       const field = state.settings!.sections.flatMap(section => section.fields).find(field => field.id === params.id);
@@ -260,6 +385,7 @@ function applyCondition(request: ConditionAction) {
       if (field.id === 'reff_scale_with_panel') scalePreferences.set(state.game + ':' + state.theme, field.value === true);
       if (field.id === 'language') state.language = field.value === 'en' ? 'en-US' : 'zh-CN';
       if (field.id === 'portrait_enabled' && state.preview) state.preview.enabled = field.value === true;
+      if (field.id === 'dissolve_style' && params.reply === 'ack' && !new URLSearchParams(location.search).has('legacy-reply')) return { saved: true };
     } else if (kind === 'reorder-group' || kind === 'reorder-preset') {
       const direct = params.target !== undefined;
       const items: Array<Snapshot['groups'][number] | Snapshot['presets'][number]> = kind === 'reorder-group'
@@ -324,7 +450,7 @@ function applyCondition(request: ConditionAction) {
       state.presets = [{ name: 'Imported preset', default: true, active: true }]; state.selectedPreset = 'Imported preset';
       state.backupPending = false;
     }
-    return snapshot();
+    return snapshot(params?.materialEditing === true);
   } finally { active -= 1; renderStatus(); }
 };
 window.addEventListener('message', event => {
@@ -336,6 +462,7 @@ if (new URLSearchParams(location.search).has('controls')) {
   toolbar.style.cssText = 'padding:8px;display:flex;gap:8px;flex-wrap:wrap;background:#ddd;color:#111;font:12px sans-serif';
   const add = (name: string, action: () => void) => { const button = document.createElement('button'); button.textContent = name; button.onclick = action; toolbar.append(button); };
   add('Fail next action', () => { failNext = true; });
+  if (paletteFixture) add('Slow next palette', () => { slowPaletteRead = true; });
   add('Backup pending', () => { state.backupPending = true; });
   add('Other equipment', () => { state.bodyId = 'ch03_002_0000'; });
   add('Fail next help', () => { failNextDocumentation = true; });

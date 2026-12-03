@@ -1,4 +1,5 @@
 local ReffApp = {}
+local PresetPalette = require("ArmorVariantManager_Core.Presets.Palette")
 
 function ReffApp.new(app)
     local game, backend, runtime = app.game, app.backend, app.runtime
@@ -174,12 +175,26 @@ function ReffApp.new(app)
     })
     local global_options = app.settings
     local palette = backend.palette and require("ArmorVariantManager_Core.UI.Reff.Palette").new({
-        set=app.set_preset_material_param, params=app.material_params,
-        file=backend.files and app.material_file or nil,
-        export=backend.files and app.export_material_preset or nil,
-        write=backend.files and app.write_material_file or nil,
-        files=backend.files,
+        set=app.set_preset_material_param, params=app.material_params, mdf_info=backend.mdf_info,
     })
+    local function mdf_action(request, current)
+        if request.materialEditing ~= true or current.selecting or request.group ~= current.group
+            or request.preset ~= current.selected or type(request.part) ~= "number"
+            or type(request.material) ~= "string" or request.material == "" then
+            return false, "材质编辑上下文已变化"
+        end
+        local value
+        if request.kind == "material-export" then value = request.name
+        else
+            local preset = workspace.get_current_preset_data(current.selected)
+            local part = PresetPalette.read(preset)[tostring(request.part)]
+            value = part and part[request.material]
+            if request.kind == "material-mdf-save" and type(request.path) ~= "string" then
+                return false, "缺少已确认的 MDF 路径"
+            end
+        end
+        return backend.mdf_action(request.kind, request.part, request.material, current.weapon, value, request.path, request.keys)
+    end
     local height_options = app.height and require("ArmorVariantManager_Core.UI.Reff.HeightSettings").new({
         translate=T,get=get_ground_clipping_settings,set=set_ground_clipping_settings,status=get_ground_clipping_status,
     })
@@ -194,21 +209,25 @@ function ReffApp.new(app)
             return global_options.action(request,current)
         end,
     }
+    local shape_keys = app.shape_keys and require("ArmorVariantManager_Core.UI.Reff.ShapeKeys").new({
+        view=app.shape_keys.view, set=app.set_preset_shape_key,
+    })
     -- 启动时固定帮助依赖，REFF 回调期间宿主可能已恢复默认模块搜索路径。
     local reff_help = require("ArmorVariantManager_Core.UI.Reff.Help")
     local Controller = require("ArmorVariantManager_Core.UI.Reff.Controller")
     local controller = Controller.new({
-        game=game.name,version=version,context=context,conditions=conditions,settings=settings,
+        game=game.name,version=version,context=context,conditions=conditions,settings=settings,shape_keys=shape_keys,
         display_height=function()
             local size = imgui.get_display_size and imgui.get_display_size()
             return size and size.y > 0 and size.y or nil
         end,
-        parts=function(current)
-            return reff_parts.snapshot(current,workspace.get_effective_group_presets(current.id,current.character))
+        parts=function(current, all_materials)
+            return reff_parts.snapshot(current,workspace.get_effective_group_presets(current.id,current.character),all_materials)
         end,
         main_label=function() return T("main_list") end,
         language=function() return global_config.language end,
         backup_pending=config_session.pending,
+        mdf_backups=backend.mdf_backups,
         imports=manual_import and function(current) return manual_import.list(current.weapon) end or nil,
         preview=app.preview,
         palette=palette,
@@ -293,8 +312,16 @@ function ReffApp.new(app)
             end,
             restore=function(_,current) return app.restore_config_from_backup(current.id) end,
             ["material-param"]=palette and palette.action or nil,
-            ["material-export"]=palette and backend.files and palette.export or nil,
-            ["material-file-write"]=palette and backend.files and palette.write or nil,
+            ["material-undo"]=palette and palette.undo or nil,
+            ["material-export"]=backend.mdf_action and mdf_action or nil,
+            ["material-mdf-plan"]=backend.mdf_action and mdf_action or nil,
+            ["material-mdf-save"]=backend.mdf_action and mdf_action or nil,
+            ["material-mdf-restore"]=backend.mdf_restore and function(request,current)
+                if type(request.path) ~= "string" or request.weapon ~= (current.weapon == true) then
+                    return false, "MDF 还原目标已变化"
+                end
+                return backend.mdf_restore(request.path, current.weapon)
+            end or nil,
             ["dismiss-backup"]=function(_,current)
                 config_session.dismiss(current.id)
                 return true

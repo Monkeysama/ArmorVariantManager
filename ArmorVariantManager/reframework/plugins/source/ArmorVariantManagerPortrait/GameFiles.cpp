@@ -38,11 +38,6 @@ std::wstring widen(std::string_view utf8) {
     return out;
 }
 
-std::string utf8_of(const fs::path& p) {
-    const auto s = p.u8string();
-    return std::string(s.begin(), s.end());
-}
-
 // 允许的相对路径 → 绝对路径;不允许时返回空
 fs::path resolve(std::string_view relative) {
     if (!allowed(relative)) return {};
@@ -52,13 +47,16 @@ fs::path resolve(std::string_view relative) {
     return base / fs::path(wide);
 }
 
-// 文件名拆成 <名字>、<版本>(xxx.mdf2.32 → xxx、32)
-bool split_name(const std::string& file, std::string& stem, std::string& version) {
-    const size_t at = file.rfind(".mdf2.");
-    if (at == std::string::npos) return false;
-    stem = file.substr(0, at);
-    version = file.substr(at + 6);
-    return true;
+fs::path backup_root() {
+    const auto base = game_dir();
+    if (base.empty()) return {};
+    return base / L"reframework/data/ArmorVariantManager/backup/mdf2";
+}
+
+fs::path backup_path(std::string_view relative) {
+    const auto base = backup_root();
+    if (base.empty() || !allowed(relative)) return {};
+    return base / fs::path(widen(relative));
 }
 
 bool write_file(const fs::path& path, std::string_view data, std::string& error) {
@@ -75,9 +73,16 @@ bool write_file(const fs::path& path, std::string_view data, std::string& error)
             fs::remove(tmp, ec);
             return false;
         }
+        file.close();
+        if (!file) {
+            error = "write failed";
+            std::error_code ec;
+            fs::remove(tmp, ec);
+            return false;
+        }
     }
     if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        error = "replace failed";
+        error = "replace failed (Windows " + std::to_string(GetLastError()) + ")";
         std::error_code ec;
         fs::remove(tmp, ec);
         return false;
@@ -110,20 +115,8 @@ bool allowed(std::string_view relative) {
     return std::all_of(version.begin(), version.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
 }
 
-bool is_reload_copy(std::string_view relative) {
-    if (!allowed(relative)) return false;
-    std::string path = lower(relative);
-    std::replace(path.begin(), path.end(), '\\', '/');
-    std::string stem, version;
-    if (!split_name(path, stem, version)) return false;
-    const size_t at = stem.rfind("_avmr");
-    if (at == std::string::npos || at + 5 >= stem.size()) return false;
-    return std::all_of(stem.begin() + static_cast<std::ptrdiff_t>(at + 5), stem.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
-}
-
-bool read(std::string_view relative, std::string& data, std::string& error) {
+static bool read_path(const fs::path& full, std::string& data, std::string& error) {
     data.clear();
-    const auto full = resolve(relative);
     if (full.empty()) { error = "path not allowed"; return false; }
     std::error_code ec;
     if (!fs::is_regular_file(full, ec)) { error = "not found"; return false; }
@@ -147,54 +140,58 @@ bool exists(std::string_view relative) {
     return !full.empty() && fs::is_regular_file(full, ec);
 }
 
-bool overwrite(std::string_view relative, std::string_view data, std::string& error) {
+bool read(std::string_view relative, std::string& data, std::string& error) {
+    return read_path(resolve(relative), data, error);
+}
+
+bool read_backup(std::string_view relative, std::string& data, std::string& error) {
+    return read_path(backup_path(relative), data, error);
+}
+
+bool has_backups() {
+    const auto root = backup_root();
+    std::error_code ec;
+    return !root.empty() && fs::is_directory(root, ec);
+}
+
+bool backup_changed(std::string_view relative) {
+    const auto backup = backup_path(relative);
+    std::error_code ec;
+    if (backup.empty() || !fs::is_regular_file(backup, ec)) return false;
+    std::string original, current, error;
+    return read_path(backup, original, error) && read(relative, current, error) && original != current;
+}
+
+bool overwrite(std::string_view relative, std::string_view expected, std::string_view data,
+               bool restore, std::string& error) {
     const auto full = resolve(relative);
-    if (full.empty() || is_reload_copy(relative)) { error = "path not allowed"; return false; }
-    std::error_code ec;
-    if (!fs::is_regular_file(full, ec)) { error = "not found"; return false; }
-    fs::path backup = full;
-    backup += L".avm_bak";
-    if (!fs::exists(backup, ec)) {
-        if (!fs::copy_file(full, backup, fs::copy_options::none, ec)) { error = "backup failed"; return false; }
+    const auto backup = backup_path(relative);
+    std::string current;
+    if (full.empty() || backup.empty() || !read_path(full, current, error)) {
+        if (error.empty()) error = "path not allowed";
+        return false;
     }
-    return write_file(full, data, error);
-}
+    if (current != expected) { error = "MDF changed on disk"; return false; }
 
-bool write_reload_copy(std::string_view relative, std::string_view data, std::string& error) {
-    if (!is_reload_copy(relative)) { error = "path not allowed"; return false; }
-    const auto full = resolve(relative);
-    if (full.empty()) { error = "path not allowed"; return false; }
     std::error_code ec;
-    if (!fs::is_directory(full.parent_path(), ec)) { error = "directory not found"; return false; }
-    return write_file(full, data, error);
-}
-
-int remove_reload_copies(std::string_view original, std::string_view keep) {
-    const auto full = resolve(original);
-    if (full.empty() || is_reload_copy(original)) return 0;
-    std::string stem, version;
-    if (!split_name(lower(utf8_of(full.filename())), stem, version)) return 0;
-    const std::string keep_name = keep.empty() ? std::string() : lower(utf8_of(fs::path(widen(keep)).filename()));
-    int removed = 0;
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(full.parent_path(), ec)) {
-        if (!entry.is_regular_file(ec)) continue;
-        const std::string name = lower(utf8_of(entry.path().filename()));
-        std::string s, v;
-        if (!split_name(name, s, v) || v != version) continue;
-        if (s.rfind(stem + "_avmr", 0) != 0) continue;
-        const std::string digits = s.substr(stem.size() + 5);
-        if (digits.empty() || !std::all_of(digits.begin(), digits.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) continue;
-        if (!keep_name.empty() && name == keep_name) continue;
-        if (fs::remove(entry.path(), ec)) ++removed;
+    if (restore) {
+        std::string original;
+        if (!read_path(backup, original, error)) return false;
+        if (original != data) { error = "MDF backup changed on disk"; return false; }
+    } else if (current != data) {
+        const bool present = fs::exists(backup, ec);
+        if (ec) { error = "cannot access MDF backup"; return false; }
+        if (!present) {
+            fs::create_directories(backup.parent_path(), ec);
+            if (ec || !write_file(backup, current, error)) {
+                if (ec) error = "cannot create MDF backup folder";
+                return false;
+            }
+        } else if (!fs::is_regular_file(backup, ec)) {
+            error = "invalid MDF backup";
+            return false;
+        }
     }
-    return removed;
-}
-
-std::string process_session() {
-    FILETIME created{}, exited{}, kernel{}, user{};
-    GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
-    const unsigned long long stamp = (static_cast<unsigned long long>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
-    return std::to_string(GetCurrentProcessId()) + "-" + std::to_string(stamp);
+    return current == data || write_file(full, data, error);
 }
 }

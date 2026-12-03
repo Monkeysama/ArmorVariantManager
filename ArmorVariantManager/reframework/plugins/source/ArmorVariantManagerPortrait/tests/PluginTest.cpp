@@ -102,33 +102,30 @@ int main(int argc, char** argv) {
                 local d, e = avm_portrait.read_game_file(bad)
                 assert(d == nil and e == 'path not allowed', bad)
             end
-            -- 覆盖：只覆盖已有文件；第一次留 .avm_bak（之后不动）；不许用重载副本的名字
-            assert(avm_portrait.game_file_exists('natives/STM/avm_test.mdf2.45') == true)
-            assert(avm_portrait.game_file_exists('natives/STM/none.mdf2.45') == false)
-            local ok, err = avm_portrait.write_game_file('natives/STM/none.mdf2.45', 'x')
-            assert(not ok and err == 'not found', 'never creates the original')
-            assert(avm_portrait.write_game_file('natives/STM/avm_test.mdf2.45', 'second'))
-            assert(avm_portrait.read_game_file('natives/STM/avm_test.mdf2.45') == 'second')
-            assert(avm_portrait.write_game_file('natives/STM/avm_test.mdf2.45', 'third'))
-            assert(avm_portrait.read_game_file('natives/STM/avm_test.mdf2.45') == 'third')
-            assert(not avm_portrait.write_game_file('natives/STM/avm_test_avmr1.mdf2.45', 'x'), 'reload copies are not originals')
-            assert(not avm_portrait.write_game_file('natives/../x.mdf2.45', 'x'))
-            -- 重载副本：只接受 _avmr<数字> 的名字，可以新建；清理时保留指定的那个，不指定则全删
-            assert(avm_portrait.write_reload_copy('natives/STM/avm_test_avmr1.mdf2.45', 'c1'))
-            assert(avm_portrait.write_reload_copy('natives/STM/avm_test_avmr2.mdf2.45', 'c2'))
-            assert(not avm_portrait.write_reload_copy('natives/STM/avm_test_copy.mdf2.45', 'x'))
-            assert(not avm_portrait.write_reload_copy('natives/STM/avm_test_avmr.mdf2.45', 'x'))
-            assert(avm_portrait.remove_reload_copies('natives/STM/avm_test.mdf2.45', 'natives/STM/avm_test_avmr2.mdf2.45') == 1)
-            assert(not avm_portrait.game_file_exists('natives/STM/avm_test_avmr1.mdf2.45'))
-            assert(avm_portrait.read_game_file('natives/STM/avm_test_avmr2.mdf2.45') == 'c2')
-            assert(avm_portrait.remove_reload_copies('natives/STM/avm_test.mdf2.45') == 1)
-            -- 进程标识：同一进程内不变，脚本重置后用来区分「上次启动」留下的副本
-            local session = avm_portrait.game_session()
-            assert(type(session) == 'string' and session:match('^%d+%-%d+$') and session == avm_bridge.game_session())
+            local path = 'natives/STM/avm_test.mdf2.45'
+            assert(avm_portrait.game_file_exists(path))
+            assert(not avm_portrait.game_file_exists('natives/STM/none.mdf2.45'))
+            assert(not avm_portrait.mdf_backup_changed(path))
+            assert(not avm_portrait.write_mdf_file('natives/STM/none.mdf2.45', '', 'x', false))
+            assert(not avm_portrait.write_mdf_file(path, 'stale', 'x', false))
+            assert(not avm_portrait.read_mdf_backup(path))
+            assert(avm_portrait.write_mdf_file(path, data, 'second', false))
+            assert(avm_portrait.mdf_has_backups() and avm_portrait.mdf_backup_changed(path))
+            assert(avm_portrait.read_mdf_backup(path) == data)
+            assert(avm_portrait.write_mdf_file(path, 'second', 'third', false))
+            assert(avm_portrait.read_game_file(path) == 'third')
+            assert(avm_portrait.read_mdf_backup(path) == data, 'the first original is preserved')
+            assert(not avm_portrait.write_mdf_file(path, 'third', 'fake backup', true))
+            assert(not avm_portrait.write_mdf_file('natives/../x.mdf2.45', '', 'x', false))
+            assert(avm_bridge.write_mdf_file(path, 'third', data, true))
+            assert(avm_portrait.read_game_file(path) == data)
+            assert(not avm_portrait.mdf_backup_changed(path))
+            assert(avm_portrait.write_reload_copy == nil and avm_portrait.game_session == nil)
         )");
         // 备份是第一次覆盖前的原文件，之后的覆盖不动它
         {
-            const std::wstring backup = file + L".avm_bak";
+            assert(GetFileAttributesW((file + L".avm_bak").c_str()) == INVALID_FILE_ATTRIBUTES);
+            const std::wstring backup = dir + L"/reframework/data/ArmorVariantManager/backup/mdf2/natives/STM/avm_test.mdf2.45";
             const HANDLE b = CreateFileW(backup.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
             assert(b != INVALID_HANDLE_VALUE);
             char got[16]{};
@@ -143,7 +140,7 @@ int main(int argc, char** argv) {
     }
     assert(errors == 0);
     std::puts("PASS: read_game_file reads natives/ mdf2 files only (binary safe, missing files reported, traversal / absolute / other types rejected)");
-    std::puts("PASS: write_game_file only overwrites existing mdf2 files and keeps the first original as .avm_bak; reload copies use _avmr<n> names and are cleaned up; game_session is stable within the process");
+    std::puts("PASS: guarded MDF overwrite, first original in the existing AVM backup directory, and exact restore");
     std::puts("PASS: standalone Lua registration, either bridge initialization order, external D2D ownership, one present/reset callback and Lua reset without the retired UI DLL");
     // 回调指针在 host 生命周期内有效；离线进程直接退出，不模拟运行中卸载插件。
 }

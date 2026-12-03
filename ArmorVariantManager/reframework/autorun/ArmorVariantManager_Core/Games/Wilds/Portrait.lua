@@ -2,10 +2,11 @@ local Portrait = {}
 local PortraitPreview = require("ArmorVariantManager_Core.Games.Wilds.PortraitPreview")
 
 -- 应用层拥有唯一预览；界面只提供可见状态和矩形，不负责注册或销毁游戏资源。
-function Portrait.new(config, should_show)
+function Portrait.new(config, should_show, sync_palette)
     local preview = PortraitPreview.new({
         camera_settings = config.portrait_camera,
         should_show = should_show,
+        sync_palette = sync_palette,
         log = function(message) if log and log.error then log.error("[AVM Portrait] " .. message) end end,
     })
     preview.set_enabled(config.portrait_enabled == true)
@@ -22,7 +23,7 @@ function Portrait.connect(config, environment)
     end
     local preview = Portrait.new(config, function()
         return not environment.suspended() and deadline > clock() and reff_visible()
-    end)
+    end, environment.sync_palette)
     preview.set_host("reff")
     local web = {}
     function web.snapshot()

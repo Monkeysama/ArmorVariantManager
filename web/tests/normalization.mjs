@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeDocumentation, normalizeImports, normalizeSnapshot } from '../src/snapshot.ts';
+import { normalizeDocumentation, normalizeImports, normalizePaletteParameters, normalizeSnapshot } from '../src/snapshot.ts';
 
 test('normalizes the REFramework empty-table shapes at the snapshot boundary', () => {
   for (const empty of [null, {}]) {
@@ -23,6 +23,21 @@ test('preserves material ownership and read-only state without requiring new fie
     { name: 'legacy', enabled: false, hidden: false, groups: [] }];
   const result = normalizeSnapshot({ groups: [], presets: [], parts: [{ index: 1, materials }] });
   assert.deepEqual(result.parts[0].materials, materials);
+});
+
+test('keeps tuning values and accepts both empty parameter list encodings', () => {
+  const body = { bodyId: 'armor', part: 0, material: 'cloth' };
+  for (const empty of [null, {}]) assert.deepEqual(normalizePaletteParameters({ ...body, params: empty }), { ...body, params: [] });
+  const palette = { editable: true, presets: { On: { 0: { cloth: { Tint: { x: 0 }, Rough: 0 } } } } };
+  assert.deepEqual(normalizeSnapshot({ groups: [], presets: [], parts: [], palette }).palette, palette);
+});
+
+test('normalizes SKS editor rows from Lua and preserves an explicit off option', () => {
+  const base = { groups: [], presets: [], parts: [] };
+  assert.equal(normalizeSnapshot(base).shapeKeys, undefined);
+  assert.deepEqual(normalizeSnapshot({ ...base, shapeKeys: { available: true, rows: null } }).shapeKeys.rows, []);
+  const shapeKeys = { available: true, editable: true, rows: [{ name: 'old', available: false, options: {}, option: 0 }] };
+  assert.deepEqual(normalizeSnapshot({ ...base, shapeKeys }).shapeKeys.rows, [{ name: 'old', available: false, options: [], option: 0 }]);
 });
 
 test('normalizes import lists and preserves display names, backup markers and exact action paths', () => {

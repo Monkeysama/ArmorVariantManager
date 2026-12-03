@@ -1,3 +1,5 @@
+local Palette = require("ArmorVariantManager_Core.Presets.Palette")
+
 -- mdf2（材质定义）文件的解析、原地改参数值，以及导出成 RE Mesh Editor 的材质预设。不依赖具体游戏。
 --
 -- 结构照 RE Mesh Editor 的 modules/mdf/file_re_mdf.py（NSA Cloud），支持 v19 及以后的格式：
@@ -248,48 +250,81 @@ function Mdf2.valid_name(name)
 end
 
 -- 把调色覆盖值原地写进 mdf2：只改参数值所在的字节，文件结构不变。
--- overrides = { [材质名] = { [参数] = 数字 | { x =, y =, z =, w = }（只写改过的分量） } }（预设 palette 字段里的一个部位）。
--- 返回新内容、写入的分量个数、解析结果、写到的参数 { [材质名] = { [参数] = true } }
-local COMP = { x = 0, y = 1, z = 2, w = 3 }
-function Mdf2.patch(data, version, overrides)
+-- Write only requested float/float4 components and reject an incomplete patch.
+function Mdf2.patch(data, version, material, overrides)
     local parsed = Mdf2.parse(data, version)
-    local writes, written = {}, {}
-    for _, mat in ipairs(parsed.materials) do
-        local ov = type(overrides) == "table" and overrides[mat.name]
-        if type(ov) == "table" then
-            for _, p in ipairs(mat.props) do
-                local o = ov[p.name]
-                local base = mat.prop_data + p.offset
-                local hit = false
-                if type(o) == "number" and p.count >= 1 then
-                    writes[#writes + 1] = { base, o }
-                    hit = true
-                elseif type(o) == "table" then
-                    for c, i in pairs(COMP) do
-                        if type(o[c]) == "number" and i < p.count then
-                            writes[#writes + 1] = { base + i * 4, o[c] }
-                            hit = true
-                        end
-                    end
-                end
-                if hit then
-                    written[mat.name] = written[mat.name] or {}
-                    written[mat.name][p.name] = true
-                end
-            end
+    local mat
+    for _, candidate in ipairs(parsed.materials) do
+        if candidate.name == material then
+            assert(not mat, "Duplicate MDF material: " .. material)
+            mat = candidate
         end
     end
-    table.sort(writes, function(a, b) return a[1] < b[1] end)
-    local out, at = {}, 0
-    for _, w in ipairs(writes) do
-        if w[1] >= at and w[1] + 4 <= #data then
-            out[#out + 1] = data:sub(at + 1, w[1])
-            out[#out + 1] = string.pack("<f", w[2])
-            at = w[1] + 4
+    assert(mat, "MDF material missing: " .. material)
+    local writes, matched, keys = {}, {}, {}
+    local function add(prop, index, value)
+        assert(Palette.finite(value), "Invalid MDF value: " .. prop.name)
+        if prop.values[index] ~= value then
+            writes[#writes + 1] = { mat.prop_data + prop.offset + (index - 1) * 4, value }
         end
+        keys[#keys + 1] = index == 1 and prop.count == 1 and prop.name
+            or (prop.name .. "." .. Palette.COMPONENTS[index])
+    end
+    for _, p in ipairs(mat.props) do
+        local value = overrides[p.name]
+        if value ~= nil then
+            assert(not matched[p.name], "Duplicate MDF parameter: " .. p.name)
+            matched[p.name] = true
+            if type(value) == "number" and p.count == 1 then add(p, 1, value)
+            elseif type(value) == "table" and p.count == 4 then
+                for key, index in pairs(Palette.COMPONENT_INDEX) do
+                    if value[key] ~= nil then add(p, index, value[key]) end
+                end
+            else error("MDF parameter type mismatch: " .. p.name) end
+        end
+    end
+    for name in pairs(overrides) do assert(matched[name], "MDF parameter missing: " .. name) end
+    table.sort(writes, function(left, right) return left[1] < right[1] end)
+    local out, at = {}, 0
+    for _, write in ipairs(writes) do
+        assert(write[1] >= at and write[1] + 4 <= #data, "Overlapping MDF parameters")
+        out[#out + 1] = data:sub(at + 1, write[1])
+        out[#out + 1] = string.pack("<f", write[2])
+        at = write[1] + 4
     end
     out[#out + 1] = data:sub(at + 1)
-    return table.concat(out), #writes, parsed, written
+    table.sort(keys)
+    return table.concat(out), keys
+end
+
+-- Only the float/float4 components whose saved defaults differ need a live write.
+function Mdf2.restore_values(current, backup, version)
+    local installed, original = Mdf2.parse(current, version), Mdf2.parse(backup, version)
+    local result = {}
+    for _, mat in ipairs(original.materials) do
+        local live = Mdf2.find(installed, mat.name)
+        if live then
+            local props, changed = {}, {}
+            for _, p in ipairs(live.props) do props[p.name] = p end
+            for _, p in ipairs(mat.props) do
+                local from = props[p.name]
+                if from and from.count == p.count and not Palette.RESERVED[p.name] then
+                    if p.count == 1 and Palette.finite(p.values[1]) and p.values[1] ~= from.values[1] then
+                        changed[p.name] = p.values[1]
+                    elseif p.count == 4 then
+                        local components = {}
+                        for key, index in pairs(Palette.COMPONENT_INDEX) do
+                            local value = p.values[index]
+                            if Palette.finite(value) and value ~= from.values[index] then components[key] = value end
+                        end
+                        if next(components) then changed[p.name] = components end
+                    end
+                end
+            end
+            if next(changed) then result[mat.name] = changed end
+        end
+    end
+    return result
 end
 
 -- 资源路径 → 游戏目录下的相对文件路径（natives/STM/<路径>.<版本>）
@@ -301,21 +336,8 @@ function Mdf2.file_path(resource_path, version)
     if not p:match("%.%d+$") then p = p .. "." .. tostring(version) end
     return "natives/STM/" .. p
 end
--- 相对文件路径 → 资源路径（去掉 natives/STM/ 和版本号）
-function Mdf2.resource_path(rel)
-    return (rel:gsub("^[Nn][Aa][Tt][Ii][Vv][Ee][Ss]/[Ss][Tt][Mm]/", ""):gsub("%.%d+$", ""))
-end
 function Mdf2.version_of(rel)
-    return tonumber(type(rel) == "string" and rel:match("%.[Mm][Dd][Ff]2%.(%d+)$") or nil)
-end
-
--- 重载副本：同一路径的资源引擎会缓存，文件改了也不会重新读，所以写一份 <名字>_avmr<数字>.mdf2.<版本> 再加载它
-function Mdf2.original_rel(rel)
-    if type(rel) ~= "string" then return nil end
-    return (rel:gsub("_avmr%d+(%.[Mm][Dd][Ff]2%.%d+)$", "%1"))
-end
-function Mdf2.reload_rel(original, n)
-    return (original:gsub("(%.[Mm][Dd][Ff]2%.%d+)$", "_avmr" .. tostring(n) .. "%1"))
+    return tonumber(type(rel) == "string" and rel:lower():match("%.mdf2%.(%d+)$") or nil)
 end
 
 return Mdf2
