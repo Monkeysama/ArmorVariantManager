@@ -132,6 +132,34 @@ function Writer.new(deps)
 
     function writer.active(actor) return actors[actor] ~= nil end
 
+    -- 预览副本与来源使用同一材质布局。只跟踪调色接管的参数，接管结束后再同步一次还原值。
+    function writer.sync_preview(source, copy, pending)
+        local slots
+        for _, meshes in pairs(actors) do
+            if meshes[source] then slots = meshes[source].slots; break end
+        end
+        if not slots and not pending then return end
+        pending = pending or {}
+        for index, slot in pairs(slots or {}) do
+            local vars = pending[index] or {}
+            for name in pairs(slot.original) do vars[name] = slot.vars[name] end
+            pending[index] = vars
+        end
+        for index, vars in pairs(pending) do
+            local slot = slots and slots[index]
+            for name, var in pairs(vars) do
+                local value, current = Writer.read(source, index, var), Writer.read(copy, index, var)
+                if value ~= nil and current ~= nil then
+                    local ok, result = true, nil
+                    if not same(current, value) then ok, result = pcall(write, copy, index, var, value) end
+                    if ok and result ~= false and not (slot and slot.original[name]) then vars[name] = nil end
+                end
+            end
+            if not next(vars) then pending[index] = nil end
+        end
+        return next(pending) and pending or nil
+    end
+
     function writer.begin(actor)
         for _, state in pairs(actors[actor] or {}) do state.seen = false end
     end

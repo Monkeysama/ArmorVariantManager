@@ -8,7 +8,7 @@ function Adapter.new(deps)
     local writer = deps.writer or Writer.new({valid=function(mesh)
         return not sdk or sdk.is_managed_object(mesh)
     end})
-    local self = { writer = writer }
+    local self = { writer = writer, sync_preview = writer.sync_preview }
 
     local function meshes_of(character, slot, objects, part, part_data)
         local index = tonumber(part)

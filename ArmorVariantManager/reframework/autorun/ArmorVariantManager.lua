@@ -121,6 +121,7 @@ app.shape_keys = require("ArmorVariantManager_Core.Runtime.ShapeKeyLink").new()
 if game.wilds then
     app.portrait, app.preview = require(game.prefix .. "Portrait").connect(global_config, {
         suspended=runtime.is_suspended,
+        sync_palette=application.palette.sync_preview,
     })
 else
     app.game_options = require(game.prefix .. "Options").new(global_config, runtime, T, app.save_global_settings)

@@ -1,4 +1,5 @@
-package.path = "ArmorVariantManager/reframework/autorun/?.lua;" .. package.path
+local autorun = arg[1] or "ArmorVariantManager/reframework/autorun"
+package.path = autorun .. "/?.lua;" .. package.path
 local S = dofile("tests/support.lua")
 local Fixture = dofile("tests/app_fixture.lua")
 local Palette = require("ArmorVariantManager_Core.Presets.Palette")
@@ -171,6 +172,113 @@ assert(lookups == before_release, "releasing the last override does not scan any
 local Compose = require("ArmorVariantManager_Core.Presets.Compose")
 S.equal(Compose.merge_into({}, armor_config.presets.Base), {}, "palette is not a visibility part")
 adapter.reset()
+
+-- 预览从独立副本的默认材质开始，在原生确认网格有效后同步实际运行值。
+do
+    local Model = require("ArmorVariantManager_Core.Games.Wilds.PortraitModel")
+    local live, copy, remote = mesh({"cloth"}), nil, mesh({"cloth"})
+    local runtime = WildsPalette.new({writer=writer, meshes={
+        part_meshes=function(actor) return {actor.mesh} end,
+    }})
+    local hunter, other = {mesh=live}, {mesh=remote}
+    local base, alternate = with({Tint={x=0.2}, Rough=0.75}), with({Tint={y=0.3}})
+    local presets = {default_preset="Base", presets={Base=base, Alternate=alternate, Plain={}}}
+    local context = {key="hunter", groups={}}
+    local function apply() runtime.apply(hunter, "armor", nil, context, presets) end
+    local now, pose_result = 0, 0
+    local calls, copy_rejects = 0, false
+    local function create_copy()
+        copy = mesh({"cloth"})
+        local raw_call = copy.call
+        function copy:call(method, ...)
+            calls = calls + 1
+            if copy_rejects and method == "setMaterialFloat" then return false end
+            return raw_call(self, method, ...)
+        end
+    end
+    local model = Model.new({clock=function() return now end, sync_palette=runtime.sync_preview,
+        bridge=function() return {
+            portrait_pose_version=function() return 3 end,
+            portrait_pose_bind=function() return 0 end,
+            portrait_pose_sync=function() return pose_result end,
+            portrait_pose_clear=function() end,
+            portrait_pose_error=function() return "" end,
+        } end,
+        adapter={
+            inventory=function() return {{source=hunter.mesh}}, tostring(hunter.mesh) end,
+            create=function() return {valid=true} end,
+            disable=function() end, enable=function() end, light=function() end,
+            clone=function(object, entry)
+                create_copy()
+                entry.copy, entry.copy_mesh = object, copy
+            end,
+            batch=function() end, offset=function() return 0, 0, 0 end,
+            valid=function(object) return object.valid end,
+            destroy=function(object) object.valid = false end,
+        },
+    })
+    local function frame()
+        apply()
+        now = now + 0.05
+        assert(model.sync(context))
+    end
+    local function compare(rough, color)
+        assert(live.materials[0].values[2] == rough and copy.materials[0].values[2] == rough,
+            "preview must match the live float")
+        S.equal(tint(live), color)
+        S.equal(tint(copy), color, "preview must match all four live components")
+    end
+    -- 先在猎人身上生效，再打开全身预览；另一位猎人同名材质的值不应串过来。
+    runtime.apply(other, "armor", nil, {groups={}}, {default_preset="Other", presets={Other=with({Rough=0.95})}})
+    apply()
+    assert(model.current(context))
+    compare(0.75, {0.2, 1, 1, 1})
+    local before = copy.writes
+    frame()
+    assert(copy.writes == before, "an unchanged parameter is not rewritten")
+    local edit_context = {id="armor", group="", selected="Base", config=presets}
+    local editor = ReffPalette.new({set=function(name, part, material, param, value, component, _, replace)
+        return Palette.set(presets.presets[name], part, material, param, value, component, replace)
+    end})
+    local request = {group="",preset="Base",part=0,material="cloth",param="Tint",
+        materialEditing=true,value={x=0.4,z=0.6}}
+    assert(editor.action(request, edit_context))
+    live.materials[0].values[1].w = 0.7
+    frame(); compare(0.75, {0.4, 1, 0.6, 0.7})
+    assert(editor.undo(request, edit_context))
+    frame(); compare(0.75, {0.2, 1, 1, 0.7})
+    request.value = nil
+    assert(editor.action(request, edit_context))
+    frame(); compare(0.75, {1, 1, 1, 0.7})
+    assert(editor.undo(request, edit_context))
+    frame(); compare(0.75, {0.2, 1, 1, 0.7})
+
+    context.groups[""] = "Alternate"
+    copy_rejects = true
+    frame()
+    assert(live.materials[0].values[2] == 0.5 and copy.materials[0].values[2] == 0.75)
+    copy_rejects = false
+    frame(); compare(0.5, {1, 0.3, 1, 0.7})
+    context.groups[""] = "Plain"
+    frame(); compare(0.5, {1, 1, 1, 0.7})
+    calls = 0
+    frame()
+    assert(calls == 0, "releasing the last override stops preview material calls")
+
+    -- 换装先停掉旧副本。新副本只同步新的网格及其当前覆盖。
+    context.groups[""] = "Base"
+    live = mesh({"cloth"})
+    hunter.mesh = live
+    apply()
+    pose_result = 1
+    assert(not model.sync(context) and calls == 0, "a native rebuild must not write to the old copy")
+    assert(not model.current(context))
+    pose_result = 0
+    assert(model.current(context))
+    compare(0.75, {0.2, 1, 1, 1})
+    model.shutdown()
+    writer.reset()
+end
 
 -- 业务接口：写盘失败恢复原值；不支持调色的后端拒绝；覆盖保存沿用调色。
 for _, game in ipairs({"Wilds", "Rise"}) do

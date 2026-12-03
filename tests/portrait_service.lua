@@ -42,10 +42,13 @@ preview.set_host=function(value) host=value end
 preview.set_rectangle=function(value) rectangle=value end
 preview.enabled,preview.status=true,"preview_live"
 visible=false
+local function sync_palette() end
 local shared,web=Portrait.connect(config,{
     clock=function() return now end,suspended=function() return suspended end,
+    sync_palette=sync_palette,
 })
 assert(shared==preview and created==3 and not preview.deps.should_show())
+assert(preview.deps.sync_palette==sync_palette)
 assert(web.action({visible=true}).available and host=="reff" and rectangle.w==330)
 web.action({visible=true,width=280,height=680})
 assert(rectangle.w==280 and rectangle.h==680,"Web canvas dimensions were discarded")
