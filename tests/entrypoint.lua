@@ -716,6 +716,16 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             assert(rough[0]==0.75 and rough[1]==0.5,"the active preset's override reaches the mesh")
             local list=send("material-params",{part=0,material="cloth"})
             S.equal(list.params,{{name="Rough",type="float",value=0.75,original=0.5}})
+            local steps=snapshot().palette.undoCount
+            current=send("material-param",{materialEditing=true,preset="Tinted",group="",part=0,material="cloth",param="Rough",value=0.8})
+            assert(current.materialEditing and current.palette.undoCount==steps+1)
+            frames[1]()
+            assert(rough[0]==0.8,"editing applies without a separate save")
+            current=send("material-undo",{materialEditing=true,preset="Tinted",group=""})
+            assert(current.materialEditing and current.palette.undoCount==steps)
+            frames[1]()
+            assert(rough[0]==0.75 and data["ArmorVariantManager/armor.json"].presets.Tinted.palette["0"].cloth.Rough==0.75,
+                "undo restores the actual mesh and the saved value")
             send("material-param",{preset="Tinted",group="",part=0,material="cloth",param="Rough"})
             frames[1]()
             assert(rough[0]==0.5,"a released override restores the original")

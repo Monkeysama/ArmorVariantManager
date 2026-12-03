@@ -5,7 +5,7 @@ import type { Part, Material, Perform, Snapshot } from './types';
 import type { Translate } from './i18n';
 
 const props = defineProps<{ snapshot: Snapshot; busy: boolean; perform: Perform; t: Translate; part: Part; query: string;
-  canTune: boolean; tuning: string | null;
+  paletteMode: boolean; canTune: boolean; tuning: string | null;
 }>();
 const emit = defineEmits<{ tune: [material: string] }>();
 
@@ -60,7 +60,7 @@ function partId(label: string) {
       ><span class="id-tag">{{ partId(part.label) }}</span>
     </button>
     <div v-show="!collapsed">
-      <div class="part-controls">
+      <div v-if="!paletteMode" class="part-controls">
         <div class="bulk-actions">
           <ElButton text :disabled="disabled || !editableMaterials.length" @click="bulk(false)">{{ t('all') }}</ElButton>
           <ElButton text :disabled="disabled || !editableMaterials.length" @click="bulk(true)">{{ t('invert') }}</ElButton>
@@ -84,11 +84,9 @@ function partId(label: string) {
           class="material-row"
           :class="{ 'globally-hidden': material.hidden && !snapshot.selectionMode }"
         >
-          <div v-if="canTune && editable(material)" class="material-picker">
-            <ElCheckbox :model-value="checked(material)" :disabled="disabled" :aria-label="t('paletteVisibility') + ' · ' + material.name"
-              @change="(value: boolean | string | number) => toggle(material, !!value)" />
+          <div v-if="paletteMode" class="material-picker">
             <button class="material-name" type="button" :title="material.name" :aria-pressed="tuning === material.name"
-              :disabled="disabled" @click="emit('tune', material.name)">{{ material.name }}</button>
+              :disabled="!canTune || !part.available" @click="emit('tune', material.name)">{{ material.name }}</button>
           </div>
           <ElCheckbox v-else :model-value="checked(material)" :disabled="disabled || !editable(material)"
             @change="(value: boolean | string | number) => toggle(material, !!value)">

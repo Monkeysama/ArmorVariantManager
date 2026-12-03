@@ -202,8 +202,8 @@ function ReffApp.new(app)
             local size = imgui.get_display_size and imgui.get_display_size()
             return size and size.y > 0 and size.y or nil
         end,
-        parts=function(current)
-            return reff_parts.snapshot(current,workspace.get_effective_group_presets(current.id,current.character))
+        parts=function(current, all_materials)
+            return reff_parts.snapshot(current,workspace.get_effective_group_presets(current.id,current.character),all_materials)
         end,
         main_label=function() return T("main_list") end,
         language=function() return global_config.language end,
@@ -292,6 +292,7 @@ function ReffApp.new(app)
             end,
             restore=function(_,current) return app.restore_config_from_backup(current.id) end,
             ["material-param"]=palette and palette.action or nil,
+            ["material-undo"]=palette and palette.undo or nil,
             ["dismiss-backup"]=function(_,current)
                 config_session.dismiss(current.id)
                 return true

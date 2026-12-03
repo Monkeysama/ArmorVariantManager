@@ -229,7 +229,7 @@ local reff = ReffPalette.new({
 local context = {id="armor", config=config, group="First", suspended=false}
 S.equal(reff.snapshot(context).presets, {On={["0"]={cloth={Tint={y=0.5}}}}, Off={["0"]={cloth={Rough=0.9}}}})
 context.suspended = true
-S.equal(reff.snapshot(context), {editable=false, presets={}})
+S.equal(reff.snapshot(context), {editable=false, presets={}, undoCount=0})
 context.suspended = false
 assert(reff.action({preset="On", group="First", part=0, material="cloth", param="Rough", value=0.4}, context))
 S.equal(writes_seen[1], {"On", "0", "cloth", "Rough", 0.4, nil, "armor"})
@@ -256,6 +256,45 @@ S.equal(controller.action({kind="material-params", bodyId="armor", part=1, mater
     {bodyId="armor",part=1,material="cloth",params={{name="1:cloth"}}})
 S.equal(controller.action({kind="material-params", bodyId="old", part=1, material="cloth"}).params, {},
     "stale equipment reads nothing")
+
+-- 按步撤销恢复上一次的精确覆盖，成功落盘后才移动历史。
+do
+    local precise = 0.123456789
+    local preset = {palette={["0"]={cloth={Tint={x=precise}}}}}
+    local other = {}
+    local failed = false
+    local app = Fixture.new("Wilds", {backend={palette={},save=function()
+        return not failed, failed and "disk full" or nil
+    end}})
+    local config = {presets={On=preset, Off=other}}
+    app.workspace.config = config
+    local ui = app.workspace.state
+    ui.group, ui.body_id = "", "armor"
+    local ctx = {id="armor", group="", selected="On", config=config}
+    local editor = ReffPalette.new({set=app.set_preset_material_param})
+    local change = {group="",preset="On",part=0,material="cloth",param="Tint",materialEditing=true}
+    change.value = {y=0.42}
+    assert(editor.action(change,ctx))
+    assert(editor.snapshot(ctx).undoCount==1)
+    assert(editor.action(change,ctx) and editor.snapshot(ctx).undoCount==1, "no-op isn't an undo step")
+    change.value = nil
+    assert(editor.action(change,ctx) and not preset.palette)
+    assert(editor.snapshot(ctx).undoCount==2)
+    failed = true
+    assert(not editor.undo(change,ctx))
+    assert(not preset.palette and editor.snapshot(ctx).undoCount==2)
+    failed = false
+    assert(editor.undo(change,ctx))
+    S.equal(preset.palette["0"].cloth.Tint,{x=precise,y=0.42})
+    assert(editor.undo(change,ctx))
+    S.equal(preset.palette["0"].cloth.Tint,{x=precise})
+    assert(editor.snapshot(ctx).undoCount==0)
+    change.value = {z=0.8}
+    assert(editor.action(change,ctx))
+    ctx.selected="Off"
+    assert(editor.snapshot(ctx).undoCount==0 and not editor.undo(change,ctx))
+    assert(not editor.action(change,ctx), "stale editor cannot add an untracked step to another preset")
+end
 
 -- 原生编辑器在展开时按需读取；读写均使用真实应用接口。
 do

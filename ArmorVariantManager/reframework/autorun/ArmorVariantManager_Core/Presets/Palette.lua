@@ -47,10 +47,17 @@ function Palette.read(preset)
     return result
 end
 
+function Palette.value(preset, part, material, param)
+    local field = is_table(preset) and preset[Palette.FIELD]
+    local materials = is_table(field) and field[part]
+    local params = is_table(materials) and materials[material]
+    return clean_value(is_table(params) and params[param])
+end
+
 -- 设置一项覆盖。component 为 nil 时 value 是 float 数值，或 { x..w } 中要改的分量；
 -- component 为 "x".."w" 时只改这个分量。value 为 nil 时取消（component 为 nil 时取消整个参数）。
--- 返回 changed, reason；取消后清空的层级一并删除，最终没有覆盖时删除整个字段。
-function Palette.set(preset, part, material, param, value, component)
+-- replace 供撤销使用，恢复已保存的精确分量。返回 changed, reason。
+function Palette.set(preset, part, material, param, value, component, replace)
     if not is_table(preset) then return false, "预设不存在" end
     if not (name(part) and name(material) and name(param)) then return false, "材质参数无效" end
     if Palette.RESERVED[param] then return false, "该参数由其他功能每帧写入，不能覆盖" end
@@ -79,13 +86,17 @@ function Palette.set(preset, part, material, param, value, component)
         if next_value[component] == round(value) then return false end
         next_value[component] = round(value)
     elseif finite(value) then
-        if current == round(value) then return false end
-        next_value = round(value)
+        next_value = replace and value or round(value)
+        if current == next_value then return false end
     else
         local components = clean_value(value)
         if not components then return false, "数值无效" end
         next_value = is_table(current) and current or {}
-        for key, item in pairs(components) do next_value[key] = round(item) end
+        if replace then
+            for _, key in ipairs(Palette.COMPONENTS) do next_value[key] = components[key] end
+        else
+            for key, item in pairs(components) do next_value[key] = round(item) end
+        end
     end
     if not field then field = {}; preset[Palette.FIELD] = field end
     field[part] = is_table(field[part]) and field[part] or {}

@@ -3,7 +3,7 @@ import { computed, shallowRef, watch } from 'vue';
 import { ElButton, ElInput } from '@reff/ui';
 import PaletteParameterRow from './PaletteParameterRow.vue';
 import type { Translate } from './i18n';
-import type { PaletteComponent, PaletteParameter, PaletteTarget, PaletteValue, PaletteValues, Perform } from './types';
+import type { PaletteAction, PaletteParameter, PaletteTarget, PaletteValue, PaletteValues } from './types';
 
 const props = defineProps<{
   target: PaletteTarget;
@@ -11,9 +11,10 @@ const props = defineProps<{
   group: string;
   preset: string;
   values?: PaletteValues;
+  undoCount: number;
   busy: boolean;
   load: (target: PaletteTarget) => Promise<PaletteParameter[]>;
-  perform: Perform;
+  perform: (action: PaletteAction) => Promise<boolean>;
   t: Translate;
 }>();
 const emit = defineEmits<{ back: [] }>();
@@ -43,11 +44,14 @@ watch([() => props.target, () => attempts.value], async ([target], _, onCleanup)
   }
 }, { immediate: true });
 
-function save(param: string, value?: PaletteValue, component?: PaletteComponent) {
+function save(param: string, value?: PaletteValue) {
   return props.perform({
     kind: 'material-param', ...props.target, group: props.group, preset: props.preset, param,
-    ...(component ? { component } : {}), ...(value !== undefined ? { value } : {}),
+    ...(value !== undefined ? { value } : {}),
   });
+}
+function undo() {
+  return props.perform({ kind: 'material-undo', bodyId: props.target.bodyId, group: props.group, preset: props.preset });
 }
 </script>
 
@@ -58,7 +62,11 @@ function save(param: string, value?: PaletteValue, component?: PaletteComponent)
         <h2>{{ target.material }}</h2>
         <p>{{ t('palettePreset') }} <strong>{{ preset }}</strong><span v-if="partLabel"> · {{ partLabel.split(' [')[0] }}</span></p>
       </div>
-      <ElButton text :disabled="busy" @click="emit('back')">{{ t('paletteBack') }}</ElButton>
+      <div class="palette-history">
+        <span role="status" class="count">{{ t('paletteHistory') }} {{ undoCount }}</span>
+        <ElButton :disabled="!undoCount" @click="undo">{{ t('paletteUndo') }}</ElButton>
+        <ElButton text :disabled="busy" @click="emit('back')">{{ t('paletteBack') }}</ElButton>
+      </div>
     </header>
     <p v-if="loading" class="palette-note" role="status">{{ t('paletteLoading') }}</p>
     <div v-else-if="error" class="palette-error" role="alert">
@@ -73,7 +81,7 @@ function save(param: string, value?: PaletteValue, component?: PaletteComponent)
       </div>
       <div class="palette-scroll">
         <PaletteParameterRow v-for="param in params" v-show="matches(param)" :key="param.name" :param="param"
-          :override="values?.[param.name]" :busy="busy" :save="(value, component) => save(param.name, value, component)" :t="t" />
+          :override="values?.[param.name]" :save="value => save(param.name, value)" :t="t" />
         <p v-if="!count" class="palette-note" role="status">{{ t('paletteNoMatches') }}</p>
       </div>
     </template>
@@ -93,5 +101,10 @@ function save(param: string, value?: PaletteValue, component?: PaletteComponent)
 .palette-error { overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .palette-scroll { max-height: 56vh; }
+}
+.palette-history { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; }
+@container (max-width: 30em) {
+  .palette-heading { flex-wrap: wrap; }
+  .palette-history { justify-content: flex-start; }
 }
 </style>

@@ -29,6 +29,7 @@ const heightUnavailableReason = computed(() => {
 });
 const filter = computed(() => query.value.trim().toLowerCase());
 const shown = computed(() => {
+  if (props.paletteMode !== !!props.snapshot.materialEditing) return [];
   return props.snapshot.parts.filter(
     (part) =>
       (selectedIndex.value === null || part.index === selectedIndex.value) &&
@@ -39,7 +40,7 @@ watch([() => props.canTune, () => props.tuning, shown], () => {
   if (!props.canTune || props.tuning) return;
   for (const part of shown.value) {
     if (!part.available) continue;
-    const first = part.materials.find(material => material.editable !== false && material.name.toLowerCase().includes(filter.value));
+    const first = part.materials.find(material => material.name.toLowerCase().includes(filter.value));
     if (first) {
       emit('tune', part.index, first.name);
       return;
@@ -49,7 +50,7 @@ watch([() => props.canTune, () => props.tuning, shown], () => {
 </script>
 <template>
   <section class="materials-pane">
-    <p v-if="paletteMode && snapshot.bodyId && !snapshot.selectionMode && !canTune" class="group-caption" role="status">{{ t('paletteChoosePreset') }}</p>
+    <p v-if="paletteMode && snapshot.materialEditing && snapshot.bodyId && !canTune" class="group-caption" role="status">{{ t('paletteChoosePreset') }}</p>
     <ElInput v-model="query" clearable :aria-label="t('search')" :placeholder="t('search')" />
     <nav class="part-list" :aria-label="t('parts')">
       <button class="part-row" :aria-pressed="selectedIndex === null" @click="selectedIndex = null">{{ t('allParts') }}</button>
@@ -73,7 +74,7 @@ watch([() => props.canTune, () => props.tuning, shown], () => {
         :busy="busy"
         :perform="perform"
         :t="t"
-        :can-tune="canTune"
+        :palette-mode="paletteMode" :can-tune="canTune"
         :tuning="tuning?.part === p.index ? tuning.material : null"
         @tune="emit('tune', p.index, $event)"
       />

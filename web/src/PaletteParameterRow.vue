@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, useId } from 'vue';
+import { computed, onBeforeUnmount, shallowRef, useId } from 'vue';
 import { ElButton, ElColorPicker } from '@reff/ui';
 import type { Translate } from './i18n';
 import type { PaletteComponent, PaletteParameter, PaletteValue } from './types';
@@ -7,8 +7,7 @@ import type { PaletteComponent, PaletteParameter, PaletteValue } from './types';
 const props = defineProps<{
   param: PaletteParameter;
   override?: PaletteValue;
-  busy: boolean;
-  save: (value?: PaletteValue, component?: PaletteComponent) => Promise<boolean>;
+  save: (value?: PaletteValue) => Promise<boolean>;
   t: Translate;
 }>();
 const id = useId();
@@ -16,7 +15,16 @@ const rgbComponents = ['x', 'y', 'z'] as const;
 const components = [...rgbComponents, 'w'] as const;
 const drafts = shallowRef<Partial<Record<'scalar' | PaletteComponent, string>>>({});
 const invalid = shallowRef(false);
-const edited = computed(() => Object.keys(drafts.value).length > 0);
+const failed = shallowRef(false);
+let timer: number | undefined;
+let sending: typeof drafts.value | undefined;
+let queued = false;
+let disposed = false;
+
+onBeforeUnmount(() => {
+  disposed = true;
+  window.clearTimeout(timer);
+});
 const entries = computed(() => {
   const baseline = props.param.original ?? props.param.value;
   if (props.param.type === 'float') return [{ key: 'scalar' as const, component: undefined,
@@ -40,6 +48,7 @@ function chooseColor(value: string | null) {
   });
   drafts.value = next;
   invalid.value = false;
+  void submit(true);
 }
 function label(component?: PaletteComponent) {
   return component ? props.param.name + ' ' + component.toUpperCase() : props.param.name;
@@ -49,45 +58,68 @@ function formatValue(value?: number) {
 }
 function change(key: 'scalar' | PaletteComponent, event: Event) {
   invalid.value = false;
+  failed.value = false;
   drafts.value = { ...drafts.value, [key]: (event.target as HTMLInputElement).value };
+  window.clearTimeout(timer);
+  timer = window.setTimeout(() => { void submit(); }, 240);
 }
-async function submit() {
-  if (props.busy || !edited.value) return;
+async function submit(final = false) {
+  window.clearTimeout(timer);
+  if (disposed) return;
+  if (sending) { queued ||= drafts.value !== sending; return; }
+  const submitted = drafts.value;
+  if (!Object.keys(submitted).length) return;
   const values: Partial<Record<PaletteComponent, number>> = {};
   let scalar: number | undefined;
   for (const entry of entries.value) {
-    const text = drafts.value[entry.key];
+    const text = submitted[entry.key]?.trim();
     if (text === undefined) continue;
-    const value = text.trim() ? Number(text) : NaN;
+    // 等待小数点或指数后面的数字，避免按键进行到一半时替换输入。
+    if (!final && !/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) return;
+    const value = text ? Number(text) : NaN;
     if (!Number.isFinite(value) || Math.abs(value) > 3.4028234663852886e38) {
-      invalid.value = true;
+      invalid.value = final;
       return;
     }
     if (entry.component) values[entry.component] = value;
     else scalar = value;
   }
-  if (await props.save(scalar ?? values)) drafts.value = {};
+  sending = submitted;
+  failed.value = !(await props.save(scalar ?? values));
+  sending = undefined;
+  if (!failed.value) {
+    const remaining = { ...drafts.value };
+    for (const entry of entries.value) {
+      if (remaining[entry.key] === submitted[entry.key]) delete remaining[entry.key];
+    }
+    drafts.value = remaining;
+  }
+  if (queued) {
+    queued = false;
+    void submit();
+  }
 }
-async function remove(key: 'scalar' | PaletteComponent, component?: PaletteComponent) {
-  if (!(await props.save(undefined, component))) return;
-  const remaining = { ...drafts.value };
-  delete remaining[key];
-  drafts.value = remaining;
+async function remove() {
+  window.clearTimeout(timer);
+  queued = false;
+  const submitted = drafts.value;
+  if (!(await props.save())) return;
+  if (drafts.value === submitted) drafts.value = {};
   invalid.value = false;
+  failed.value = false;
 }
 </script>
 
 <template>
-  <form class="palette-parameter" :class="{ 'has-color': param.type === 'float4' }" :aria-labelledby="id + '-name'" @submit.prevent="submit">
+  <form class="palette-parameter" :class="{ 'has-color': param.type === 'float4' }" :aria-labelledby="id + '-name'" @submit.prevent="submit(true)">
     <div class="parameter-name">
       <strong :id="id + '-name'">{{ param.name }}</strong>
-      <ElButton v-if="edited" native-type="submit" :disabled="busy">{{ t('applyValue') }}</ElButton>
     </div>
     <div class="parameter-values" :class="{ 'parameter-vector': param.type === 'float4' }">
       <div v-if="param.type === 'float4'" class="parameter-color">
         <ElColorPicker class="parameter-swatch" :model-value="color" color-format="hex" append-to=".avm"
           popper-class="palette-color-popover" :persistent="false"
-          :aria-label="t('paletteColor') + ' · ' + param.name" :disabled="busy" @change="chooseColor" />
+          :aria-label="t('paletteColor') + ' · ' + param.name" @change="chooseColor" />
         <label :for="id + '-x'">X</label>
       </div>
       <div v-for="entry in entries" :key="entry.key" class="parameter-value" :class="{ overridden: entry.saved !== undefined }">
@@ -95,26 +127,28 @@ async function remove(key: 'scalar' | PaletteComponent, component?: PaletteCompo
         <div class="parameter-input">
           <input :id="id + '-' + entry.key" type="text" inputmode="decimal" spellcheck="false"
             :aria-label="label(entry.component)" :aria-invalid="invalid && drafts[entry.key] !== undefined ? true : undefined"
-            :disabled="busy" :value="drafts[entry.key] ?? formatValue(entry.saved ?? entry.baseline)"
-            @input="change(entry.key, $event)" />
-          <button v-if="entry.saved !== undefined" type="button" class="parameter-reset" :disabled="busy"
-            :aria-label="t('paletteRemove') + ' · ' + label(entry.component)" :title="t('paletteRemove')"
-            @click="remove(entry.key, entry.component)">
-            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6 3 3 6l3 3M3 6h6a3.2 3.2 0 0 1 0 6H7" />
-            </svg>
-          </button>
+            :value="drafts[entry.key] ?? formatValue(entry.saved ?? entry.baseline)"
+            @input="change(entry.key, $event)" @blur="submit(true)" @keydown.enter.prevent="submit(true)" />
         </div>
       </div>
     </div>
+    <div class="parameter-actions">
+      <button v-if="override !== undefined" type="button" class="parameter-reset"
+        :aria-label="t('paletteRemove') + ' · ' + param.name" :title="t('paletteRemove')" @click="remove">
+        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 3 3 6l3 3M3 6h6a3.2 3.2 0 0 1 0 6H7" />
+        </svg>
+      </button>
+    </div>
     <p v-if="invalid" class="parameter-error" role="alert">{{ t('validNumber') }}</p>
+    <div v-else-if="failed" class="parameter-error"><ElButton text @click="submit(true)">{{ t('paletteRetryEdit') }}</ElButton></div>
   </form>
 </template>
 
 <style scoped>
 .palette-parameter { --palette-swatch-size: min(var(--avm-control-height), 2em);
   --palette-leading: calc(var(--palette-swatch-size) + 1.4em + 7px);
-  display: grid; grid-template-columns: minmax(8em, 35%) minmax(0, 1fr); min-height: 38px;
+  display: grid; grid-template-columns: minmax(8em, 35%) minmax(0, 1fr) 1.8em; min-height: 38px;
   align-items: center; padding: 5px 0; gap: 6px 12px; border-bottom: 1px solid var(--avm-line); }
 .parameter-name { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; min-width: 0; overflow-wrap: anywhere; }
 .parameter-name strong { font-weight: 500; }
@@ -134,13 +168,15 @@ async function remove(key: 'scalar' | PaletteComponent, component?: PaletteCompo
 .overridden input { font-weight: 600; }
 .parameter-input input { flex: 1; width: 0; min-width: 0; min-height: var(--avm-control-height); border: 0;
   padding-inline: 5px; color: var(--avm-ink); background: transparent; outline: 0; }
-.parameter-reset { display: grid; place-items: center; padding: 0 3px; border: 0; border-inline-start: 1px solid var(--avm-line);
-  background: transparent; color: var(--avm-ink); }
-.parameter-reset:hover:not(:disabled) { background: var(--avm-active); }
+.parameter-actions { align-self: start; }
+.parameter-reset { display: grid; place-items: center; width: 100%; min-height: var(--avm-control-height); padding: 0;
+  border: 1px solid var(--avm-line); border-radius: 2px; background: transparent; color: var(--avm-ink); }
+.parameter-reset:hover { background: var(--avm-raised); }
 .parameter-reset svg { width: 1em; height: 1em; }
 .parameter-error { grid-column: 1 / -1; margin: 0; font-size: var(--reff-font-size-xs, 12px); }
 @container (max-width: 33em) {
-  .palette-parameter { grid-template-columns: minmax(0, 1fr); }
+  .palette-parameter { grid-template-columns: minmax(0, 1fr) 1.8em; }
+  .parameter-name { grid-column: 1 / -1; }
   .parameter-name { justify-content: space-between; }
   .has-color .parameter-name { padding-inline-end: 0; }
   .parameter-values { margin-inline-start: var(--palette-leading); }
@@ -149,7 +185,8 @@ async function remove(key: 'scalar' | PaletteComponent, component?: PaletteCompo
   .parameter-vector { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 500px) {
-  .palette-parameter { grid-template-columns: minmax(0, 1fr); }
+  .palette-parameter { grid-template-columns: minmax(0, 1fr) 1.8em; }
+  .parameter-name { grid-column: 1 / -1; }
   .has-color .parameter-name { padding-inline-end: 0; }
   .parameter-values { margin-inline-start: var(--palette-leading); }
   .parameter-vector { grid-template-columns: repeat(2, minmax(0, 1fr)); }

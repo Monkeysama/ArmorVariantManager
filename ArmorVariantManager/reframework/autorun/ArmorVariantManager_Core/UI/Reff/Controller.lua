@@ -6,9 +6,12 @@ Controller.theme = Settings.panel_theme
 
 function Controller.new(deps)
     local controller = {}
-    function controller.snapshot()
+    function controller.snapshot(request)
         local context = deps.context()
+        local material_editing = deps.palette and not context.selecting
+            and type(request) == "table" and request.materialEditing == true
         local snapshot = {
+            materialEditing=material_editing or nil,
             game=deps.game, version=deps.version, bodyId=context.id or "", weapon=context.weapon,
             gameDisplayHeight=deps.display_height and deps.display_height(),
             suspended=context.suspended, groups={}, group=context.group or "", presets={},
@@ -37,7 +40,7 @@ function Controller.new(deps)
                 name=name, default=group and group.default_preset == name or false, active=context.selected == name,
             }
         end
-        snapshot.parts = deps.parts(context)
+        snapshot.parts = deps.parts(context, material_editing)
         if deps.conditions then snapshot.conditions = deps.conditions.snapshot(context) end
         for part, materials in pairs(context.pending) do
             local copy = {}
@@ -105,7 +108,7 @@ function Controller.new(deps)
             local success, reason = operation(request, context)
             assert(success, reason or "操作未保存，请重试")
         end
-        return controller.snapshot()
+        return controller.snapshot(request)
     end
     return controller
 end

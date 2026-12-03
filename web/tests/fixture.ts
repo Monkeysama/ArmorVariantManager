@@ -1,4 +1,4 @@
-import type { ConditionAction, ConditionDefinition, ConditionField, ConditionRule, Conditions, ImportFile, PaletteComponent, PaletteValues, ShapeKeyOption, Snapshot } from '../src/types';
+import type { ConditionAction, ConditionDefinition, ConditionField, ConditionRule, Conditions, ImportFile, PaletteComponent, PaletteValue, PaletteValues, ShapeKeyOption, Snapshot } from '../src/types';
 import { settingsFor } from './settings-schema';
 import { documentationFor } from './documentation-fixture';
 
@@ -76,6 +76,19 @@ let state = structuredClone(initial);
 const paletteFixture = new URLSearchParams(location.search).has('palette');
 const paletteValues = new Map<string, Record<string, Record<string, PaletteValues>>>();
 function paletteKey(preset: string) { return JSON.stringify([state.bodyId, state.group, preset]); }
+let historyKey = '';
+let paletteHistory: { material: PaletteValues; param: string; before?: PaletteValue }[] = [];
+function history() {
+  const key = paletteKey(state.selectedPreset);
+  if (key !== historyKey) { historyKey = key; paletteHistory = []; }
+  return paletteHistory;
+}
+if (paletteFixture) {
+  for (const part of state.parts) {
+    const cape = part.materials.find(material => material.name.endsWith('cape_outer'));
+    if (cape) cape.owner = '腰部装饰';
+  }
+}
 let slowPaletteRead = false;
 const paletteReads: Record<string, unknown>[] = [];
 const shapeKeyValues = new Map<string, Map<string, ShapeKeyOption>>();
@@ -172,10 +185,14 @@ for (const [type, counter] of [['dragstart', 'nativeDragStarts'], ['gotpointerca
   }, true);
 }
 const wait = (delay = 120) => new Promise(resolve => setTimeout(resolve, delay));
-function snapshot() {
+function snapshot(materialEditing = false) {
   const value = structuredClone(state);
   if (paletteFixture && state.game === 'Wilds') {
-    value.palette = { editable: !!state.bodyId && !state.selectionMode && !state.suspended,
+    value.materialEditing = materialEditing && !state.selectionMode;
+    if (state.group && !value.materialEditing && !state.selectionMode) {
+      value.parts.forEach(part => { part.materials = part.materials.filter(material => material.owner === state.group); });
+    }
+    value.palette = { editable: !!state.bodyId && !state.selectionMode && !state.suspended, undoCount: history().length,
       presets: Object.fromEntries(state.presets.flatMap(preset => {
         const values = paletteValues.get(paletteKey(preset.name));
         return values ? [[preset.name, structuredClone(values)]] : [];
@@ -285,7 +302,7 @@ function applyCondition(request: ConditionAction) {
     if (method === 'monkeysama.avm.snapshot') {
       polls += 1;
       if (emptyTables) return { ...structuredClone(state), bodyId: '', groups: null, presets: {}, parts: null, pending: null, conditions: null };
-      return snapshot();
+      return snapshot(params?.materialEditing === true);
     }
     calls.push(params);
     if (failNext) { failNext = false; throw new Error('测试：保存失败，名称已保留'); }
@@ -299,6 +316,7 @@ function applyCondition(request: ConditionAction) {
       paletteValues.set(key, preset);
       const material = (preset[String(params.part)] ??= {})[String(params.material)] ??= {};
       const param = String(params.param);
+      const before = structuredClone(material[param]);
       if (params.component) {
         const component = params.component as PaletteComponent;
         const current = material[param];
@@ -312,6 +330,15 @@ function applyCondition(request: ConditionAction) {
         const current = material[param];
         material[param] = { ...(typeof current === 'object' ? current : {}), ...params.value };
       } else delete material[param];
+      if (JSON.stringify(before) !== JSON.stringify(material[param])) history().push({ material, param, before });
+    }
+    else if (kind === 'material-undo' && paletteFixture) {
+      if (params.group !== state.group || params.preset !== state.selectedPreset || state.selectionMode) throw new Error('预设已变化');
+      const step = history().pop();
+      if (step) {
+        if (step.before === undefined) delete step.material[step.param];
+        else step.material[step.param] = step.before;
+      }
     }
     else if (kind === 'shape-key' && shapeKeyFixture) {
       if (state.weapon || params.group !== state.group || params.preset !== state.selectedPreset) throw new Error('装备或分组已变化');
@@ -400,7 +427,7 @@ function applyCondition(request: ConditionAction) {
       state.presets = [{ name: 'Imported preset', default: true, active: true }]; state.selectedPreset = 'Imported preset';
       state.backupPending = false;
     }
-    return snapshot();
+    return snapshot(params?.materialEditing === true);
   } finally { active -= 1; renderStatus(); }
 };
 window.addEventListener('message', event => {

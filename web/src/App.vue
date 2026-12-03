@@ -13,7 +13,8 @@ import { useAvm } from './useAvm';
 import { useText } from './i18n';
 
 const tab = shallowRef<'parts' | 'conditions' | 'settings' | 'help'>('parts');
-const { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation, loadImports, loadPalette } = useAvm(computed(() => tab.value === 'help'));
+const paletteMode = shallowRef(false);
+const { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation, loadImports, loadPalette, performPalette } = useAvm(computed(() => tab.value === 'help'), paletteMode);
 const { t, english } = useText(snapshot);
 const showApplying = shallowRef(false);
 watch(busy, (applying, _, onCleanup) => {
@@ -67,11 +68,12 @@ async function setPreview(value: unknown) {
   try { await perform({ kind: 'setting', id: 'portrait_enabled', value: previewIntent.value }); }
   finally { previewIntent.value = null; }
 }
-watch(() => snapshot.value?.selectionMode, selecting => { if (selecting) tab.value = 'parts'; });
-const paletteMode = shallowRef(false);
+watch(() => snapshot.value?.selectionMode, selecting => {
+  if (selecting) { setPaletteMode(false); tab.value = 'parts'; }
+});
 const paletteTarget = shallowRef<PaletteTarget | null>(null);
 const paletteAvailable = computed(() => snapshot.value?.game === 'Wilds' && snapshot.value.palette !== undefined);
-const paletteReady = computed(() => !!snapshot.value?.palette?.editable
+const paletteReady = computed(() => !!snapshot.value?.materialEditing && !!snapshot.value.palette?.editable
   && snapshot.value.presets.some(preset => preset.name === snapshot.value?.selectedPreset));
 const paletteValues = computed(() => {
   const target = paletteTarget.value;
@@ -80,7 +82,7 @@ const paletteValues = computed(() => {
 });
 const palettePart = computed(() => snapshot.value?.parts.find(part => part.index === paletteTarget.value?.part));
 const paletteTargetAvailable = computed(() => !!palettePart.value?.available
-  && palettePart.value.materials.some(material => material.name === paletteTarget.value?.material && material.editable !== false));
+  && palettePart.value.materials.some(material => material.name === paletteTarget.value?.material));
 function setPaletteMode(value: unknown) {
   paletteMode.value = value === true;
   if (paletteMode.value) tab.value = 'parts';
@@ -146,7 +148,8 @@ async function dismissBackup() {
         <HelpPane v-show="tab === 'help'" :documentation="documentation" :loading="documentationLoading" :error="documentationError" :t="t" @retry="retryDocumentation" />
           </div>
           <MaterialPalette v-if="paletteTarget" :target="paletteTarget" :part-label="palettePart?.label" :group="snapshot.group"
-            :preset="snapshot.selectedPreset" :values="paletteValues" :busy="busy" :load="loadPalette" :perform="perform" :t="t"
+            :preset="snapshot.selectedPreset" :values="paletteValues" :undo-count="snapshot.palette?.undoCount ?? 0"
+            :busy="busy" :load="loadPalette" :perform="performPalette" :t="t"
             @back="setPaletteMode(false)" />
         </div>
       </template>

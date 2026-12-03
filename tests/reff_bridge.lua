@@ -565,6 +565,9 @@ for _, game in ipairs({"Wilds","Rise"}) do
                 {name="outside",enabled=true,editable=false,owner="Other",hidden=false,groups={}}})
             f.context.group="Current"
             assert(#f.parts.snapshot(f.context)[1].materials == 2,"ordinary group leaked foreign materials")
+            local all_materials=f.parts.snapshot(f.context,nil,true)[1].materials
+            assert(#all_materials == 3 and all_materials[3].name == "outside"
+                and not all_materials[3].editable, "editing can list the whole mesh without granting visibility ownership")
             f.context.group="Hide"
             local global=f.parts.snapshot(f.context)[1].materials
             assert(#global == 1 and global[1].name == "global","global group ignored its material mask")

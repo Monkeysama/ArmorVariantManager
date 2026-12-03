@@ -14,7 +14,7 @@ function Parts.new(deps)
             end
         end
     end
-    function parts.snapshot(context, active_groups)
+    function parts.snapshot(context, active_groups, all_materials)
         local output = {}
         for _, row in ipairs(parts.rows(context)) do
             local index = tonumber(row.index)
@@ -31,7 +31,7 @@ function Parts.new(deps)
                     local name = deps.access.call(mesh,"getMaterialName",offset)
                     local in_context = name and deps.contains(index,name) == true
                     -- 主列表展示全部材质；被普通组占用的条目仍由所属组编辑。
-                    if name and not seen[name] and (context.selecting or context.group == "" or in_context) then
+                    if name and not seen[name] and (all_materials or context.selecting or context.group == "" or in_context) then
                         seen[name] = true
                         local enabled = intents[name]
                         if enabled == nil then enabled = deps.access.call(mesh,"getMaterialsEnable",offset) end

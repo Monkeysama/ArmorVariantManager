@@ -47,6 +47,7 @@ export interface PaletteParameters extends PaletteTarget {
 }
 export interface PaletteSnapshot {
   editable: boolean;
+  undoCount?: number;
   presets: Record<string, Record<string, Record<string, PaletteValues>>> | null;
 }
 export interface Preview { available: boolean; enabled: boolean; status: string; error?: string }
@@ -66,6 +67,7 @@ export interface Snapshot {
   preview?: Preview;
   shapeKeys?: ShapeKeyEditor;
   palette?: PaletteSnapshot;
+  materialEditing?: boolean;
 }
 export interface ConditionAction {
   kind: 'condition';
@@ -73,12 +75,16 @@ export interface ConditionAction {
     | 'target_add' | 'target_delete' | 'target_set' | 'chain_add' | 'chain_delete' | 'chain_set' | 'test_hp' | 'test_damage';
   condition?: string; rule?: number; node?: number; target?: number; field?: string; value?: boolean | number | string;
 }
+export type PaletteAction =
+  | ({ kind: 'material-param'; preset: string; group: string; param: string; value?: PaletteValue } & PaletteTarget)
+  | { kind: 'material-undo'; preset: string; group: string; bodyId: string };
+
 export type Action =
   | ConditionAction
+  | PaletteAction
   | { kind: 'mode'; weapon: boolean }
   | { kind: 'theme'; value: PanelTheme }
   | { kind: 'setting'; id: string; value?: SettingValue }
-  | ({ kind: 'material-param'; preset: string; group: string; param: string; component?: PaletteComponent; value?: PaletteValue } & PaletteTarget)
   | { kind: 'shape-key'; preset: string; group: string; keyGroup: string; option?: ShapeKeyOption }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; offset: -1 | 1 }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; target: string; after: boolean; group: string; weapon: boolean }

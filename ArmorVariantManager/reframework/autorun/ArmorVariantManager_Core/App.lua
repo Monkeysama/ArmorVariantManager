@@ -159,7 +159,7 @@ function App.new(options)
 
     -- 设置当前分组某个预设的材质参数覆盖；value 为 nil 时取消。写盘失败时恢复原值。
     -- part 为部位键（"0".."5"，武器为对象序号），参数含义见 Presets/Palette.lua 的 set。
-    function app.set_preset_material_param(preset_name, part, material, param, value, component, body_id)
+    function app.set_preset_material_param(preset_name, part, material, param, value, component, body_id, replace)
         if not backend.palette then return false, "此游戏暂不支持调色" end
         if not body_id or body_id ~= state.body_id or body_id ~= workspace.get_body_id()
             or runtime.is_suspended() or state.selecting then
@@ -168,7 +168,7 @@ function App.new(options)
         local preset = workspace.get_current_preset_data(preset_name)
         if not preset then return false, "预设已不存在" end
         local previous = deep_copy_table(preset[Palette.FIELD])
-        local changed, reason = Palette.set(preset, tostring(part), material, param, value, component)
+        local changed, reason = Palette.set(preset, tostring(part), material, param, value, component, replace)
         if not changed then return reason == nil, reason end
         local saved, save_reason = app.save_current_config_to_file(body_id, true)
         if saved == false then
