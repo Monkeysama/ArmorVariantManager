@@ -154,7 +154,7 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
     function app.mdf_action(kind, part, material, weapon, value, target, keys)
         local ok, result = pcall(function()
             local mesh = material_mesh(part, material, weapon)
-            if kind == "material-export" then return files.export(mesh, material, value) end
+            if kind == "material-export" then return files.export(mesh, material, value.name, value.presetVersion) end
             if kind == "material-mdf-plan" then return files.plan(mesh, material, value) end
             return files.save(mesh, material, value, target, keys)
         end)

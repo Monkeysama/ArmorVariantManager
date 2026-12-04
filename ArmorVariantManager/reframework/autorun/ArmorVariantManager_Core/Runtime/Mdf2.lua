@@ -297,32 +297,69 @@ function Mdf2.patch(data, version, material, overrides)
     return table.concat(out), keys
 end
 
--- Only the float/float4 components whose saved defaults differ need a live write.
+local function incompatible_layout(detail)
+    error("MDF 布局不一致，已停止还原（" .. detail .. "）", 0)
+end
+
+-- 当前网格可以改参数值。文件和备份的布局须相同，才能同步恢复磁盘和运行值。
+local function check_restore_layout(installed, original)
+    if #installed ~= #original then incompatible_layout("材质数量不同") end
+    for index, mat in ipairs(original) do
+        local live = installed[index]
+        if live.name ~= mat.name then incompatible_layout("材质名称或顺序不同，备份为 " .. mat.name .. "，当前为 " .. live.name) end
+        if live.mmtr ~= mat.mmtr or live.shader_type ~= mat.shader_type then
+            incompatible_layout(mat.name .. " 的母材质或着色器类型不同")
+        end
+        if #live.props ~= #mat.props or live.prop_block_size ~= mat.prop_block_size then
+            incompatible_layout(mat.name .. " 的参数数量或参数块大小不同")
+        end
+        for slot, prop in ipairs(mat.props) do
+            local current = live.props[slot]
+            if current.name ~= prop.name or current.count ~= prop.count or current.offset ~= prop.offset then
+                incompatible_layout(mat.name .. " 的参数 " .. prop.name .. " 名称、顺序、类型或偏移不同")
+            end
+        end
+        if #live.textures ~= #mat.textures or live.bake_texture_array_size ~= mat.bake_texture_array_size then
+            incompatible_layout(mat.name .. " 的贴图槽位布局不同")
+        end
+        for slot, texture in ipairs(mat.textures) do
+            if live.textures[slot].type ~= texture.type then incompatible_layout(mat.name .. " 的贴图槽位 " .. texture.type .. " 不同") end
+        end
+        if #live.mmtrs ~= #mat.mmtrs or #live.gpbf ~= #mat.gpbf then incompatible_layout(mat.name .. " 的渲染数据布局不同") end
+        for slot, indices in ipairs(mat.mmtrs) do
+            if table.concat(live.mmtrs[slot], ",") ~= table.concat(indices, ",") then
+                incompatible_layout(mat.name .. " 的 MMTRS 布局不同")
+            end
+        end
+        for slot, buffer in ipairs(mat.gpbf) do
+            local current = live.gpbf[slot]
+            if current.name ~= buffer.name or current.path ~= buffer.path then incompatible_layout(mat.name .. " 的 GPU 缓冲绑定不同") end
+        end
+    end
+end
+
 function Mdf2.restore_values(current, backup, version)
     local installed, original = Mdf2.parse(current, version), Mdf2.parse(backup, version)
+    check_restore_layout(installed.materials, original.materials)
     local result = {}
-    for _, mat in ipairs(original.materials) do
-        local live = Mdf2.find(installed, mat.name)
-        if live then
-            local props, changed = {}, {}
-            for _, p in ipairs(live.props) do props[p.name] = p end
-            for _, p in ipairs(mat.props) do
-                local from = props[p.name]
-                if from and from.count == p.count and not Palette.RESERVED[p.name] then
-                    if p.count == 1 and Palette.finite(p.values[1]) and p.values[1] ~= from.values[1] then
-                        changed[p.name] = p.values[1]
-                    elseif p.count == 4 then
-                        local components = {}
-                        for key, index in pairs(Palette.COMPONENT_INDEX) do
-                            local value = p.values[index]
-                            if Palette.finite(value) and value ~= from.values[index] then components[key] = value end
-                        end
-                        if next(components) then changed[p.name] = components end
+    for index, mat in ipairs(original.materials) do
+        local live, changed = installed.materials[index], {}
+        for slot, p in ipairs(mat.props) do
+            local from = live.props[slot]
+            if not Palette.RESERVED[p.name] then
+                if p.count == 1 and Palette.finite(p.values[1]) and p.values[1] ~= from.values[1] then
+                    changed[p.name] = p.values[1]
+                elseif p.count == 4 then
+                    local components = {}
+                    for key, index in pairs(Palette.COMPONENT_INDEX) do
+                        local value = p.values[index]
+                        if Palette.finite(value) and value ~= from.values[index] then components[key] = value end
                     end
+                    if next(components) then changed[p.name] = components end
                 end
             end
-            if next(changed) then result[mat.name] = changed end
         end
+        if next(changed) then result[mat.name] = changed end
     end
     return result
 end

@@ -84,7 +84,7 @@ export interface ConditionAction {
 export type PaletteAction =
   | ({ kind: 'material-param'; preset: string; group: string; param: string; value?: PaletteValue } & PaletteTarget)
   | { kind: 'material-undo'; preset: string; group: string; bodyId: string }
-  | ({ kind: 'material-export'; name: string } & MdfSelection)
+  | ({ kind: 'material-export'; name: string; presetVersion: 4 | 5 } & MdfSelection)
   | ({ kind: 'material-mdf-save' } & MdfSelection & MdfPlan);
 
 export type Action =

@@ -721,6 +721,10 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             assert(mdf.mdf and mdf.mdf.status=="none", "the editor receives the MDF availability for the selected material")
             assert(not pcall(send,"material-mdf-plan",{part=0,material="cloth",group="",preset="Tinted"}),
                 "file export and save routes require material editing mode")
+            local export_ok, export_error = pcall(send,"material-export",{
+                part=0,material="cloth",group="",preset="Tinted",materialEditing=true,name="Tint",presetVersion=6,
+            })
+            assert(not export_ok and tostring(export_error):find("v4 或 v5",1,true),"the REFF action forwards the requested preset version")
             local steps=snapshot().palette.undoCount
             current=send("material-param",{materialEditing=true,preset="Tinted",group="",part=0,material="cloth",param="Rough",value=0.8})
             assert(current.materialEditing and current.palette.undoCount==steps+1)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
-import { ElButton, ElInput } from '@reff/ui';
+import { ElButton, ElInput, ElRadio, ElRadioGroup } from '@reff/ui';
 import type { Translate } from './i18n';
 import type { MdfPlan, MdfSelection, MdfStatus, PaletteAction } from './types';
 
@@ -15,6 +15,7 @@ const props = defineProps<{
 }>();
 const mode = shallowRef<'export' | 'save' | null>(null);
 const name = shallowRef('');
+const presetVersion = shallowRef<4 | 5>(4);
 const confirmation = shallowRef<MdfPlan | null>(null);
 const pending = shallowRef(false);
 const error = shallowRef('');
@@ -32,6 +33,7 @@ watch(() => props.selection, close);
 function openExport() {
   close();
   name.value = (props.selection.material.replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 64) || 'Material');
+  presetVersion.value = 4;
   mode.value = 'export';
 }
 async function openSave() {
@@ -51,7 +53,7 @@ async function openSave() {
 async function apply() {
   const plan = confirmation.value;
   const result = mode.value === 'export'
-    ? await props.perform({ kind: 'material-export', ...props.selection, name: name.value.trim() })
+    ? await props.perform({ kind: 'material-export', ...props.selection, name: name.value.trim(), presetVersion: presetVersion.value })
     : plan && await props.perform({ kind: 'material-mdf-save', ...props.selection, ...plan });
   if (result) close();
 }
@@ -65,7 +67,13 @@ async function apply() {
     </div>
     <p v-if="!canSave" class="field-note">{{ status.reason || t(status.status === 'ok' ? 'mdfNeedsOverrides' : 'mdfNeedsLoose') }}</p>
     <form v-if="mode" class="delete-confirm restore-confirm" @submit.prevent="apply">
-      <ElInput v-if="mode === 'export'" v-model="name" maxlength="64" :aria-label="t('mdfExportName')" />
+      <template v-if="mode === 'export'">
+        <ElInput v-model="name" maxlength="64" :aria-label="t('mdfExportName')" />
+        <ElRadioGroup v-model="presetVersion" :disabled="busy" :aria-label="t('mdfExportFormat')">
+          <ElRadio :value="4">{{ t('mdfFormatV4') }}</ElRadio>
+          <ElRadio :value="5">{{ t('mdfFormatV5') }}</ElRadio>
+        </ElRadioGroup>
+      </template>
       <template v-else-if="confirmation">
         <p>{{ t('mdfConfirmSave') }}</p>
         <p class="mdf-path">{{ confirmation.path }}</p>

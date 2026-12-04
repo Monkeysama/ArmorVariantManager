@@ -77,7 +77,9 @@ function Files.new(deps)
     end
 
     -- 导出一个材质。返回 { path = data 下的相对路径, exact = 是否来自 mdf2, reason = 退回运行时数据的原因 }，失败时报错
-    function self.export(mesh, material, name)
+    function self.export(mesh, material, name, preset_version)
+        preset_version = preset_version == nil and Mdf2.PRESET_VERSION or preset_version
+        assert(preset_version == 4 or preset_version == Mdf2.PRESET_VERSION, "JSON 预设格式须为 v4 或 v5")
         if not Mdf2.valid_name(name) then error("invalid preset name") end
         local j = material_index(mesh, material)
         if not j then error("material not found: " .. tostring(material)) end
@@ -119,6 +121,13 @@ function Files.new(deps)
                 end
             end
             preset = Mdf2.preset_from_runtime(version, material, props, textures)
+        end
+        if preset_version == 4 then
+            preset.presetVersion = 4
+            preset.Flags.FlagBitFlagB = nil
+            preset.Flags.ShaderLODNum = nil
+            preset.Flags.BakeTextureArraySize = nil
+            for _, property in ipairs(preset["Property List"]) do property.FrontPadding = nil end
         end
         local path = "ArmorVariantManager/mdf2_presets/" .. game .. "/" .. name .. ".json"
         if not (deps.save_json or save_json)(path, preset) then error("cannot write " .. path) end

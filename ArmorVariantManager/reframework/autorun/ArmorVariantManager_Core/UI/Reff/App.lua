@@ -184,7 +184,7 @@ function ReffApp.new(app)
             return false, "材质编辑上下文已变化"
         end
         local value
-        if request.kind == "material-export" then value = request.name
+        if request.kind == "material-export" then value = {name=request.name,presetVersion=request.presetVersion}
         else
             local preset = workspace.get_current_preset_data(current.selected)
             local part = PresetPalette.read(preset)[tostring(request.part)]

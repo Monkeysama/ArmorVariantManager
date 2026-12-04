@@ -78,6 +78,7 @@ const mdfFixture = new URLSearchParams(location.search).has('mdf');
 const mdfPath = 'natives/STM/armor/body.mdf2.45';
 let mdfChanged = false;
 let omitNextMdfStatus = false;
+let incompatibleMdfLayout = false;
 const paletteValues = new Map<string, Record<string, Record<string, PaletteValues>>>();
 function paletteKey(preset: string) { return JSON.stringify([state.bodyId, state.group, preset]); }
 let historyKey = '';
@@ -326,9 +327,14 @@ function applyCondition(request: ConditionAction) {
     if (mdfFixture && (kind === 'material-mdf-save' || kind === 'material-export' || kind === 'material-mdf-restore')) {
       if (kind === 'material-mdf-restore') {
         if (!mdfChanged || params.path !== mdfPath) throw new Error('没有 MDF 备份');
+        if (incompatibleMdfLayout) {
+          incompatibleMdfLayout = false;
+          throw new Error('MDF 布局不一致，已停止还原（cloth 的参数 Roughness 类型不同）');
+        }
         mdfChanged = false;
       } else {
         if (!params.materialEditing) throw new Error('需要编辑模式');
+        if (kind === 'material-export' && params.presetVersion !== 4 && params.presetVersion !== 5) throw new Error('JSON 格式无效');
         if (kind === 'material-mdf-save') {
           if (params.path !== mdfPath || JSON.stringify(params.keys) !== '["Roughness"]') throw new Error('目标已变化');
           mdfChanged = true;
@@ -470,6 +476,7 @@ if (new URLSearchParams(location.search).has('controls')) {
   add('Fail next action', () => { failNext = true; });
   if (paletteFixture) add('Slow next palette', () => { slowPaletteRead = true; });
   if (mdfFixture) add('Skip next MDF status', () => { omitNextMdfStatus = true; });
+  if (mdfFixture) add('Incompatible MDF layout', () => { incompatibleMdfLayout = true; });
   add('Backup pending', () => { state.backupPending = true; });
   add('Other equipment', () => { state.bodyId = 'ch03_002_0000'; });
   add('Fail next help', () => { failNextDocumentation = true; });

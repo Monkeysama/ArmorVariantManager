@@ -85,10 +85,19 @@ assert(files.export(mesh,"cloth","Tint").exact)
 assert(json["Property List"][1]["Value"]==0.875)
 S.equal(json["Property List"][2]["Value"], {0.75,0.5,0.875,0.25})
 assert(json["Material Header"]["Master Material Path"]=="x.mmtr")
+assert(json.presetVersion==5 and json.Flags.FlagBitFlagB==0 and json["Property List"][1].FrontPadding==0)
+local v5 = json
+assert(files.export(mesh,"cloth","Tint",4).exact)
+assert(json.presetVersion==4 and json.Flags.FlagBitFlagB==nil and json["Property List"][1].FrontPadding==nil)
+S.equal(json["Material Header"],v5["Material Header"])
+S.equal(json["Property List"][2]["Value"],v5["Property List"][2]["Value"])
+assert(not pcall(files.export,mesh,"cloth","Tint",6),"unsupported formats are refused")
 assert(Files.preset_json(json,function() return '{"Texture Bindings": null}' end) == '{"Texture Bindings": []}')
 disk = nil
-local fallback = files.export(mesh,"cloth","Tint")
+local fallback = files.export(mesh,"cloth","Tint",4)
 assert(not fallback.exact and fallback.reason and json["Material Header"]["Master Material Path"]=="")
+assert(json.presetVersion==4 and json["Property List"][1].FrontPadding==nil,"runtime-only exports also use the selected format")
+assert(not files.export(mesh,"cloth","Tint",5).exact and json.presetVersion==5)
 disk = original
 assert(not pcall(files.save, mesh,"cloth",overrides,path,{"Metal"}))
 local plan = files.plan(mesh,"cloth",overrides)
@@ -98,6 +107,25 @@ assert(mesh.values[1]==0.875, "saving leaves the current material unchanged")
 local writer = Writer.new({vector=vector})
 local active = {cloth={Rough=0.875,Tint={x=0.75,z=0.875}}}
 writer.apply("hunter",mesh,active)
+local function replace_bytes(offset, format, value)
+    local bytes = string.pack("<" .. format,value)
+    return changed:sub(1,offset) .. bytes .. changed:sub(offset + #bytes + 1)
+end
+for _, mismatch in ipairs({
+    {changed:gsub("R\0o\0u\0g\0h\0","O\0t\0h\0e\0r\0"),"Rough"},
+    {replace_bytes(172,"I2",3),"Tint"},
+    {replace_bytes(168,"i4",8),"Tint"},
+    {changed:gsub("x\0%.\0m\0m\0t\0r\0","y\0.\0m\0m\0t\0r\0"),"cloth"},
+    {replace_bytes(6,"I2",0),"材质数量"},
+}) do
+    disk = mismatch[1]
+    local called = false
+    local incompatible_writer = {restore_file=function() called = true end}
+    local ok, reason = pcall(files.restore,path,{mesh},incompatible_writer)
+    assert(not ok and tostring(reason):find("MDF 布局不一致",1,true) and tostring(reason):find(mismatch[2],1,true),tostring(reason))
+    assert(not called and writes==1 and disk==mismatch[1] and backup==original,"layout refusal leaves disk, backup and runtime untouched")
+end
+disk = changed
 fail=true
 assert(not files.restore(path,{mesh},writer))
 assert(disk==changed and mesh.values[1]==0.875 and mesh.values[2].z==0.875, "a failed write rolls back live edits")
