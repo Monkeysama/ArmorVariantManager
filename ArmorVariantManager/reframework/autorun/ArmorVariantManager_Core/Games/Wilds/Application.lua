@@ -1,4 +1,5 @@
 local Processor = require("ArmorVariantManager_Core.Runtime.Processor")
+local PresetPalette = require("ArmorVariantManager_Core.Presets.Palette")
 local Application = {}
 
 -- 连接配置会话、外观与运行服务，界面只负责选择和显示。
@@ -81,7 +82,7 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         end
     end
 
-    function app.resume_mdf_edits(id)
+    local function resume_mdf_edits(id)
         local ok, reason = files.resume_edits(id)
         if not ok then
             if log and log.warn then log.warn("[AVM] MDF 还原状态保存失败 " .. tostring(reason)) end
@@ -92,7 +93,7 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
 
     function app.select(id, config, group, preset)
         if not id or not appearance.select(id, config, group, preset) then return false end
-        app.resume_mdf_edits(id)
+        resume_mdf_edits(id)
         app.refresh(id)
         return true
     end
@@ -136,6 +137,14 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         local context, _, objects = slot_context(character, slot)
         local part_data = context and context.overrides and context.overrides[part]
         return app.palette.inspect(character, slot, objects, part, material, part_data, mesh_order)
+    end
+
+    function app.material_sources(part, material, weapon)
+        local character = runtime.actors.local_player()
+        if not character then return {} end
+        local context, config = slot_context(character, weapon and "weapon" or "armor")
+        if not context then return {} end
+        return PresetPalette.parameter_sources(config, context.groups, context.targets, part, material)
     end
 
     local function material_mesh(part, material, weapon)

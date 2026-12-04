@@ -2,17 +2,35 @@
 import { computed, onBeforeUnmount, shallowRef, useId } from 'vue';
 import { ElButton, ElColorPicker } from '@reff/ui';
 import type { Translate } from './i18n';
-import type { PaletteComponent, PaletteParameter, PaletteValue } from './types';
+import type { PaletteComponent, PaletteParameter, PaletteSource, PaletteValue } from './types';
 
 const props = defineProps<{
   param: PaletteParameter;
+  group: string;
+  preset: string;
+  busy: boolean;
   override?: PaletteValue;
   save: (value?: PaletteValue) => Promise<boolean>;
   t: Translate;
 }>();
+const emit = defineEmits<{ source: [source: PaletteSource] }>();
 const id = useId();
 const rgbComponents = ['x', 'y', 'z'] as const;
 const components = [...rgbComponents, 'w'] as const;
+const otherSources = computed(() => {
+  const groups = new Map<string, { source: PaletteSource; channels: PaletteComponent[] }>();
+  const restored = props.param.restored;
+  for (const key of props.param.type === 'float' ? ['scalar'] as const : components) {
+    const source = props.param.sources?.[key];
+    if (!source || (source.group === props.group && source.preset === props.preset)
+      || restored === true || (key !== 'scalar' && restored?.[key] !== undefined)) continue;
+    const id = JSON.stringify([source.group, source.preset]);
+    const item = groups.get(id) ?? { source, channels: [] };
+    if (key !== 'scalar') item.channels.push(key);
+    groups.set(id, item);
+  }
+  return groups;
+});
 const drafts = shallowRef<Partial<Record<'scalar' | PaletteComponent, string>>>({});
 const invalid = shallowRef(false);
 const failed = shallowRef(false);
@@ -142,6 +160,13 @@ async function remove() {
         </svg>
       </button>
     </div>
+    <div v-if="otherSources.size" class="parameter-sources">
+      <button v-for="[key, item] in otherSources" :key="key" type="button" class="parameter-source" :disabled="busy"
+        @click="emit('source', item.source)">
+        <span v-if="item.channels.length">{{ item.channels.join('/').toUpperCase() }} · </span>{{ t('paletteLiveSource') }}
+        {{ item.source.group || t('main') }} / {{ item.source.preset }}
+      </button>
+    </div>
     <p v-if="invalid" class="parameter-error" role="alert">{{ t('validNumber') }}</p>
     <div v-else-if="failed" class="parameter-error"><ElButton text @click="submit(true)">{{ t('paletteRetryEdit') }}</ElButton></div>
   </form>
@@ -176,6 +201,9 @@ async function remove() {
 .parameter-reset:hover { background: var(--avm-raised); }
 .parameter-reset svg { width: 1em; height: 1em; }
 .parameter-error { grid-column: 1 / -1; margin: 0; font-size: var(--reff-font-size-xs, 12px); }
+.parameter-sources { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 3px 12px; }
+.parameter-source { border: 0; padding: 0; background: transparent; color: var(--avm-ink);
+  font-size: var(--reff-font-size-xs, 12px); text-align: start; text-decoration: underline; overflow-wrap: anywhere; }
 @container (max-width: 33em) {
   .palette-parameter { grid-template-columns: minmax(0, 1fr) 1.8em; }
   .parameter-name { grid-column: 1 / -1; }

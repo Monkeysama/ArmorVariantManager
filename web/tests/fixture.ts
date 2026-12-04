@@ -74,6 +74,7 @@ const initial: Snapshot = {
 };
 let state = structuredClone(initial);
 const paletteFixture = new URLSearchParams(location.search).has('palette');
+const paletteSourceFixture = new URLSearchParams(location.search).has('palette-source');
 const mdfFixture = new URLSearchParams(location.search).has('mdf');
 const mdfPath = 'natives/STM/armor/body.mdf2.45';
 let mdfChanged = false;
@@ -94,6 +95,7 @@ if (paletteFixture) {
     if (cape) cape.owner = '腰部装饰';
   }
 }
+if (paletteSourceFixture) state.groups.push({ name: '身体颜色', label: '身体颜色', global: true });
 let slowPaletteRead = false;
 const paletteReads: Record<string, unknown>[] = [];
 const shapeKeyValues = new Map<string, Map<string, ShapeKeyOption>>();
@@ -276,7 +278,10 @@ function applyCondition(request: ConditionAction) {
     paletteReads.push(entry); renderStatus();
     const { bodyId, part, material } = params;
     const parameters = state.bodyId === bodyId && material !== 'body_lining' ? [
-      { name: 'BaseColor', type: 'float4', value: [0.4, 0.5, 0.6, 1] },
+      { name: 'BaseColor', type: 'float4', value: [0.4, 0.5, 0.6, 1],
+        ...(paletteSourceFixture && material === 'body_leather' ? {
+          sources: Object.fromEntries(['x','y','z'].map(key => [key, { group: '身体颜色', preset: '黑 A' }])),
+        } : {}) },
       { name: 'Roughness', type: 'float', value: 0.3 },
       { name: 'EmissiveIntensity', type: 'float', value: 1 },
     ] : null;
@@ -411,7 +416,13 @@ function applyCondition(request: ConditionAction) {
       if (kind === 'reorder-group') state.groups = [state.groups.find(item => item.name === '')!, ...(direct ? state.groups.filter(item => item.global) : []), ...(items as Snapshot['groups'])];
     }
     else if (kind === 'mode') { state.weapon = !!params.weapon; state.bodyId = state.weapon ? 'wp00_000_0000' : initial.bodyId; }
-    else if (kind === 'group') { state.group = String(params.name); state.selectedPreset = ''; }
+    else if (kind === 'group') {
+      state.group = String(params.name);
+      if (paletteSourceFixture && params.editPreset === '黑 A') {
+        state.presets = [{ name: '黑 A', default: true, active: true }];
+        state.selectedPreset = '黑 A';
+      } else state.selectedPreset = '';
+    }
     else if (kind === 'preset' || kind === 'save') {
       const name = String(params.name);
       if (!state.presets.some(item => item.name === name)) state.presets.push({ name, active: false, default: false });

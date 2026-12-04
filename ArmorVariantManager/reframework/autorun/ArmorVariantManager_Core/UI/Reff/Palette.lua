@@ -81,8 +81,12 @@ function ReffPalette.new(deps)
             or (type(request.part) ~= "number" and type(request.part) ~= "string") then return result end
         local params, reason = deps.params(tostring(request.part), request.material, true)
         result.params, result.reason = params or {}, reason
-        if request.materialEditing == true and deps.mdf_info then
-            result.mdf = deps.mdf_info(tostring(request.part), request.material, context.weapon)
+        if request.materialEditing == true then
+            if deps.mdf_info then result.mdf = deps.mdf_info(tostring(request.part), request.material, context.weapon) end
+            if deps.sources then
+                local sources = deps.sources(tostring(request.part), request.material, context.weapon)
+                for _, parameter in ipairs(result.params) do parameter.sources = sources[parameter.name] end
+            end
         end
         return result
     end

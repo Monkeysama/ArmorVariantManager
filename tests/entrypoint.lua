@@ -719,6 +719,12 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             assert(list.mdf==nil, "MDF tools are hidden outside material editing mode")
             local mdf=send("material-params",{part=0,material="cloth",materialEditing=true})
             assert(mdf.mdf and mdf.mdf.status=="none", "the editor receives the MDF availability for the selected material")
+            S.equal(mdf.params[1].sources,{scalar={group="",preset="Tinted"}},"the runtime preset source reaches the editor")
+            local count_before_focus, selects_before_focus = #writes, #applied
+            current=send("group",{name="",editPreset="Show",materialEditing=true})
+            assert(current.selectedPreset=="Show" and #writes==count_before_focus and #applied==selects_before_focus,
+                "opening a source preset only moves the editor selection")
+            send("group",{name="",editPreset="Tinted",materialEditing=true})
             assert(not pcall(send,"material-mdf-plan",{part=0,material="cloth",group="",preset="Tinted"}),
                 "file export and save routes require material editing mode")
             local export_ok, export_error = pcall(send,"material-export",{

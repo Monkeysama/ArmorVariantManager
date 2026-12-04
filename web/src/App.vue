@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, shallowRef, watch } from 'vue';
 import { ElButton, ElCheckbox, ElConfigProvider, REFF_ELEMENT_LOCALES } from '@reff/ui';
 import CatalogPane from './CatalogPane.vue';
 import MaterialsPane from './MaterialsPane.vue';
 import MaterialPalette from './MaterialPalette.vue';
-import type { PaletteTarget } from './types';
+import type { PaletteSource, PaletteTarget } from './types';
 import ConditionsPane from './ConditionsPane.vue';
 import SettingsPane from './SettingsPane.vue';
 import HelpPane from './HelpPane.vue';
@@ -93,6 +93,13 @@ function tuneMaterial(part: number, material: string) {
   if (!paletteMode.value || !paletteReady.value || !current) return;
   if (paletteTarget.value?.part === part && paletteTarget.value.material === material) return;
   paletteTarget.value = { bodyId: current.bodyId, part, material };
+}
+async function editPaletteSource(source: PaletteSource) {
+  const target = paletteTarget.value;
+  if (!target || !await perform({ kind: 'group', name: source.group, editPreset: source.preset })) return;
+  await nextTick();
+  if (snapshot.value?.bodyId === target.bodyId && snapshot.value.group === source.group
+    && snapshot.value.selectedPreset === source.preset) tuneMaterial(target.part, target.material);
 }
 watch([() => snapshot.value?.bodyId, () => snapshot.value?.weapon, () => snapshot.value?.group,
   () => snapshot.value?.selectedPreset, paletteReady], () => { paletteTarget.value = null; });
@@ -192,7 +199,7 @@ async function restoreMdf() {
           <MaterialPalette v-if="paletteTarget" :target="paletteTarget" :part-label="palettePart?.label" :group="snapshot.group"
             :preset="snapshot.selectedPreset" :values="paletteValues" :undo-count="snapshot.palette?.undoCount ?? 0"
             :busy="busy" :load="loadPalette" :perform="performPalette" :plan-mdf="planMdf" :backup-revision="backupRevision" :t="t"
-            @back="setPaletteMode(false)" />
+            @back="setPaletteMode(false)" @source="editPaletteSource" />
         </div>
       </template>
       </div>

@@ -38,9 +38,11 @@ export interface Imports { bodyId: string; files: ImportFile[] }
 export type PaletteComponent = 'x' | 'y' | 'z' | 'w';
 export type PaletteValue = number | Partial<Record<PaletteComponent, number>>;
 export type PaletteValues = Record<string, PaletteValue>;
+export interface PaletteSource { group: string; preset: string }
 export interface PaletteParameter {
   name: string; type: 'float' | 'float4'; value?: number | number[]; original?: number | number[];
   restored?: true | Partial<Record<PaletteComponent, number>>;
+  sources?: Partial<Record<'scalar' | PaletteComponent, PaletteSource>>;
 }
 export interface PaletteTarget { bodyId: string; part: number; material: string }
 export interface PaletteParameters extends PaletteTarget {
@@ -96,7 +98,8 @@ export type Action =
   | { kind: 'shape-key'; preset: string; group: string; keyGroup: string; option?: ShapeKeyOption }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; offset: -1 | 1 }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; target: string; after: boolean; group: string; weapon: boolean }
-  | { kind: 'group' | 'preset' | 'save' | 'delete-preset' | 'default' | 'delete-group'; name: string }
+  | { kind: 'group'; name: string; editPreset?: string }
+  | { kind: 'preset' | 'save' | 'delete-preset' | 'default' | 'delete-group'; name: string }
   | { kind: 'create-group'; name: string; global: boolean }
   | { kind: 'mesh'; part: number; enabled: boolean }
   | { kind: 'material' | 'select-material'; part: number; name: string; enabled: boolean }

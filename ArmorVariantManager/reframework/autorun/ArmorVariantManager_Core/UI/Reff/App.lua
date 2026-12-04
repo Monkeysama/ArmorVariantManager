@@ -175,7 +175,7 @@ function ReffApp.new(app)
     })
     local global_options = app.settings
     local palette = backend.palette and require("ArmorVariantManager_Core.UI.Reff.Palette").new({
-        set=app.set_preset_material_param, params=app.material_params, mdf_info=backend.mdf_info,
+        set=app.set_preset_material_param, params=app.material_params, mdf_info=backend.mdf_info, sources=backend.material_sources,
     })
     local function mdf_action(request, current)
         if request.materialEditing ~= true or current.selecting or request.group ~= current.group
@@ -243,7 +243,22 @@ function ReffApp.new(app)
         end,
         set_mode=workspace.switch_variant_mode,
         operations={
-            group=function(request) return type(request.name) == "string" and select_group(request.name) end,
+            group=function(request,current)
+                if type(request.name) ~= "string" then return false end
+                local edit_preset = request.editPreset
+                if edit_preset ~= nil then
+                    local owner = request.name == "" and current.config or current.config.groups and current.config.groups[request.name]
+                    if request.materialEditing ~= true or type(edit_preset) ~= "string"
+                        or not (owner and owner.presets and owner.presets[edit_preset]) then
+                        return false, "调色来源预设已变化"
+                    end
+                end
+                if not select_group(request.name) then return false end
+                for index, name in ipairs(state.presets) do
+                    if name == edit_preset then state.preset_index = index; break end
+                end
+                return true
+            end,
             preset=function(request,current)
                 if not preset_name(request) or not workspace.get_current_preset_data(request.name) then return false, "预设已不存在" end
                 if global_config.auto_set_selected_preset_as_default and not app.set_preset_as_default(request.name,current.id) then return false end

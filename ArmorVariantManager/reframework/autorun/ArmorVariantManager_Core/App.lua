@@ -175,7 +175,6 @@ function App.new(options)
             preset[Palette.FIELD] = previous
             return false, save_reason
         end
-        if backend.resume_mdf_edits then backend.resume_mdf_edits(body_id) end
         return true
     end
 

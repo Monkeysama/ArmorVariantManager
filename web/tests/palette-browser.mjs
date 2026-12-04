@@ -6,12 +6,13 @@ let browser;
 before(async () => { browser = await chromium.launch({ channel: process.env.AVM_BROWSER_CHANNEL || 'msedge' }); });
 after(async () => { await browser?.close(); });
 
-async function open(t, width, mdf = false) {
+async function open(t, width, mdf = false, paletteSource = false) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   t.after(() => page.close());
   page.setDefaultTimeout(7000);
   const url = new URL('/tests/fixture.html?palette&controls', process.env.AVM_FIXTURE_URL || 'http://127.0.0.1:5178');
   if (mdf) url.searchParams.set('mdf', '1');
+  if (paletteSource) url.searchParams.set('palette-source', '1');
   await page.goto(url.href);
   const mode = page.locator('.view-options .el-checkbox').filter({ hasText: '材质编辑模式' });
   await mode.waitFor();
@@ -37,6 +38,22 @@ async function enterBody(page, mode) {
   await valueIn(editor, 'BaseColor X').waitFor();
   return editor;
 }
+
+test('shows the winning parameter components and edits their source without applying another preset', async t => {
+  const { page, mode } = await open(t, 390, false, true);
+  const editor = await enterBody(page, mode);
+  const row = editor.getByRole('form', { name: 'BaseColor', exact: true });
+  await row.getByRole('button', { name: /X\/Y\/Z.*当前生效.*身体颜色.*黑 A/ }).click();
+  await editor.getByText('黑 A', { exact: true }).waitFor();
+  await valueIn(editor, 'BaseColor X').fill('0.7');
+  await steps(editor, 1);
+  const calls = (await fixtureStatus(page)).calls;
+  assert.deepEqual(calls.map(call => call.kind), ['group', 'material-param']);
+  assert.equal(calls[0].editPreset, '黑 A');
+  assert.equal(calls[1].group, '身体颜色');
+  assert.equal(calls[1].preset, '黑 A');
+  assert.equal(await row.getByRole('button', { name: /当前生效/ }).count(), 0);
+});
 
 test('MDF export and save require tuning while a changed backup can be restored outside tuning', async t => {
   const { page, mode } = await open(t, 1280, true);
