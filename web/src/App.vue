@@ -101,7 +101,11 @@ watch(paletteTargetAvailable, available => { if (!available) paletteTarget.value
 watch(paletteAvailable, available => { if (!available) setPaletteMode(false); });
 const restoreConfirmation = shallowRef(false);
 const mdfRestoreTarget = shallowRef<string | null>(null);
-const backupRevision = computed(() => snapshot.value?.mdfBackups?.join('\n') ?? '');
+const mdfBackups = computed(() => snapshot.value?.mdfBackups ?? []);
+const backupRevision = computed(() => mdfBackups.value.join('\n'));
+watch(backupRevision, () => {
+  if (mdfRestoreTarget.value && !mdfBackups.value.includes(mdfRestoreTarget.value)) mdfRestoreTarget.value = null;
+});
 watch([() => snapshot.value?.game, () => snapshot.value?.bodyId, () => snapshot.value?.weapon, tab], () => {
   restoreConfirmation.value = false;
   mdfRestoreTarget.value = null;
@@ -145,13 +149,20 @@ async function restoreMdf(path: string) {
             <div class="button-pair"><ElButton :disabled="busy" @click="restoreConfirmation = false">{{ t('cancel') }}</ElButton><ElButton :disabled="disabled" @click="restore">{{ t('restore') }}</ElButton></div>
           </div>
         </div>
-        <div v-for="path in snapshot.mdfBackups ?? []" :key="path" class="backup-warning state-banner" role="status">
-          <p>{{ t(mdfRestoreTarget === path ? 'mdfConfirmRestore' : 'mdfBackupChanged') }} <span style="overflow-wrap: anywhere">{{ path }}</span></p>
-          <div class="button-pair backup-actions">
-            <ElButton v-if="mdfRestoreTarget === path" :disabled="busy" @click="mdfRestoreTarget = null">{{ t('cancel') }}</ElButton>
-            <ElButton :disabled="disabled || snapshot.suspended" @click="mdfRestoreTarget === path ? restoreMdf(path) : mdfRestoreTarget = path">
-              {{ t('mdfRestore') }}
+        <div v-if="mdfBackups.length" class="mdf-restore">
+          <div class="mdf-restore-buttons">
+            <ElButton v-for="path in mdfBackups" :key="path" text :disabled="disabled || snapshot.suspended"
+              :aria-expanded="mdfRestoreTarget === path" @click="mdfRestoreTarget = mdfRestoreTarget === path ? null : path">
+              {{ t('mdfRestore') }}<template v-if="mdfBackups.length > 1"> · {{ path.slice(path.lastIndexOf('/') + 1) }}</template>
             </ElButton>
+          </div>
+          <div v-if="mdfRestoreTarget" class="delete-confirm restore-confirm" role="group" :aria-label="t('mdfRestore')">
+            <p>{{ t('mdfConfirmRestore') }}</p>
+            <p>{{ mdfRestoreTarget }}</p>
+            <div class="button-pair backup-actions">
+              <ElButton :disabled="busy" @click="mdfRestoreTarget = null">{{ t('cancel') }}</ElButton>
+              <ElButton :disabled="disabled || snapshot.suspended" @click="restoreMdf(mdfRestoreTarget)">{{ t('mdfRestoreConfirm') }}</ElButton>
+            </div>
           </div>
         </div>
         <div class="workspace" :class="{ 'palette-workspace': paletteTarget }">
@@ -182,3 +193,10 @@ async function restoreMdf(path: string) {
     </main>
   </ElConfigProvider>
 </template>
+
+<style scoped>
+.mdf-restore { padding: 4px 12px; }
+.mdf-restore-buttons { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.mdf-restore-buttons .el-button { margin: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.mdf-restore .restore-confirm { margin-top: 6px; }
+</style>
