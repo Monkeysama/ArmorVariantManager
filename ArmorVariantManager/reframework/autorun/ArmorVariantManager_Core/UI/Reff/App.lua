@@ -320,7 +320,7 @@ function ReffApp.new(app)
                 if type(request.path) ~= "string" or request.weapon ~= (current.weapon == true) then
                     return false, "MDF 还原目标已变化"
                 end
-                return backend.mdf_restore(request.path, current.weapon)
+                return backend.mdf_restore(request.path, current.weapon, current.id)
             end or nil,
             ["dismiss-backup"]=function(_,current)
                 config_session.dismiss(current.id)

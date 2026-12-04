@@ -147,4 +147,47 @@ writer.apply("hunter",mesh,active)
 assert(mesh.values[1]==0.875 and mesh.values[2].z==0.875, "preset remains available")
 writer.restore("hunter")
 assert(mesh.values[1]==0.5 and mesh.values[2].z==0.5, "new edits capture the restored defaults")
-print("PASS: MDF v45 JSON, range-safe selective patch, original backup, transactional disk/live restore and preset resumption")
+
+-- 用新的写入器、文件服务和网格模拟重启，配置仍选择原来的默认预设。
+local WildsPalette = require("ArmorVariantManager_Core.Games.Wilds.Palette")
+local stored, fail_store = nil, false
+local restore_store = {
+    load=function() return S.copy(stored) end,
+    save=function(_, data)
+        if fail_store then return false, "cannot save restore state" end
+        stored = S.copy(data)
+        return true
+    end,
+}
+local function new_files() return Files.new({version=45,bridge=function() return native end,restore_store=restore_store}) end
+disk = changed
+local restore_files = new_files()
+writer.apply("hunter",mesh,active)
+fail_store = true
+local ok, reason = restore_files.restore(path,{mesh},writer,"equipment",{[mesh]=true})
+assert(not ok and reason:find("restore state",1,true) and disk==changed and mesh.values[1]==0.875 and stored==nil,
+    "failure to persist the restore rolls back both disk and live parameters")
+fail_store = false
+assert(restore_files.restore(path,{mesh},writer,"equipment",{[mesh]=true}))
+assert(disk==original and mesh.values[1]==0.5 and not restore_files.backup_changed(path))
+disk = changed
+assert(not new_files().restore_mask("equipment",mesh),"a file that no longer matches its backup does not reuse the restore state")
+disk = original
+
+local fresh = {values={0.5,vector(0.125,0.25,0.5,1),0.25},call=mesh.call}
+local reloaded_files = new_files()
+local reloaded = WildsPalette.new({writer=Writer.new({vector=vector}), meshes={part_meshes=function() return {fresh} end},
+    mdf_mask=reloaded_files.restore_mask,
+})
+local presets = {default_preset="Base",presets={Base={palette={["0"]=active}}}}
+local context = {equipment="equipment", groups={}, overrides={}}
+local actor = {}
+reloaded.apply(actor,"armor",nil,context,presets)
+assert(fresh.values[1]==0.5 and fresh.values[2].z==0.5, "the same default preset must not undo a restore after restart")
+assert(fresh.values[2].x==0.75 and presets.presets.Base.palette["0"].cloth.Rough==0.875,
+    "unrelated components and the saved preset stay intact")
+assert(reloaded.inspect(actor,"armor",nil,"0","cloth",nil,false)[2].restored==true)
+assert(reloaded_files.resume_edits("equipment"))
+reloaded.apply(actor,"armor",nil,context,presets)
+assert(fresh.values[1]==0.875 and fresh.values[2].z==0.875 and not next(stored),"explicit selection can reapply the original preset")
+print("PASS: MDF v45 JSON, selective patch, original backup, transactional restore, restart and preset resumption")

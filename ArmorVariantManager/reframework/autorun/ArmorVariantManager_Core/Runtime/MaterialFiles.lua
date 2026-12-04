@@ -1,6 +1,8 @@
 local Mdf2 = require("ArmorVariantManager_Core.Runtime.Mdf2")
 local Writer = require("ArmorVariantManager_Core.Runtime.Palette")
+local Store = require("ArmorVariantManager_Core.Config.Store")
 local Files = {}
+local RESTORED = "ArmorVariantManager/mdf2_state/restored.json"
 
 local function try(fn, ...)
     local ok, result = pcall(fn, ...)
@@ -35,6 +37,34 @@ function Files.new(deps)
     local version = deps.version
     local game = Mdf2.GAME_NAMES[version]
     local function bridge() return deps.bridge() or {} end
+    local storage = deps.restore_store or {
+        load=Store.load,
+        save=function(path, value) return json.dump_file(path, value) end,
+    }
+    local restored, matching_backup = nil, {}
+
+    local function states()
+        if not restored then
+            local data = storage.load(RESTORED)
+            restored = type(data) == "table" and data or {}
+        end
+        return restored
+    end
+
+    local function set_state(equipment, files)
+        local updated = {}
+        for key, value in pairs(states()) do updated[key] = value end
+        updated[equipment] = files
+        local ok, saved, reason = pcall(storage.save, RESTORED, updated)
+        if not ok or not saved then return false, (ok and reason or saved) or "无法保存 MDF 还原状态" end
+        restored = updated
+        return true
+    end
+
+    function self.resume_edits(equipment)
+        if not equipment or not states()[equipment] then return true end
+        return set_state(equipment, nil)
+    end
 
     function self.file_of(mesh)
         local path = try(function()
@@ -67,6 +97,22 @@ function Files.new(deps)
     function self.backup_changed(path)
         local native = bridge()
         return native.mdf_backup_changed and native.mdf_backup_changed(path)
+    end
+
+    -- 只有磁盘仍是已还原的备份时，才沿用上次暂停的预设覆盖。
+    function self.restore_mask(equipment, mesh)
+        local saved = equipment and states()[equipment]
+        if type(saved) ~= "table" then return end
+        local path = self.file_of(mesh)
+        local key = path and path:lower()
+        local mask = key and saved[key]
+        if type(mask) ~= "table" then return end
+        if matching_backup[key] == nil then
+            local native = bridge()
+            local current = read(path)
+            matching_backup[key] = current ~= nil and native.read_mdf_backup ~= nil and current == native.read_mdf_backup(path)
+        end
+        if matching_backup[key] then return mask end
     end
 
     local function material_index(mesh, material)
@@ -154,17 +200,47 @@ function Files.new(deps)
         assert(type(confirmed_keys) == "table" and #keys == #confirmed_keys, "MDF overrides changed")
         for index, key in ipairs(keys) do assert(confirmed_keys[index] == key, "MDF overrides changed") end
         assert(bridge().write_mdf_file(path, data, patched, false))
+        matching_backup[path:lower()] = nil
         return {path=path, count=#keys}
     end
 
-    function self.restore(path, meshes, writer)
+    local function remember_restore(equipment, key, local_meshes, edits)
+        if not equipment then return true end
+        local previous = states()[equipment]
+        if type(previous) ~= "table" then previous = nil end
+        local mask = {}
+        for _, edit in ipairs(edits) do
+            if local_meshes[edit.mesh] and edit.blocked ~= nil then
+                local values = mask[edit.material] or {}
+                mask[edit.material], values[edit.name] = values, edit.blocked
+            end
+        end
+        if not next(mask) and not (previous and previous[key]) then return true end
+        local files = {}
+        for path, values in pairs(previous or {}) do files[path] = values end
+        files[key] = next(mask) and mask or nil
+        return set_state(equipment, next(files) and files or nil)
+    end
+
+    function self.restore(path, meshes, writer, equipment, local_meshes)
         local native = bridge()
         local current = assert(read(path))
         local backup = assert(native.read_mdf_backup(path))
         assert(current ~= backup, "MDF already matches the backup")
         local changes = Mdf2.restore_values(current, backup, version)
-        return writer.restore_file(meshes, changes, function()
-            return native.write_mdf_file(path, current, backup, true)
+        return writer.restore_file(meshes, changes, function(edits)
+            local written, reason = native.write_mdf_file(path, current, backup, true)
+            if not written then return false, reason end
+            local key = path:lower()
+            local saved, save_error = remember_restore(equipment, key, local_meshes, edits)
+            if not saved then
+                local rolled_back, rollback_error = native.write_mdf_file(path, backup, current, false)
+                matching_backup[key] = nil
+                if not rolled_back then return false, tostring(save_error) .. "；MDF 回滚失败 " .. tostring(rollback_error) end
+                return false, save_error
+            end
+            matching_backup[key] = true
+            return true
         end)
     end
 

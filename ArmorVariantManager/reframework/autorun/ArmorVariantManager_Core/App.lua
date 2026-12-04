@@ -175,7 +175,7 @@ function App.new(options)
             preset[Palette.FIELD] = previous
             return false, save_reason
         end
-        if backend.palette.writer then backend.palette.writer.resume_edits() end
+        if backend.resume_mdf_edits then backend.resume_mdf_edits(body_id) end
         return true
     end
 

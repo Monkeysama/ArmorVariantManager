@@ -5,6 +5,9 @@ local Application = {}
 function Application.new(runtime, appearance, session, rules, is_weapon_id, dissolve)
     local app = {runtime=runtime, appearance=appearance, load=session.load}
     local equipment, materials = runtime.equipment, runtime.materials
+    local files = require("ArmorVariantManager_Core.Runtime.MaterialFiles").new({
+        version=45, bridge=function() return rawget(_G, "avm_portrait") or rawget(_G, "avm_bridge") end,
+    })
     -- 防具写入经过溶解过渡；没有溶解模块时直接写入。
     local function armor(settings, character, result)
         if dissolve then return dissolve.with(settings, materials.armor, character, result) end
@@ -27,7 +30,9 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         end
         return data
     end
-    app.palette = require("ArmorVariantManager_Core.Games.Wilds.Palette").new({meshes=runtime.meshes})
+    app.palette = require("ArmorVariantManager_Core.Games.Wilds.Palette").new({
+        meshes=runtime.meshes, mdf_mask=files.restore_mask,
+    })
     local process = Processor.new({
         identify = function(character, slot)
             if slot == "armor" then return equipment.body_id(character) end
@@ -76,9 +81,18 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         end
     end
 
+    function app.resume_mdf_edits(id)
+        local ok, reason = files.resume_edits(id)
+        if not ok then
+            if log and log.warn then log.warn("[AVM] MDF 还原状态保存失败 " .. tostring(reason)) end
+            return
+        end
+        app.palette.writer.resume_edits()
+    end
+
     function app.select(id, config, group, preset)
         if not id or not appearance.select(id, config, group, preset) then return false end
-        app.palette.writer.resume_edits()
+        app.resume_mdf_edits(id)
         app.refresh(id)
         return true
     end
@@ -124,9 +138,6 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         return app.palette.inspect(character, slot, objects, part, material, part_data, mesh_order)
     end
 
-    local files = require("ArmorVariantManager_Core.Runtime.MaterialFiles").new({
-        version=45, bridge=function() return rawget(_G, "avm_portrait") or rawget(_G, "avm_bridge") end,
-    })
     local function material_mesh(part, material, weapon)
         local character = assert(runtime.actors.local_player(), "No active hunter")
         local slot = weapon and "weapon" or "armor"
@@ -189,7 +200,7 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         return list
     end
 
-    function app.mdf_restore(path, weapon)
+    function app.mdf_restore(path, weapon, id)
         local ok, saved, reason = pcall(function()
             local hunter = assert(runtime.actors.local_player(), "No active hunter")
             local matching, seen = {}, {}
@@ -204,6 +215,8 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
             end
             collect(hunter, weapon)
             assert(#matching > 0, "MDF is no longer equipped")
+            local local_meshes = {}
+            for _, mesh in ipairs(matching) do local_meshes[mesh] = true end
             collect(hunter, not weapon)
             for _, character in ipairs(runtime.actors.all()) do
                 if character ~= hunter and sdk.is_managed_object(character) then
@@ -211,7 +224,7 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
                     collect(character, true)
                 end
             end
-            return files.restore(path, matching, app.palette.writer)
+            return files.restore(path, matching, app.palette.writer, id, local_meshes)
         end)
         if ok then return saved, reason end
         return false, tostring(saved):gsub("^.-%.lua:%d+: ", "")

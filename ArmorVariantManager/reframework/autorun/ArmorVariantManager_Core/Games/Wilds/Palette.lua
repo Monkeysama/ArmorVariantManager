@@ -35,7 +35,8 @@ function Adapter.new(deps)
             local part_data = context.overrides and context.overrides[part]
             if not (part_data and next(part_data.materials or {})) then part_data = {materials=wanted} end
             for _, mesh in ipairs(meshes_of(character, slot, objects, part, part_data)) do
-                writer.apply(actor, mesh, wanted)
+                local mask = deps.mdf_mask and deps.mdf_mask(context.equipment, mesh)
+                writer.apply(actor, mesh, wanted, mask)
             end
         end
         writer.finish(actor)
