@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <cassert>
 #include <cstdio>
+#include <string>
 #include <string_view>
 #include "reframework/API.h"
 #include "sol/sol.hpp"
@@ -73,7 +74,73 @@ int main(int argc, char** argv) {
         destroyed(lua.lua_state());
         reset();
     }
+    // 游戏文件：只放行游戏目录 natives/ 下的 .mdf2.<版本>；测试进程所在目录就是「游戏目录」
+    {
+        wchar_t exe[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        std::wstring dir(exe);
+        dir = dir.substr(0, dir.find_last_of(L'\\'));
+        CreateDirectoryW((dir + L"/natives").c_str(), nullptr);
+        CreateDirectoryW((dir + L"/natives/STM").c_str(), nullptr);
+        const std::wstring file = dir + L"/natives/STM/avm_test.mdf2.45";
+        const HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        assert(h != INVALID_HANDLE_VALUE);
+        const char bytes[] = { 'M', 'D', 'F', 0, 45, 0, 0, 7 };
+        DWORD written{};
+        WriteFile(h, bytes, sizeof(bytes), &written, nullptr);
+        CloseHandle(h);
+        sol::state lua;
+        lua.open_libraries(sol::lib::base, sol::lib::string);
+        created(lua.lua_state());
+        lua.script(R"(
+            local data, err = avm_portrait.read_game_file('natives/STM/avm_test.mdf2.45')
+            assert(err == nil and #data == 8 and data:sub(1, 3) == 'MDF' and data:byte(8) == 7, 'binary content survives')
+            local _, missing = avm_portrait.read_game_file('natives/STM/none.mdf2.45')
+            assert(missing == 'not found')
+            for _, bad in ipairs({ 'natives/STM/../../x.mdf2.45', 'C:/natives/a.mdf2.45', '/natives/a.mdf2.45', 'natives/STM/a.mdf2',
+                'natives/STM/a.tex.241106027', 'reframework/data/a.mdf2.45', 'natives//a.mdf2.45', 'natives/STM/a.mdf2.45x' }) do
+                local d, e = avm_portrait.read_game_file(bad)
+                assert(d == nil and e == 'path not allowed', bad)
+            end
+            local path = 'natives/STM/avm_test.mdf2.45'
+            assert(avm_portrait.game_file_exists(path))
+            assert(not avm_portrait.game_file_exists('natives/STM/none.mdf2.45'))
+            assert(not avm_portrait.mdf_backup_changed(path))
+            assert(not avm_portrait.write_mdf_file('natives/STM/none.mdf2.45', '', 'x', false))
+            assert(not avm_portrait.write_mdf_file(path, 'stale', 'x', false))
+            assert(not avm_portrait.read_mdf_backup(path))
+            assert(avm_portrait.write_mdf_file(path, data, 'second', false))
+            assert(avm_portrait.mdf_has_backups() and avm_portrait.mdf_backup_changed(path))
+            assert(avm_portrait.read_mdf_backup(path) == data)
+            assert(avm_portrait.write_mdf_file(path, 'second', 'third', false))
+            assert(avm_portrait.read_game_file(path) == 'third')
+            assert(avm_portrait.read_mdf_backup(path) == data, 'the first original is preserved')
+            assert(not avm_portrait.write_mdf_file(path, 'third', 'fake backup', true))
+            assert(not avm_portrait.write_mdf_file('natives/../x.mdf2.45', '', 'x', false))
+            assert(avm_bridge.write_mdf_file(path, 'third', data, true))
+            assert(avm_portrait.read_game_file(path) == data)
+            assert(not avm_portrait.mdf_backup_changed(path))
+            assert(avm_portrait.write_reload_copy == nil and avm_portrait.game_session == nil)
+        )");
+        // 备份是第一次覆盖前的原文件，之后的覆盖不动它
+        {
+            assert(GetFileAttributesW((file + L".avm_bak").c_str()) == INVALID_FILE_ATTRIBUTES);
+            const std::wstring backup = dir + L"/reframework/data/ArmorVariantManager/backup/mdf2/natives/STM/avm_test.mdf2.45";
+            const HANDLE b = CreateFileW(backup.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            assert(b != INVALID_HANDLE_VALUE);
+            char got[16]{};
+            DWORD read{};
+            ReadFile(b, got, sizeof(got), &read, nullptr);
+            CloseHandle(b);
+            assert(read == 8 && got[0] == 'M' && got[7] == 7);
+            DeleteFileW(backup.c_str());
+        }
+        destroyed(lua.lua_state());
+        DeleteFileW(file.c_str());
+    }
     assert(errors == 0);
+    std::puts("PASS: read_game_file reads natives/ mdf2 files only (binary safe, missing files reported, traversal / absolute / other types rejected)");
+    std::puts("PASS: guarded MDF overwrite, first original in the existing AVM backup directory, and exact restore");
     std::puts("PASS: standalone Lua registration, either bridge initialization order, external D2D ownership, one present/reset callback and Lua reset without the retired UI DLL");
     // 回调指针在 host 生命周期内有效；离线进程直接退出，不模拟运行中卸载插件。
 }

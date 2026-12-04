@@ -161,30 +161,57 @@ local function find(owner, preset_name, fallback)
     if fallback and (not preset_name or preset_name == "" or not (owner.presets and owner.presets[preset_name])) then
         preset_name = owner.default_preset
     end
-    return preset_name and preset_name ~= "" and owner.presets and owner.presets[preset_name] or nil
+    return preset_name and preset_name ~= "" and owner.presets and owner.presets[preset_name] or nil, preset_name
 end
 
 -- 与 Selection.compose 的覆盖顺序一致：主列表、普通组、规则目标、全局组，后写的覆盖先写的。
 -- groups 是角色解算后的各组预设名，targets 是本次条件规则命中的预设名（可省略）。
-function Palette.resolve(config, groups, targets)
-    local result = {}
-    if not is_table(config) then return result end
+local function visit_layers(config, groups, targets, visit)
+    if not is_table(config) then return end
     groups = groups or {}
-    local function merge(preset) Palette.merge_into(result, Palette.read(preset)) end
+    local function layer(owner, group, selected, fallback)
+        local preset, preset_name = find(owner, selected, fallback)
+        if preset then visit(preset, group, preset_name) end
+    end
     local order = ordered_groups(config)
-    merge(find(config, groups[""], true))
+    layer(config, "", groups[""], true)
     for _, group in ipairs(order) do
-        if not config.groups[group].is_global then merge(find(config.groups[group], groups[group], true)) end
+        if not config.groups[group].is_global then layer(config.groups[group], group, groups[group], true) end
     end
     if targets then
-        merge(find(config, targets[""], false))
+        layer(config, "", targets[""], false)
         for _, group in ipairs(order) do
-            if not config.groups[group].is_global then merge(find(config.groups[group], targets[group], false)) end
+            if not config.groups[group].is_global then layer(config.groups[group], group, targets[group], false) end
         end
     end
     for _, group in ipairs(order) do
-        if config.groups[group].is_global then merge(find(config.groups[group], groups[group], true)) end
+        if config.groups[group].is_global then layer(config.groups[group], group, groups[group], true) end
     end
+end
+
+function Palette.resolve(config, groups, targets)
+    local result = {}
+    visit_layers(config, groups, targets, function(preset) Palette.merge_into(result, Palette.read(preset)) end)
+    return result
+end
+
+-- 按需查询当前材质各参数和分量最后由哪个预设写入。
+function Palette.parameter_sources(config, groups, targets, part, material)
+    local result = {}
+    visit_layers(config, groups, targets, function(preset, group, name)
+        local parts = Palette.read(preset)[part]
+        local sources = {group=group,preset=name}
+        for param, value in pairs(parts and parts[material] or {}) do
+            if type(value) == "number" then
+                result[param] = {scalar=sources}
+            else
+                local components = result[param]
+                if not components or components.scalar then components = {} end
+                for key in pairs(value) do components[key] = sources end
+                result[param] = components
+            end
+        end
+    end)
     return result
 end
 

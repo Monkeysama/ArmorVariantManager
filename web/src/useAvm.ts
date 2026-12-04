@@ -1,7 +1,8 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch, type Ref } from 'vue';
 import { REFF_UI_VERSION } from '@reff/ui';
 import { createEmbeddedTransport, createReffClient, installInputFocusReporter } from '@reff-sdk/index';
-import type { Action, Documentation, Imports, PaletteAction, PaletteParameters, PaletteTarget, Perform, Snapshot } from './types';
+import type { Action, Documentation, Imports, MdfPlan, MdfSelection, PaletteAction, PaletteParameters, PaletteTarget, Perform, Snapshot } from './types';
+import { useText } from './i18n';
 import { normalizeDocumentation, normalizeImports, normalizePaletteParameters, normalizeSnapshot, withDissolveStyle } from './snapshot';
 
 export function useAvm(helpOpen: Readonly<Ref<boolean>>, materialEditing: Readonly<Ref<boolean>>) {
@@ -20,6 +21,7 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>, materialEditing: Readon
   });
   const stopInput = installInputFocusReporter(client);
   const snapshot = shallowRef<Snapshot | null>(null);
+  const { t } = useText(snapshot);
   const busy = shallowRef(false);
   const loading = shallowRef(true);
   const error = shallowRef('');
@@ -92,9 +94,11 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>, materialEditing: Readon
     return importsRead;
   }
   async function loadPalette(target: PaletteTarget) {
-    const result = normalizePaletteParameters(await client.call<PaletteParameters>('monkeysama.avm.action', { kind: 'material-params', ...target }));
+    const result = normalizePaletteParameters(await client.call<PaletteParameters>('monkeysama.avm.action', {
+      kind: 'material-params', materialEditing: true, ...target,
+    }));
     return result.bodyId === target.bodyId && result.part === target.part && result.material === target.material
-      ? result.params : [];
+      ? result : { ...target, params: [] };
   }
   async function connect() {
     loading.value = true;
@@ -134,7 +138,14 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>, materialEditing: Readon
       if ('saved' in value) {
         if (value.saved !== true || style === undefined || !snapshot.value) throw new Error('Invalid AVM setting acknowledgement');
         snapshot.value = withDissolveStyle(snapshot.value, style);
-      } else if (editing === materialEditing.value) snapshot.value = normalizeSnapshot(value);
+      } else {
+        if (editing === materialEditing.value) snapshot.value = normalizeSnapshot(value);
+        const mdf = value.mdfResult;
+        if (mdf && action.kind === 'material-export') {
+          notice.value = `${t(mdf.exact === false ? 'mdfExportPartial' : 'mdfExported')} ${mdf.path}${mdf.reason ? ' · ' + mdf.reason : ''}`;
+        } else if (mdf && action.kind === 'material-mdf-save') notice.value = t(mdf.cleared ? 'mdfSavedCleared' : 'mdfSaved');
+        else if (mdf && action.kind === 'material-mdf-restore') notice.value = t('mdfRestored');
+      }
       error.value = '';
       return true;
     } catch (reason) {
@@ -156,6 +167,10 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>, materialEditing: Readon
     });
     return paletteWrites;
   }
+  async function planMdf(selection: MdfSelection) {
+    await paletteWrites;
+    return client.call<MdfPlan>('monkeysama.avm.action', { kind: 'material-mdf-plan', materialEditing: true, ...selection });
+  }
   const visible = () => { if (!document.hidden) void refresh(); };
   onMounted(() => {
     void connect();
@@ -169,5 +184,5 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>, materialEditing: Readon
     document.removeEventListener('visibilitychange', visible);
     stopInput(); client.dispose();
   });
-  return { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation: () => loadDocumentation(true), loadImports, loadPalette, performPalette };
+  return { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation: () => loadDocumentation(true), loadImports, loadPalette, performPalette, planMdf };
 }

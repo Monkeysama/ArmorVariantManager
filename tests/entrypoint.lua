@@ -716,6 +716,21 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             assert(rough[0]==0.75 and rough[1]==0.5,"the active preset's override reaches the mesh")
             local list=send("material-params",{part=0,material="cloth"})
             S.equal(list.params,{{name="Rough",type="float",value=0.75,original=0.5}})
+            assert(list.mdf==nil, "MDF tools are hidden outside material editing mode")
+            local mdf=send("material-params",{part=0,material="cloth",materialEditing=true})
+            assert(mdf.mdf and mdf.mdf.status=="none", "the editor receives the MDF availability for the selected material")
+            S.equal(mdf.params[1].sources,{scalar={group="",preset="Tinted"}},"the runtime preset source reaches the editor")
+            local count_before_focus, selects_before_focus = #writes, #applied
+            current=send("group",{name="",editPreset="Show",materialEditing=true})
+            assert(current.selectedPreset=="Show" and #writes==count_before_focus and #applied==selects_before_focus,
+                "opening a source preset only moves the editor selection")
+            send("group",{name="",editPreset="Tinted",materialEditing=true})
+            assert(not pcall(send,"material-mdf-plan",{part=0,material="cloth",group="",preset="Tinted"}),
+                "file export and save routes require material editing mode")
+            local export_ok, export_error = pcall(send,"material-export",{
+                part=0,material="cloth",group="",preset="Tinted",materialEditing=true,name="Tint",presetVersion=6,
+            })
+            assert(not export_ok and tostring(export_error):find("v4 或 v5",1,true),"the REFF action forwards the requested preset version")
             local steps=snapshot().palette.undoCount
             current=send("material-param",{materialEditing=true,preset="Tinted",group="",part=0,material="cloth",param="Rough",value=0.8})
             assert(current.materialEditing and current.palette.undoCount==steps+1)

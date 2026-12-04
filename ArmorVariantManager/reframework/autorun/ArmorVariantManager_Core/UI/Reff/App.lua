@@ -1,4 +1,5 @@
 local ReffApp = {}
+local PresetPalette = require("ArmorVariantManager_Core.Presets.Palette")
 
 function ReffApp.new(app)
     local game, backend, runtime = app.game, app.backend, app.runtime
@@ -174,8 +175,36 @@ function ReffApp.new(app)
     })
     local global_options = app.settings
     local palette = backend.palette and require("ArmorVariantManager_Core.UI.Reff.Palette").new({
-        set=app.set_preset_material_param, params=app.material_params,
+        set=app.set_preset_material_param, params=app.material_params, mdf_info=backend.mdf_info, sources=backend.material_sources,
     })
+    local function mdf_action(request, current)
+        if request.materialEditing ~= true or current.selecting or request.group ~= current.group
+            or request.preset ~= current.selected or type(request.part) ~= "number"
+            or type(request.material) ~= "string" or request.material == "" then
+            return false, "材质编辑上下文已变化"
+        end
+        local value
+        if request.kind == "material-export" then value = {name=request.name,presetVersion=request.presetVersion}
+        else
+            local preset = workspace.get_current_preset_data(current.selected)
+            local part = PresetPalette.read(preset)[tostring(request.part)]
+            value = part and part[request.material]
+            if request.kind == "material-mdf-save" and type(request.path) ~= "string" then
+                return false, "缺少已确认的 MDF 路径"
+            end
+        end
+        local clear_written
+        if request.kind == "material-mdf-save" and request.clearWritten == true then
+            clear_written = function(written)
+                return app.clear_written_material_params(current.selected, request.part, request.material, written, current.id)
+            end
+        end
+        local result, written = backend.mdf_action(request.kind, request.part, request.material, current.weapon,
+            value, request.path, request.keys, clear_written)
+        if not result then return false, written end
+        if written then palette.consume_written(request, current, written) end
+        return result
+    end
     local height_options = app.height and require("ArmorVariantManager_Core.UI.Reff.HeightSettings").new({
         translate=T,get=get_ground_clipping_settings,set=set_ground_clipping_settings,status=get_ground_clipping_status,
     })
@@ -208,6 +237,7 @@ function ReffApp.new(app)
         main_label=function() return T("main_list") end,
         language=function() return global_config.language end,
         backup_pending=config_session.pending,
+        mdf_backups=backend.mdf_backups,
         imports=manual_import and function(current) return manual_import.list(current.weapon) end or nil,
         preview=app.preview,
         palette=palette,
@@ -223,7 +253,22 @@ function ReffApp.new(app)
         end,
         set_mode=workspace.switch_variant_mode,
         operations={
-            group=function(request) return type(request.name) == "string" and select_group(request.name) end,
+            group=function(request,current)
+                if type(request.name) ~= "string" then return false end
+                local edit_preset = request.editPreset
+                if edit_preset ~= nil then
+                    local owner = request.name == "" and current.config or current.config.groups and current.config.groups[request.name]
+                    if request.materialEditing ~= true or type(edit_preset) ~= "string"
+                        or not (owner and owner.presets and owner.presets[edit_preset]) then
+                        return false, "调色来源预设已变化"
+                    end
+                end
+                if not select_group(request.name) then return false end
+                for index, name in ipairs(state.presets) do
+                    if name == edit_preset then state.preset_index = index; break end
+                end
+                return true
+            end,
             preset=function(request,current)
                 if not preset_name(request) or not workspace.get_current_preset_data(request.name) then return false, "预设已不存在" end
                 if global_config.auto_set_selected_preset_as_default and not app.set_preset_as_default(request.name,current.id) then return false end
@@ -293,6 +338,15 @@ function ReffApp.new(app)
             restore=function(_,current) return app.restore_config_from_backup(current.id) end,
             ["material-param"]=palette and palette.action or nil,
             ["material-undo"]=palette and palette.undo or nil,
+            ["material-export"]=backend.mdf_action and mdf_action or nil,
+            ["material-mdf-plan"]=backend.mdf_action and mdf_action or nil,
+            ["material-mdf-save"]=backend.mdf_action and mdf_action or nil,
+            ["material-mdf-restore"]=backend.mdf_restore and function(request,current)
+                if type(request.path) ~= "string" or request.weapon ~= (current.weapon == true) then
+                    return false, "MDF 还原目标已变化"
+                end
+                return backend.mdf_restore(request.path, current.weapon, current.id)
+            end or nil,
             ["dismiss-backup"]=function(_,current)
                 config_session.dismiss(current.id)
                 return true

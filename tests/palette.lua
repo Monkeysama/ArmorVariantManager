@@ -59,6 +59,13 @@ S.equal(Palette.resolve(config, {}), {["0"]={cloth={Rough=0.1, Tint={x=0.3, y=0.
 S.equal(Palette.resolve(config, {[""]="Alt", Lock="Plain"}, {First="Off", Second="Missing"}),
     {["0"]={cloth={Rough=0.9, Tint={x=0.3, y=0.5}, Metal=0.4}}}, "rule targets override normal groups")
 S.equal(Palette.resolve(nil, {}), {})
+S.equal(Palette.parameter_sources(config, {}, nil, "0", "cloth"), {
+    Rough={scalar={group="",preset="Base"}},
+    Tint={x={group="Second",preset="On"},y={group="First",preset="On"},z={group="Lock",preset="Dark"}},
+    Metal={scalar={group="Second",preset="On"}},
+}, "the parameter owner must follow the same per-component layering as the live writer")
+S.equal(Palette.parameter_sources(config, {[""]="Alt", Lock="Plain"}, {First="Off"}, "0", "cloth").Rough,
+    {scalar={group="First",preset="Off"}}, "condition ownership uses the actual target preset")
 
 -- 假网格：Tint 为 float4，Rough / Metal 为 float，Dissolve_Rate 存在但不可覆盖。
 local function mesh(materials)
@@ -288,6 +295,7 @@ for _, game in ipairs({"Wilds", "Rise"}) do
         capture=function() return {["0"]={materials={cloth=true}}} end}
     if game == "Wilds" then
         backend.palette = {}
+        backend.resume_mdf_edits = function() error("editing must not resume unrelated restored overrides") end
         backend.material_params = function(part, material, weapon, mesh_order)
             return {{name=part .. material .. tostring(weapon), mesh_order=mesh_order}}
         end
@@ -402,6 +410,39 @@ do
     ctx.selected="Off"
     assert(editor.snapshot(ctx).undoCount==0 and not editor.undo(change,ctx))
     assert(not editor.action(change,ctx), "stale editor cannot add an untracked step to another preset")
+end
+
+-- 清除已写入 MDF 的分量，保留同一参数的其他分量、其他预设和它们的撤销记录。
+do
+    local selected, other = {}, {palette={["0"]={cloth={Tint={x=0.9},Rough=0.1}}}}
+    local original_other = S.copy(other)
+    local failed = false
+    local app = Fixture.new("Wilds", {backend={palette={},save=function()
+        if failed then return false,"disk full" end
+        return true
+    end}})
+    local config = {presets={On=selected, Off=other}}
+    app.workspace.config = config
+    app.workspace.state.group, app.workspace.state.body_id = "", "armor"
+    local context = {id="armor",group="",selected="On",config=config}
+    local editor = ReffPalette.new({set=app.set_preset_material_param})
+    local request = {group="",preset="On",part=0,material="cloth",param="Tint",materialEditing=true,value={x=0.6}}
+    assert(editor.action(request,context))
+    request.value = {x=0.7,w=0.9}
+    assert(editor.action(request,context))
+    assert(editor.action({group="",preset="On",part=0,material="cloth",param="Rough",value=0.5},context))
+    local written = {Tint={x=0.7},Rough=0.5}
+    failed=true
+    assert(not app.clear_written_material_params("On",0,"cloth",written,"armor"))
+    S.equal(selected.palette["0"].cloth,{Tint={x=0.7,w=0.9},Rough=0.5})
+    assert(editor.snapshot(context).undoCount==3)
+    failed=false
+    assert(app.clear_written_material_params("On",0,"cloth",written,"armor"))
+    editor.consume_written(request,context,written)
+    S.equal(selected.palette["0"].cloth,{Tint={w=0.9}})
+    S.equal(other,original_other)
+    assert(editor.snapshot(context).undoCount==1)
+    assert(editor.undo(request,context) and not selected.palette,"the remaining W edit can still be undone")
 end
 
 -- 原生编辑器在展开时按需读取；读写均使用真实应用接口。

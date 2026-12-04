@@ -65,4 +65,5 @@ sync_main_release.py
 !/tests/high_heel_height_regression.lua
 !/tests/scanner_ui_regression.lua
 !/tests/palette.lua
+!/tests/mdf2.lua
 !/docs/PALETTE.md

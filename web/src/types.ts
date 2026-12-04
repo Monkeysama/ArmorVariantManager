@@ -38,13 +38,19 @@ export interface Imports { bodyId: string; files: ImportFile[] }
 export type PaletteComponent = 'x' | 'y' | 'z' | 'w';
 export type PaletteValue = number | Partial<Record<PaletteComponent, number>>;
 export type PaletteValues = Record<string, PaletteValue>;
+export interface PaletteSource { group: string; preset: string }
 export interface PaletteParameter {
   name: string; type: 'float' | 'float4'; value?: number | number[]; original?: number | number[];
+  restored?: true | Partial<Record<PaletteComponent, number>>;
+  sources?: Partial<Record<'scalar' | PaletteComponent, PaletteSource>>;
 }
 export interface PaletteTarget { bodyId: string; part: number; material: string }
 export interface PaletteParameters extends PaletteTarget {
-  params: PaletteParameter[]; reason?: string;
+  params: PaletteParameter[]; reason?: string; mdf?: MdfStatus;
 }
+export interface MdfStatus { status: 'ok' | 'none' | 'plugin' | 'packed'; path?: string; reason?: string }
+export interface MdfPlan { path: string; keys: string[] }
+export type MdfSelection = PaletteTarget & { preset: string; group: string };
 export interface PaletteSnapshot {
   editable: boolean;
   undoCount?: number;
@@ -68,6 +74,8 @@ export interface Snapshot {
   shapeKeys?: ShapeKeyEditor;
   palette?: PaletteSnapshot;
   materialEditing?: boolean;
+  mdfBackups?: string[];
+  mdfResult?: { path: string; exact?: boolean; reason?: string; cleared?: number };
 }
 export interface ConditionAction {
   kind: 'condition';
@@ -77,7 +85,9 @@ export interface ConditionAction {
 }
 export type PaletteAction =
   | ({ kind: 'material-param'; preset: string; group: string; param: string; value?: PaletteValue } & PaletteTarget)
-  | { kind: 'material-undo'; preset: string; group: string; bodyId: string };
+  | { kind: 'material-undo'; preset: string; group: string; bodyId: string }
+  | ({ kind: 'material-export'; name: string; presetVersion: 4 | 5 } & MdfSelection)
+  | ({ kind: 'material-mdf-save'; clearWritten?: boolean } & MdfSelection & MdfPlan);
 
 export type Action =
   | ConditionAction
@@ -88,12 +98,14 @@ export type Action =
   | { kind: 'shape-key'; preset: string; group: string; keyGroup: string; option?: ShapeKeyOption }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; offset: -1 | 1 }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; target: string; after: boolean; group: string; weapon: boolean }
-  | { kind: 'group' | 'preset' | 'save' | 'delete-preset' | 'default' | 'delete-group'; name: string }
+  | { kind: 'group'; name: string; editPreset?: string }
+  | { kind: 'preset' | 'save' | 'delete-preset' | 'default' | 'delete-group'; name: string }
   | { kind: 'create-group'; name: string; global: boolean }
   | { kind: 'mesh'; part: number; enabled: boolean }
   | { kind: 'material' | 'select-material'; part: number; name: string; enabled: boolean }
   | { kind: 'materials'; part: number; group: string; selectionMode: boolean; changes: Record<string, boolean> }
   | { kind: 'selection' | 'selection-global'; enabled: boolean }
   | { kind: 'import-preset'; path: string }
+  | { kind: 'material-mdf-restore'; bodyId: string; path: string; weapon: boolean }
   | { kind: 'find' | 'restore' | 'dismiss-backup' };
 export type Perform = (action: Action) => Promise<boolean>;

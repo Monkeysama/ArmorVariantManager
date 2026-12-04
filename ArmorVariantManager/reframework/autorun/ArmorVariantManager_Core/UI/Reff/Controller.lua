@@ -25,6 +25,7 @@ function Controller.new(deps)
         if deps.shape_keys then snapshot.shapeKeys = deps.shape_keys.snapshot(context) end
         if not context.id then return snapshot end
         snapshot.backupPending = deps.backup_pending and deps.backup_pending(context.id) == true or false
+        if deps.mdf_backups and not context.suspended then snapshot.mdfBackups = deps.mdf_backups(context.weapon) end
         snapshot.groups[1] = {name="", label=deps.main_label(), global=false}
         for _, global in ipairs({true,false}) do
             for _, name in ipairs(context.group_names) do
@@ -107,6 +108,12 @@ function Controller.new(deps)
             assert(operation, "未知操作: " .. tostring(kind))
             local success, reason = operation(request, context)
             assert(success, reason or "操作未保存，请重试")
+            if kind == "material-mdf-plan" then return success end
+            if kind == "material-export" or kind == "material-mdf-save" or kind == "material-mdf-restore" then
+                local snapshot = controller.snapshot(request)
+                snapshot.mdfResult = type(success) == "table" and success or {path=request.path}
+                return snapshot
+            end
         end
         return controller.snapshot(request)
     end

@@ -74,6 +74,15 @@ const initial: Snapshot = {
 };
 let state = structuredClone(initial);
 const paletteFixture = new URLSearchParams(location.search).has('palette');
+const paletteSourceFixture = new URLSearchParams(location.search).has('palette-source');
+const mdfFixture = new URLSearchParams(location.search).has('mdf');
+const mdfClearFixture = new URLSearchParams(location.search).get('mdf') === 'clear';
+const mdfPath = 'natives/STM/armor/body.mdf2.45';
+const mdfKeys = [mdfClearFixture ? 'BaseColor.x' : 'Roughness'];
+let mdfChanged = false;
+let mdfBakedX: number | undefined;
+let omitNextMdfStatus = false;
+let incompatibleMdfLayout = false;
 const paletteValues = new Map<string, Record<string, Record<string, PaletteValues>>>();
 function paletteKey(preset: string) { return JSON.stringify([state.bodyId, state.group, preset]); }
 let historyKey = '';
@@ -89,6 +98,7 @@ if (paletteFixture) {
     if (cape) cape.owner = '腰部装饰';
   }
 }
+if (paletteSourceFixture) state.groups.push({ name: '身体颜色', label: '身体颜色', global: true });
 let slowPaletteRead = false;
 const paletteReads: Record<string, unknown>[] = [];
 const shapeKeyValues = new Map<string, Map<string, ShapeKeyOption>>();
@@ -187,6 +197,7 @@ for (const [type, counter] of [['dragstart', 'nativeDragStarts'], ['gotpointerca
 const wait = (delay = 120) => new Promise(resolve => setTimeout(resolve, delay));
 function snapshot(materialEditing = false) {
   const value = structuredClone(state);
+  if (mdfFixture && value.bodyId) value.mdfBackups = mdfChanged ? [mdfPath] : [];
   if (paletteFixture && state.game === 'Wilds') {
     value.materialEditing = materialEditing && !state.selectionMode;
     if (state.group && !value.materialEditing && !state.selectionMode) {
@@ -270,14 +281,18 @@ function applyCondition(request: ConditionAction) {
     paletteReads.push(entry); renderStatus();
     const { bodyId, part, material } = params;
     const parameters = state.bodyId === bodyId && material !== 'body_lining' ? [
-      { name: 'BaseColor', type: 'float4', value: [0.4, 0.5, 0.6, 1] },
+      { name: 'BaseColor', type: 'float4', value: [mdfBakedX ?? 0.4, 0.5, 0.6, 1],
+        ...(paletteSourceFixture && material === 'body_leather' ? {
+          sources: Object.fromEntries(['x','y','z'].map(key => [key, { group: '身体颜色', preset: '黑 A' }])),
+        } : {}) },
       { name: 'Roughness', type: 'float', value: 0.3 },
       { name: 'EmissiveIntensity', type: 'float', value: 1 },
     ] : null;
     const delay = slowPaletteRead ? 1200 : 80; slowPaletteRead = false;
     await wait(delay);
     entry.resolved = true; renderStatus();
-    return { bodyId, part, material, params: parameters };
+    return { bodyId, part, material, params: parameters,
+      ...(mdfFixture && params.materialEditing === true ? { mdf: { status: 'ok', path: mdfPath } } : {}) };
   }
   if (!['monkeysama.avm.snapshot', 'monkeysama.avm.action', 'monkeysama.avm.documentation', 'monkeysama.avm.imports'].includes(method)) throw new Error(`Fixture: unknown method ${method}`);
   active += 1; peak = Math.max(active, peak);
@@ -302,12 +317,48 @@ function applyCondition(request: ConditionAction) {
     if (method === 'monkeysama.avm.snapshot') {
       polls += 1;
       if (emptyTables) return { ...structuredClone(state), bodyId: '', groups: null, presets: {}, parts: null, pending: null, conditions: null };
-      return snapshot(params?.materialEditing === true);
+      const value = snapshot(params?.materialEditing === true);
+      if (omitNextMdfStatus) {
+        omitNextMdfStatus = false;
+        delete value.mdfBackups;
+      }
+      return value;
     }
     calls.push(params);
     if (failNext) { failNext = false; throw new Error('测试：保存失败，名称已保留'); }
     const kind = params.kind as string;
     if (!['theme', 'mode', 'setting'].includes(kind) && params.bodyId !== state.bodyId) throw new Error('装备已变化，请重试');
+    if (mdfFixture && kind === 'material-mdf-plan') {
+      if (!params.materialEditing) throw new Error('需要编辑模式');
+      return { path: mdfPath, keys: mdfKeys };
+    }
+    if (mdfFixture && (kind === 'material-mdf-save' || kind === 'material-export' || kind === 'material-mdf-restore')) {
+      if (kind === 'material-mdf-restore') {
+        if (!mdfChanged || params.path !== mdfPath) throw new Error('没有 MDF 备份');
+        if (incompatibleMdfLayout) {
+          incompatibleMdfLayout = false;
+          throw new Error('MDF 布局不一致，已停止还原（cloth 的参数 Roughness 类型不同）');
+        }
+        mdfChanged = false;
+      } else {
+        if (!params.materialEditing) throw new Error('需要编辑模式');
+        if (kind === 'material-export' && params.presetVersion !== 4 && params.presetVersion !== 5) throw new Error('JSON 格式无效');
+        if (kind === 'material-mdf-save') {
+          if (params.path !== mdfPath || JSON.stringify(params.keys) !== JSON.stringify(mdfKeys)) throw new Error('目标已变化');
+          mdfChanged = true;
+          if (mdfClearFixture && params.clearWritten === true) {
+            const color = paletteValues.get(paletteKey(state.selectedPreset))?.[String(params.part)]?.[String(params.material)]?.BaseColor;
+            if (typeof color === 'object') {
+              mdfBakedX = color.x;
+              delete color.x;
+            }
+          }
+        }
+      }
+      return { ...snapshot(params.materialEditing === true),
+        mdfResult: kind === 'material-export' ? { path: `MHWILDS/${params.name}.json`, exact: true }
+          : { path: mdfPath, cleared: kind === 'material-mdf-save' && params.clearWritten === true ? mdfKeys.length : undefined } };
+    }
     if (kind === 'condition') applyCondition(params as unknown as ConditionAction);
     else if (kind === 'material-param' && paletteFixture) {
       if (params.group !== state.group || params.preset !== state.selectedPreset || state.selectionMode) throw new Error('装备或分组已变化');
@@ -376,7 +427,13 @@ function applyCondition(request: ConditionAction) {
       if (kind === 'reorder-group') state.groups = [state.groups.find(item => item.name === '')!, ...(direct ? state.groups.filter(item => item.global) : []), ...(items as Snapshot['groups'])];
     }
     else if (kind === 'mode') { state.weapon = !!params.weapon; state.bodyId = state.weapon ? 'wp00_000_0000' : initial.bodyId; }
-    else if (kind === 'group') { state.group = String(params.name); state.selectedPreset = ''; }
+    else if (kind === 'group') {
+      state.group = String(params.name);
+      if (paletteSourceFixture && params.editPreset === '黑 A') {
+        state.presets = [{ name: '黑 A', default: true, active: true }];
+        state.selectedPreset = '黑 A';
+      } else state.selectedPreset = '';
+    }
     else if (kind === 'preset' || kind === 'save') {
       const name = String(params.name);
       if (!state.presets.some(item => item.name === name)) state.presets.push({ name, active: false, default: false });
@@ -440,6 +497,8 @@ if (new URLSearchParams(location.search).has('controls')) {
   const add = (name: string, action: () => void) => { const button = document.createElement('button'); button.textContent = name; button.onclick = action; toolbar.append(button); };
   add('Fail next action', () => { failNext = true; });
   if (paletteFixture) add('Slow next palette', () => { slowPaletteRead = true; });
+  if (mdfFixture) add('Skip next MDF status', () => { omitNextMdfStatus = true; });
+  if (mdfFixture) add('Incompatible MDF layout', () => { incompatibleMdfLayout = true; });
   add('Backup pending', () => { state.backupPending = true; });
   add('Other equipment', () => { state.bodyId = 'ch03_002_0000'; });
   add('Fail next help', () => { failNextDocumentation = true; });

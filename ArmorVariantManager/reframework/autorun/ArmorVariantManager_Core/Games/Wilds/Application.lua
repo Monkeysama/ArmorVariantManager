@@ -1,10 +1,14 @@
 local Processor = require("ArmorVariantManager_Core.Runtime.Processor")
+local PresetPalette = require("ArmorVariantManager_Core.Presets.Palette")
 local Application = {}
 
 -- 连接配置会话、外观与运行服务，界面只负责选择和显示。
 function Application.new(runtime, appearance, session, rules, is_weapon_id, dissolve)
     local app = {runtime=runtime, appearance=appearance, load=session.load}
     local equipment, materials = runtime.equipment, runtime.materials
+    local files = require("ArmorVariantManager_Core.Runtime.MaterialFiles").new({
+        version=45, bridge=function() return rawget(_G, "avm_portrait") or rawget(_G, "avm_bridge") end,
+    })
     -- 防具写入经过溶解过渡；没有溶解模块时直接写入。
     local function armor(settings, character, result)
         if dissolve then return dissolve.with(settings, materials.armor, character, result) end
@@ -27,7 +31,9 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         end
         return data
     end
-    app.palette = require("ArmorVariantManager_Core.Games.Wilds.Palette").new({meshes=runtime.meshes})
+    app.palette = require("ArmorVariantManager_Core.Games.Wilds.Palette").new({
+        meshes=runtime.meshes, mdf_mask=files.restore_mask,
+    })
     local process = Processor.new({
         identify = function(character, slot)
             if slot == "armor" then return equipment.body_id(character) end
@@ -76,8 +82,18 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         end
     end
 
+    local function resume_mdf_edits(id)
+        local ok, reason = files.resume_edits(id)
+        if not ok then
+            if log and log.warn then log.warn("[AVM] MDF 还原状态保存失败 " .. tostring(reason)) end
+            return
+        end
+        app.palette.writer.resume_edits()
+    end
+
     function app.select(id, config, group, preset)
         if not id or not appearance.select(id, config, group, preset) then return false end
+        resume_mdf_edits(id)
         app.refresh(id)
         return true
     end
@@ -121,6 +137,112 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         local context, _, objects = slot_context(character, slot)
         local part_data = context and context.overrides and context.overrides[part]
         return app.palette.inspect(character, slot, objects, part, material, part_data, mesh_order)
+    end
+
+    function app.material_sources(part, material, weapon)
+        local character = runtime.actors.local_player()
+        if not character then return {} end
+        local context, config = slot_context(character, weapon and "weapon" or "armor")
+        if not context then return {} end
+        return PresetPalette.parameter_sources(config, context.groups, context.targets, part, material)
+    end
+
+    local function material_mesh(part, material, weapon, collect)
+        local character = assert(runtime.actors.local_player(), "No active hunter")
+        local slot = weapon and "weapon" or "armor"
+        local _, _, objects = slot_context(character, slot)
+        local found, path
+        local matching = collect and {} or nil
+        local part_data = {materials={[material]=true}}
+        for _, mesh in ipairs(app.palette.meshes_of(character, slot, objects, part, part_data)) do
+            for index = 0, mesh:call("get_MaterialNum") - 1 do
+                if mesh:call("getMaterialName", index) == material then
+                    local candidate = files.file_of(mesh)
+                    if found and path ~= candidate then error("Material exists in multiple MDF files") end
+                    found, path = mesh, candidate
+                    if matching then matching[#matching + 1] = mesh end
+                    break
+                end
+            end
+        end
+        return assert(found, "Material is no longer equipped"), matching
+    end
+
+    function app.mdf_info(part, material, weapon)
+        local ok, result = pcall(function() return files.status(material_mesh(part, material, weapon)) end)
+        return ok and result or {status="none",reason=result}
+    end
+
+    function app.mdf_action(kind, part, material, weapon, value, target, keys, clear_written)
+        local ok, result, written = pcall(function()
+            local mesh, matching = material_mesh(part, material, weapon, clear_written ~= nil)
+            if kind == "material-export" then return files.export(mesh, material, value.name, value.presetVersion) end
+            if kind == "material-mdf-plan" then return files.plan(mesh, material, value) end
+            local saved, cleared = files.save(mesh, material, value, target, keys, clear_written)
+            if cleared then
+                for _, target_mesh in ipairs(matching) do app.palette.writer.rebase_mdf_defaults(target_mesh, material, cleared) end
+            end
+            return saved, cleared
+        end)
+        if ok then return result, written end
+        return false, tostring(result):gsub("^.-%.lua:%d+: ", "")
+    end
+
+    local function collect_meshes(character, weapon)
+        if not character then return {} end
+        if not weapon then return runtime.meshes.all(character) end
+        local _, objects = equipment.weapon_id(character)
+        local meshes = {}
+        for _, object in ipairs(objects or {}) do
+            local mesh = runtime.meshes.first(object)
+            if mesh then meshes[#meshes + 1] = mesh end
+        end
+        return meshes
+    end
+
+    function app.mdf_backups(weapon)
+        local list, seen = {}, {}
+        if not files.has_backups() then return list end
+        for _, mesh in ipairs(collect_meshes(runtime.actors.local_player(), weapon)) do
+            local path = files.file_of(mesh)
+            local key = path and path:lower()
+            if key and not seen[key] then
+                seen[key] = true
+                if files.backup_changed(path) then list[#list + 1] = path end
+            end
+        end
+        table.sort(list)
+        return list
+    end
+
+    function app.mdf_restore(path, weapon, id)
+        local ok, saved, reason = pcall(function()
+            local hunter = assert(runtime.actors.local_player(), "No active hunter")
+            local matching, seen = {}, {}
+            local function collect(character, slot)
+                for _, mesh in ipairs(collect_meshes(character, slot)) do
+                    local file = files.file_of(mesh)
+                    if file and file:lower() == path:lower() and not seen[mesh] then
+                        seen[mesh] = true
+                        matching[#matching + 1] = mesh
+                    end
+                end
+            end
+            collect(hunter, weapon)
+            assert(#matching > 0, "MDF is no longer equipped")
+            local local_meshes = {}
+            for _, mesh in ipairs(matching) do local_meshes[mesh] = true end
+            collect(hunter, not weapon)
+            for _, character in ipairs(runtime.actors.all()) do
+                if character ~= hunter and sdk.is_managed_object(character) then
+                    collect(character, false)
+                    collect(character, true)
+                end
+            end
+            return files.restore(path, matching, app.palette.writer, id, local_meshes)
+        end)
+        if ok then return saved, reason end
+        return false, tostring(saved):gsub("^.-%.lua:%d+: ", "")
     end
 
     return app

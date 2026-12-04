@@ -2,8 +2,9 @@
 import { computed, shallowRef, watch } from 'vue';
 import { ElButton, ElInput } from '@reff/ui';
 import PaletteParameterRow from './PaletteParameterRow.vue';
+import MdfActions from './MdfActions.vue';
 import type { Translate } from './i18n';
-import type { PaletteAction, PaletteParameter, PaletteTarget, PaletteValue, PaletteValues } from './types';
+import type { MdfPlan, MdfSelection, MdfStatus, PaletteAction, PaletteParameter, PaletteParameters, PaletteSource, PaletteTarget, PaletteValue, PaletteValues } from './types';
 
 const props = defineProps<{
   target: PaletteTarget;
@@ -13,12 +14,16 @@ const props = defineProps<{
   values?: PaletteValues;
   undoCount: number;
   busy: boolean;
-  load: (target: PaletteTarget) => Promise<PaletteParameter[]>;
+  load: (target: PaletteTarget) => Promise<PaletteParameters>;
+  planMdf: (selection: MdfSelection) => Promise<MdfPlan>;
+  backupRevision: string;
   perform: (action: PaletteAction) => Promise<boolean>;
   t: Translate;
 }>();
-const emit = defineEmits<{ back: [] }>();
+const emit = defineEmits<{ back: []; source: [source: PaletteSource] }>();
 const params = shallowRef<PaletteParameter[]>([]);
+const mdf = shallowRef<MdfStatus>();
+const mdfSelection = computed(() => ({ ...props.target, group: props.group, preset: props.preset }));
 const query = shallowRef('');
 const attempts = shallowRef(0);
 const loading = shallowRef(false);
@@ -27,16 +32,21 @@ const filter = computed(() => query.value.trim().toLowerCase());
 function matches(param: PaletteParameter) { return param.name.toLowerCase().includes(filter.value); }
 const count = computed(() => params.value.filter(matches).length);
 
-watch([() => props.target, () => attempts.value], async ([target], _, onCleanup) => {
+watch([() => props.target, () => attempts.value, () => props.backupRevision], async ([target], [previousTarget], onCleanup) => {
   let current = true;
   onCleanup(() => { current = false; });
-  params.value = [];
-  query.value = '';
+  if (target !== previousTarget || !params.value.length) {
+    params.value = [];
+    query.value = '';
+    loading.value = true;
+  }
   error.value = '';
-  loading.value = true;
   try {
     const values = await props.load(target);
-    if (current) params.value = values;
+    if (current) {
+      params.value = values.params;
+      mdf.value = values.mdf;
+    }
   } catch (reason) {
     if (current) error.value = reason instanceof Error ? reason.message : String(reason);
   } finally {
@@ -44,14 +54,18 @@ watch([() => props.target, () => attempts.value], async ([target], _, onCleanup)
   }
 }, { immediate: true });
 
-function save(param: string, value?: PaletteValue) {
-  return props.perform({
+async function save(param: string, value?: PaletteValue) {
+  const saved = await props.perform({
     kind: 'material-param', ...props.target, group: props.group, preset: props.preset, param,
     ...(value !== undefined ? { value } : {}),
   });
+  if (saved && params.value.some(parameter => parameter.name === param && (parameter.restored || parameter.sources))) attempts.value++;
+  return saved;
 }
-function undo() {
-  return props.perform({ kind: 'material-undo', bodyId: props.target.bodyId, group: props.group, preset: props.preset });
+async function undo() {
+  const saved = await props.perform({ kind: 'material-undo', bodyId: props.target.bodyId, group: props.group, preset: props.preset });
+  if (saved && params.value.some(parameter => parameter.restored || parameter.sources)) attempts.value++;
+  return saved;
 }
 </script>
 
@@ -68,6 +82,8 @@ function undo() {
         <ElButton text :disabled="busy" @click="emit('back')">{{ t('paletteBack') }}</ElButton>
       </div>
     </header>
+    <MdfActions v-if="mdf && !loading" :selection="mdfSelection" :status="mdf" :edited="!!values && Object.keys(values).length > 0"
+      :busy="busy" :plan="planMdf" :perform="perform" :t="t" @cleared="attempts++" />
     <p v-if="loading" class="palette-note" role="status">{{ t('paletteLoading') }}</p>
     <div v-else-if="error" class="palette-error" role="alert">
       <span>{{ error }}</span>
@@ -81,7 +97,8 @@ function undo() {
       </div>
       <div class="palette-scroll">
         <PaletteParameterRow v-for="param in params" v-show="matches(param)" :key="param.name" :param="param"
-          :override="values?.[param.name]" :save="value => save(param.name, value)" :t="t" />
+          :group="group" :preset="preset" :busy="busy" :override="values?.[param.name]"
+          :save="value => save(param.name, value)" :t="t" @source="emit('source', $event)" />
         <p v-if="!count" class="palette-note" role="status">{{ t('paletteNoMatches') }}</p>
       </div>
     </template>

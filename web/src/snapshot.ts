@@ -12,6 +12,7 @@ export function normalizeSnapshot(value: Snapshot): Snapshot {
     ...value,
     backupPending: value.backupPending ?? false,
     canImport: value.canImport ?? false,
+    ...(value.mdfBackups !== undefined ? { mdfBackups: list<string>(value.mdfBackups, 'mdfBackups') } : {}),
     conditions: value.conditions ? normalizeConditions(value.conditions) : null,
     ...(value.settings !== undefined ? { settings: normalizeSettings(value.settings) } : {}),
     ...(shapeKeys ? { shapeKeys: { ...shapeKeys, rows: list<ShapeKeyRow>(shapeKeys.rows ?? null, 'shapeKeys.rows').map(row => ({

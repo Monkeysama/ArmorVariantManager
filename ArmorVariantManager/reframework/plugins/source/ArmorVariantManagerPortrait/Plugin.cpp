@@ -3,6 +3,7 @@
 #include <string_view>
 #include "PortraitPreview.hpp"
 #include "PortraitPose.hpp"
+#include "GameFiles.hpp"
 
 namespace {
 void register_portrait(sol::table table) {
@@ -27,6 +28,28 @@ void register_portrait(sol::table table) {
     table["portrait_pose_sync"] = &avm_portrait_pose_sync;
     table["portrait_pose_clear"] = &avm_portrait_pose_clear;
     table["portrait_pose_error"] = [] { return std::string(avm_portrait_pose_error()); };
+    const auto read_mdf = [](auto read) {
+        return [read](sol::this_state state, const std::string& relative) {
+            sol::state_view lua{state};
+            std::string data, error;
+            if (read(relative, data, error))
+                return std::make_tuple(sol::make_object(lua, data), sol::object(sol::lua_nil));
+            return std::make_tuple(sol::object(sol::lua_nil), sol::make_object(lua, error));
+        };
+    };
+    table["read_game_file"] = read_mdf(avm_game_files::read);
+    table["game_file_exists"] = &avm_game_files::exists;
+    table["read_mdf_backup"] = read_mdf(avm_game_files::read_backup);
+    table["mdf_has_backups"] = &avm_game_files::has_backups;
+    table["mdf_backup_changed"] = &avm_game_files::backup_changed;
+    table["write_mdf_file"] = [](sol::this_state state, const std::string& relative, const std::string& expected,
+                                 const std::string& data, bool restore) {
+        sol::state_view lua{state};
+        std::string error;
+        if (avm_game_files::overwrite(relative, expected, data, restore, error))
+            return std::make_tuple(true, sol::object(sol::lua_nil));
+        return std::make_tuple(false, sol::make_object(lua, error));
+    };
 }
 
 void on_lua_state_created(lua_State* state) try {

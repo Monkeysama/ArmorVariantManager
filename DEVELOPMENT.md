@@ -137,6 +137,14 @@ Copy-Item release/build/portrait/Release/ArmorVariantManager_Portrait.dll ArmorV
 
 《崛起》接入时：后端提供 `palette`（含 `reset`）与 `material_params(part, material, weapon)`，在材质应用之后对每个角色、槽位调用写入器；外观上下文需要同时保存 `groups` 与 `targets`。
 
+《荒野》MDF 导出、保存和备份还原由 `Runtime/MaterialFiles.lua` 和 `Runtime/Mdf2.lua` 处理。现行写入版本为 v45。原生文件接口只替换已存在的松散 MDF，在现有数据备份目录保留首次原件并比对调用方刚解析的文件内容。保存沿用游戏的加载流程。还原通过网格的 float / float4 接口同时恢复变化的运行值，文件落盘失败会回滚本次运行值变更。
+
+MDF 还原将被暂停的覆盖值按装备与源 MDF 路径保存在 `ArmorVariantManager/mdf2_state/restored.json`。下次启动时，只有源文件仍等于备份，且当前预设覆盖值仍相同的参数或分量继续暂停。主动应用预设会清理当前装备的还原状态。编辑参数通过实际合成出的新值恢复变化的分量，保留其他暂停状态。
+
+REFF 共用 `monkeysama.avm.action`。材质编辑模式用 `material-export`、`material-mdf-plan`、`material-mdf-save`，还原用 `material-mdf-restore`。导出请求的 `presetVersion` 接受 4 或 5，旧调用省略时仍输出 5，REFF 默认选择 4。快照的 `mdfBackups` 列出当前装备与备份不同的文件。还原会在写入任何运行值和磁盘文件之前比较两份 MDF 的布局。
+
+`material-mdf-save` 可带 `clearWritten`。补丁按 float32 字节比对确定实际写入的分量。MDF 写回成功后，再清除当前预设的对应项并保存配置。配置保存失败时回滚本次 MDF 改动。已清除分量会从相应撤销记录中移除，同一记录里的其他分量仍可撤销。
+
 ## 生成发布包
 
 ### 崛起材质模块
