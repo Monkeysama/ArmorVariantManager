@@ -147,11 +147,12 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         return PresetPalette.parameter_sources(config, context.groups, context.targets, part, material)
     end
 
-    local function material_mesh(part, material, weapon)
+    local function material_mesh(part, material, weapon, collect)
         local character = assert(runtime.actors.local_player(), "No active hunter")
         local slot = weapon and "weapon" or "armor"
         local _, _, objects = slot_context(character, slot)
         local found, path
+        local matching = collect and {} or nil
         local part_data = {materials={[material]=true}}
         for _, mesh in ipairs(app.palette.meshes_of(character, slot, objects, part, part_data)) do
             for index = 0, mesh:call("get_MaterialNum") - 1 do
@@ -159,11 +160,12 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
                     local candidate = files.file_of(mesh)
                     if found and path ~= candidate then error("Material exists in multiple MDF files") end
                     found, path = mesh, candidate
+                    if matching then matching[#matching + 1] = mesh end
                     break
                 end
             end
         end
-        return assert(found, "Material is no longer equipped")
+        return assert(found, "Material is no longer equipped"), matching
     end
 
     function app.mdf_info(part, material, weapon)
@@ -171,14 +173,18 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         return ok and result or {status="none",reason=result}
     end
 
-    function app.mdf_action(kind, part, material, weapon, value, target, keys)
-        local ok, result = pcall(function()
-            local mesh = material_mesh(part, material, weapon)
+    function app.mdf_action(kind, part, material, weapon, value, target, keys, clear_written)
+        local ok, result, written = pcall(function()
+            local mesh, matching = material_mesh(part, material, weapon, clear_written ~= nil)
             if kind == "material-export" then return files.export(mesh, material, value.name, value.presetVersion) end
             if kind == "material-mdf-plan" then return files.plan(mesh, material, value) end
-            return files.save(mesh, material, value, target, keys)
+            local saved, cleared = files.save(mesh, material, value, target, keys, clear_written)
+            if cleared then
+                for _, target_mesh in ipairs(matching) do app.palette.writer.rebase_mdf_defaults(target_mesh, material, cleared) end
+            end
+            return saved, cleared
         end)
-        if ok then return result end
+        if ok then return result, written end
         return false, tostring(result):gsub("^.-%.lua:%d+: ", "")
     end
 

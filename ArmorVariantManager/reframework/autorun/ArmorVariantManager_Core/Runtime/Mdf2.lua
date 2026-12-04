@@ -261,14 +261,23 @@ function Mdf2.patch(data, version, material, overrides)
         end
     end
     assert(mat, "MDF material missing: " .. material)
-    local writes, matched, keys = {}, {}, {}
+    local writes, matched, keys, written = {}, {}, {}, {}
     local function add(prop, index, value)
         assert(Palette.finite(value), "Invalid MDF value: " .. prop.name)
-        if prop.values[index] ~= value then
-            writes[#writes + 1] = { mat.prop_data + prop.offset + (index - 1) * 4, value }
+        local offset = mat.prop_data + prop.offset + (index - 1) * 4
+        local packed = string.pack("<f", value)
+        if data:sub(offset + 1, offset + 4) == packed then return end
+        writes[#writes + 1] = { offset, packed }
+        local saved = string.unpack("<f", packed)
+        if prop.count == 1 then
+            written[prop.name] = saved
+            keys[#keys + 1] = prop.name
+        else
+            local components = written[prop.name] or {}
+            local component = Palette.COMPONENTS[index]
+            components[component], written[prop.name] = saved, components
+            keys[#keys + 1] = prop.name .. "." .. component
         end
-        keys[#keys + 1] = index == 1 and prop.count == 1 and prop.name
-            or (prop.name .. "." .. Palette.COMPONENTS[index])
     end
     for _, p in ipairs(mat.props) do
         local value = overrides[p.name]
@@ -289,12 +298,12 @@ function Mdf2.patch(data, version, material, overrides)
     for _, write in ipairs(writes) do
         assert(write[1] >= at and write[1] + 4 <= #data, "Overlapping MDF parameters")
         out[#out + 1] = data:sub(at + 1, write[1])
-        out[#out + 1] = string.pack("<f", write[2])
+        out[#out + 1] = write[2]
         at = write[1] + 4
     end
     out[#out + 1] = data:sub(at + 1)
     table.sort(keys)
-    return table.concat(out), keys
+    return table.concat(out), keys, written
 end
 
 local function incompatible_layout(detail)

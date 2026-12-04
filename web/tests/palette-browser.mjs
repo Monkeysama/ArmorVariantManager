@@ -11,7 +11,7 @@ async function open(t, width, mdf = false, paletteSource = false) {
   t.after(() => page.close());
   page.setDefaultTimeout(7000);
   const url = new URL('/tests/fixture.html?palette&controls', process.env.AVM_FIXTURE_URL || 'http://127.0.0.1:5178');
-  if (mdf) url.searchParams.set('mdf', '1');
+  if (mdf) url.searchParams.set('mdf', mdf === 'clear' ? 'clear' : '1');
   if (paletteSource) url.searchParams.set('palette-source', '1');
   await page.goto(url.href);
   const mode = page.locator('.view-options .el-checkbox').filter({ hasText: '材质编辑模式' });
@@ -138,6 +138,39 @@ test('MDF export and save require tuning while a changed backup can be restored 
   assert.deepEqual(calls.filter(call => call.kind === 'material-export').map(call => call.presetVersion), [4, 5]);
   assert.ok(calls.find(call => call.kind === 'material-mdf-save').materialEditing);
   assert.equal(calls.find(call => call.kind === 'material-mdf-restore').materialEditing, undefined);
+});
+
+test('optional MDF save clears only written components after a successful write', async t => {
+  const { page, mode } = await open(t, 390, 'clear');
+  const editor = await enterBody(page, mode);
+  const x = valueIn(editor, 'BaseColor X');
+  const w = valueIn(editor, 'BaseColor W');
+  await x.fill('0.82');
+  await steps(editor, 1);
+  await w.fill('0.74');
+  await steps(editor, 2);
+  await editor.getByRole('button', { name: '保存到 MDF', exact: true }).click();
+  const confirm = editor.locator('.mdf-tools form');
+  await confirm.getByText('BaseColor.x', { exact: true }).waitFor();
+  const option = confirm.getByRole('checkbox', { name: '清除本次已写入的预设覆盖' });
+  assert.equal(await option.isChecked(), false);
+  await confirm.getByText('清除本次已写入的预设覆盖', { exact: true }).click();
+  assert.equal(await option.isChecked(), true);
+  await page.getByRole('button', { name: 'Fail next action', exact: true }).click();
+  const save = confirm.getByRole('button', { name: '保存到 MDF', exact: true });
+  await save.click();
+  await page.getByText(/测试：保存失败/).waitFor();
+  assert.equal(await option.isChecked(), true);
+  assert.equal(await x.inputValue(), '0.82');
+  assert.equal(await w.inputValue(), '0.74');
+  await save.click();
+  await page.getByText('MDF 已保存，已清除本次写入的预设覆盖。', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector('input[aria-label="BaseColor X"]')?.value === '0.82');
+  assert.equal(await x.evaluate(input => input.closest('.parameter-value').classList.contains('overridden')), false);
+  assert.equal(await w.evaluate(input => input.closest('.parameter-value').classList.contains('overridden')), true);
+  assert.equal(await w.inputValue(), '0.74');
+  const saves = (await fixtureStatus(page)).calls.filter(call => call.kind === 'material-mdf-save');
+  assert.ok(saves.every(call => call.clearWritten === true && call.preset === '无外套'));
 });
 
 test('tuning lists all materials without changing visibility and keeps the selected preset', async t => {

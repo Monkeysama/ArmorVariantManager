@@ -143,7 +143,7 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>, materialEditing: Readon
         const mdf = value.mdfResult;
         if (mdf && action.kind === 'material-export') {
           notice.value = `${t(mdf.exact === false ? 'mdfExportPartial' : 'mdfExported')} ${mdf.path}${mdf.reason ? ' · ' + mdf.reason : ''}`;
-        } else if (mdf && action.kind === 'material-mdf-save') notice.value = t('mdfSaved');
+        } else if (mdf && action.kind === 'material-mdf-save') notice.value = t(mdf.cleared ? 'mdfSavedCleared' : 'mdfSaved');
         else if (mdf && action.kind === 'material-mdf-restore') notice.value = t('mdfRestored');
       }
       error.value = '';

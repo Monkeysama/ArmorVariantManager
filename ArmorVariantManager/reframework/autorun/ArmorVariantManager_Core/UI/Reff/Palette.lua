@@ -74,6 +74,28 @@ function ReffPalette.new(deps)
         return saved, reason
     end
 
+    -- 已固化到 MDF 的分量从历史移除，同一步的其他分量仍可撤销。
+    function self.consume_written(request, context, written)
+        sync_history(context, group_owner(context))
+        local part = tostring(request.part)
+        local function remaining(value, mask)
+            if type(mask) == "number" then return nil end
+            if type(value) ~= "table" then return value end
+            local result = {}
+            for key, item in pairs(value) do if mask[key] == nil then result[key] = item end end
+            return next(result) and result or nil
+        end
+        for i = #history, 1, -1 do
+            local step = history[i]
+            local mask = written[step.param]
+            if mask and step.part == part and step.material == request.material then
+                step.before = remaining(step.before, mask)
+                step.after = remaining(step.after, mask)
+                if same_value(step.before, step.after) then table.remove(history, i) end
+            end
+        end
+    end
+
     -- 按需读取一个材质的参数，不随每秒快照传输。
     function self.params(request, context)
         local result = { bodyId = context.id or "", part = request.part, material = request.material, params = {} }

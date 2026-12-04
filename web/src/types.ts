@@ -75,7 +75,7 @@ export interface Snapshot {
   palette?: PaletteSnapshot;
   materialEditing?: boolean;
   mdfBackups?: string[];
-  mdfResult?: { path: string; exact?: boolean; reason?: string };
+  mdfResult?: { path: string; exact?: boolean; reason?: string; cleared?: number };
 }
 export interface ConditionAction {
   kind: 'condition';
@@ -87,7 +87,7 @@ export type PaletteAction =
   | ({ kind: 'material-param'; preset: string; group: string; param: string; value?: PaletteValue } & PaletteTarget)
   | { kind: 'material-undo'; preset: string; group: string; bodyId: string }
   | ({ kind: 'material-export'; name: string; presetVersion: 4 | 5 } & MdfSelection)
-  | ({ kind: 'material-mdf-save' } & MdfSelection & MdfPlan);
+  | ({ kind: 'material-mdf-save'; clearWritten?: boolean } & MdfSelection & MdfPlan);
 
 export type Action =
   | ConditionAction

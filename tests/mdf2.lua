@@ -39,6 +39,11 @@ assert(not pcall(Mdf.patch, original, 45, "cloth", {Tint=1}))
 assert(not pcall(Mdf.patch, original, 45, "cloth", {Rough={x=1}}))
 assert(not pcall(Mdf.patch, original, 45, "cloth", {Rough=1, Missing=1}))
 assert(not pcall(Mdf.patch, original:sub(1,190), 45, "cloth", overrides))
+local selective, selective_keys, written = Mdf.patch(original,45,"cloth",{
+    Tint={x=0.625,w=1}, Rough=0.75, Metal=0.250000001,
+})
+S.equal(selective_keys,{"Rough","Tint.x"},"same float32 bytes must not count as written")
+S.equal(written,{Rough=0.75,Tint={x=0.625}})
 
 local function vector(x,y,z,w) return {x=x,y=y,z=z,w=w} end
 local path = "natives/STM/player/cloth.mdf2.45"
@@ -190,4 +195,37 @@ assert(reloaded.inspect(actor,"armor",nil,"0","cloth",nil,false)[2].restored==tr
 assert(reloaded_files.resume_edits("equipment"))
 reloaded.apply(actor,"armor",nil,context,presets)
 assert(fresh.values[1]==0.875 and fresh.values[2].z==0.875 and not next(stored),"explicit selection can reapply the original preset")
-print("PASS: MDF v45 JSON, selective patch, original backup, transactional restore, restart and preset resumption")
+
+do
+    local consuming = {Tint={x=0.625,w=1}, Rough=0.75, Metal=0.250000001}
+    local writes_before = writes
+    local calls = 0
+    local function clear(expected)
+        assert(disk==selective,"the preset callback must run after the MDF is written")
+        S.equal(expected,written)
+        calls=calls+1
+        return false,"preset save failed"
+    end
+    fail=true
+    assert(not pcall(files.save,mesh,"cloth",consuming,path,selective_keys,clear))
+    assert(calls==0 and disk==original and writes==writes_before)
+    fail=false
+    local ok, reason = pcall(files.save,mesh,"cloth",consuming,path,selective_keys,clear)
+    assert(not ok and tostring(reason):find("preset save failed",1,true))
+    assert(calls==1 and disk==original and backup==original,"preset save failure rolls back MDF")
+    local result = files.save(mesh,"cloth",consuming,path,selective_keys,function(expected)
+        S.equal(expected,written)
+        assert(disk==selective)
+        return true
+    end)
+    assert(result.cleared==2 and disk==selective)
+    assert(not pcall(files.plan,mesh,"cloth",consuming),"an identical MDF never consumes preset values")
+    local live = {values={0.5,vector(0.125,0.25,0.5,1),0.25},call=mesh.call}
+    local live_writer = Writer.new({vector=vector})
+    live_writer.apply("hunter",live,{cloth={Tint={x=0.625,w=0.75},Rough=0.75}})
+    live_writer.rebase_mdf_defaults(live,"cloth",written)
+    live_writer.apply("hunter",live,{cloth={Tint={w=0.75}}})
+    assert(live.values[1]==0.75 and live.values[2].x==0.625 and live.values[2].w==0.75,
+        "removing the written overrides keeps the new defaults and leaves W active")
+end
+print("PASS: selective MDF patch, actual-byte override removal, rollback, restore and restart")

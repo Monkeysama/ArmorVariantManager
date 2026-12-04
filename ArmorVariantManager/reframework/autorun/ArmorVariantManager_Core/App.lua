@@ -178,6 +178,30 @@ function App.new(options)
         return true
     end
 
+    function app.clear_written_material_params(preset_name, part, material, written, body_id)
+        if not body_id or body_id ~= state.body_id or body_id ~= workspace.get_body_id()
+            or runtime.is_suspended() or state.selecting then
+            return false, app.translate("palette_context_changed")
+        end
+        local preset = workspace.get_current_preset_data(preset_name)
+        if not preset then return false, "预设已不存在" end
+        local previous = deep_copy_table(preset[Palette.FIELD])
+        part = tostring(part)
+        for name, value in pairs(written) do
+            if type(value) == "number" then
+                Palette.set(preset, part, material, name, nil)
+            else
+                for component in pairs(value) do Palette.set(preset, part, material, name, nil, component) end
+            end
+        end
+        local ok, saved, reason = pcall(app.save_current_config_to_file, body_id, true)
+        if not ok or not saved then
+            preset[Palette.FIELD] = previous
+            return false, ok and reason or saved
+        end
+        return true
+    end
+
     -- 本地猎人当前装备某个部位、某个材质的 float / float4 参数（名称、类型、当前值、被覆盖时的原值）。
     function app.material_params(part, material, mesh_order)
         if not backend.material_params then return nil, "此游戏暂不支持调色" end

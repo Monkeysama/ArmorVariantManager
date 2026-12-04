@@ -193,7 +193,17 @@ function ReffApp.new(app)
                 return false, "缺少已确认的 MDF 路径"
             end
         end
-        return backend.mdf_action(request.kind, request.part, request.material, current.weapon, value, request.path, request.keys)
+        local clear_written
+        if request.kind == "material-mdf-save" and request.clearWritten == true then
+            clear_written = function(written)
+                return app.clear_written_material_params(current.selected, request.part, request.material, written, current.id)
+            end
+        end
+        local result, written = backend.mdf_action(request.kind, request.part, request.material, current.weapon,
+            value, request.path, request.keys, clear_written)
+        if not result then return false, written end
+        if written then palette.consume_written(request, current, written) end
+        return result
     end
     local height_options = app.height and require("ArmorVariantManager_Core.UI.Reff.HeightSettings").new({
         translate=T,get=get_ground_clipping_settings,set=set_ground_clipping_settings,status=get_ground_clipping_status,

@@ -76,8 +76,11 @@ let state = structuredClone(initial);
 const paletteFixture = new URLSearchParams(location.search).has('palette');
 const paletteSourceFixture = new URLSearchParams(location.search).has('palette-source');
 const mdfFixture = new URLSearchParams(location.search).has('mdf');
+const mdfClearFixture = new URLSearchParams(location.search).get('mdf') === 'clear';
 const mdfPath = 'natives/STM/armor/body.mdf2.45';
+const mdfKeys = [mdfClearFixture ? 'BaseColor.x' : 'Roughness'];
 let mdfChanged = false;
+let mdfBakedX: number | undefined;
 let omitNextMdfStatus = false;
 let incompatibleMdfLayout = false;
 const paletteValues = new Map<string, Record<string, Record<string, PaletteValues>>>();
@@ -278,7 +281,7 @@ function applyCondition(request: ConditionAction) {
     paletteReads.push(entry); renderStatus();
     const { bodyId, part, material } = params;
     const parameters = state.bodyId === bodyId && material !== 'body_lining' ? [
-      { name: 'BaseColor', type: 'float4', value: [0.4, 0.5, 0.6, 1],
+      { name: 'BaseColor', type: 'float4', value: [mdfBakedX ?? 0.4, 0.5, 0.6, 1],
         ...(paletteSourceFixture && material === 'body_leather' ? {
           sources: Object.fromEntries(['x','y','z'].map(key => [key, { group: '身体颜色', preset: '黑 A' }])),
         } : {}) },
@@ -327,7 +330,7 @@ function applyCondition(request: ConditionAction) {
     if (!['theme', 'mode', 'setting'].includes(kind) && params.bodyId !== state.bodyId) throw new Error('装备已变化，请重试');
     if (mdfFixture && kind === 'material-mdf-plan') {
       if (!params.materialEditing) throw new Error('需要编辑模式');
-      return { path: mdfPath, keys: ['Roughness'] };
+      return { path: mdfPath, keys: mdfKeys };
     }
     if (mdfFixture && (kind === 'material-mdf-save' || kind === 'material-export' || kind === 'material-mdf-restore')) {
       if (kind === 'material-mdf-restore') {
@@ -341,12 +344,20 @@ function applyCondition(request: ConditionAction) {
         if (!params.materialEditing) throw new Error('需要编辑模式');
         if (kind === 'material-export' && params.presetVersion !== 4 && params.presetVersion !== 5) throw new Error('JSON 格式无效');
         if (kind === 'material-mdf-save') {
-          if (params.path !== mdfPath || JSON.stringify(params.keys) !== '["Roughness"]') throw new Error('目标已变化');
+          if (params.path !== mdfPath || JSON.stringify(params.keys) !== JSON.stringify(mdfKeys)) throw new Error('目标已变化');
           mdfChanged = true;
+          if (mdfClearFixture && params.clearWritten === true) {
+            const color = paletteValues.get(paletteKey(state.selectedPreset))?.[String(params.part)]?.[String(params.material)]?.BaseColor;
+            if (typeof color === 'object') {
+              mdfBakedX = color.x;
+              delete color.x;
+            }
+          }
         }
       }
       return { ...snapshot(params.materialEditing === true),
-        mdfResult: kind === 'material-export' ? { path: `MHWILDS/${params.name}.json`, exact: true } : { path: mdfPath } };
+        mdfResult: kind === 'material-export' ? { path: `MHWILDS/${params.name}.json`, exact: true }
+          : { path: mdfPath, cleared: kind === 'material-mdf-save' && params.clearWritten === true ? mdfKeys.length : undefined } };
     }
     if (kind === 'condition') applyCondition(params as unknown as ConditionAction);
     else if (kind === 'material-param' && paletteFixture) {

@@ -186,8 +186,9 @@ function Files.new(deps)
         assert(not target or status.path == target, "MDF target changed")
         assert(overrides and next(overrides), "No overrides for this material")
         local data = assert(read(status.path))
-        local patched, keys = Mdf2.patch(data, version, material, overrides)
-        return status.path, keys, data, patched
+        local patched, keys, written = Mdf2.patch(data, version, material, overrides)
+        assert(#keys > 0, "MDF 已包含当前预设的参数值")
+        return status.path, keys, data, patched, written
     end
 
     function self.plan(mesh, material, overrides)
@@ -195,13 +196,23 @@ function Files.new(deps)
         return {path=path, keys=keys}
     end
 
-    function self.save(mesh, material, overrides, target, confirmed_keys)
-        local path, keys, data, patched = planned_save(mesh, material, overrides, target)
+    function self.save(mesh, material, overrides, target, confirmed_keys, clear_written)
+        local path, keys, data, patched, written = planned_save(mesh, material, overrides, target)
         assert(type(confirmed_keys) == "table" and #keys == #confirmed_keys, "MDF overrides changed")
         for index, key in ipairs(keys) do assert(confirmed_keys[index] == key, "MDF overrides changed") end
-        assert(bridge().write_mdf_file(path, data, patched, false))
+        local native = bridge()
+        assert(native.write_mdf_file(path, data, patched, false))
         matching_backup[path:lower()] = nil
-        return {path=path, count=#keys}
+        if clear_written then
+            local called, cleared, reason = pcall(clear_written, written)
+            if not called or not cleared then
+                local message = "清除预设覆盖失败 " .. tostring((called and reason or cleared) or "")
+                local rolled_back, rollback_error = native.write_mdf_file(path, patched, data, false)
+                if not rolled_back then message = message .. "；MDF 回滚失败 " .. tostring(rollback_error) end
+                error(message, 0)
+            end
+        end
+        return {path=path, count=#keys, cleared=clear_written and #keys or nil}, clear_written and written or nil
     end
 
     local function remember_restore(equipment, key, local_meshes, edits)

@@ -412,6 +412,39 @@ do
     assert(not editor.action(change,ctx), "stale editor cannot add an untracked step to another preset")
 end
 
+-- 清除已写入 MDF 的分量，保留同一参数的其他分量、其他预设和它们的撤销记录。
+do
+    local selected, other = {}, {palette={["0"]={cloth={Tint={x=0.9},Rough=0.1}}}}
+    local original_other = S.copy(other)
+    local failed = false
+    local app = Fixture.new("Wilds", {backend={palette={},save=function()
+        if failed then return false,"disk full" end
+        return true
+    end}})
+    local config = {presets={On=selected, Off=other}}
+    app.workspace.config = config
+    app.workspace.state.group, app.workspace.state.body_id = "", "armor"
+    local context = {id="armor",group="",selected="On",config=config}
+    local editor = ReffPalette.new({set=app.set_preset_material_param})
+    local request = {group="",preset="On",part=0,material="cloth",param="Tint",materialEditing=true,value={x=0.6}}
+    assert(editor.action(request,context))
+    request.value = {x=0.7,w=0.9}
+    assert(editor.action(request,context))
+    assert(editor.action({group="",preset="On",part=0,material="cloth",param="Rough",value=0.5},context))
+    local written = {Tint={x=0.7},Rough=0.5}
+    failed=true
+    assert(not app.clear_written_material_params("On",0,"cloth",written,"armor"))
+    S.equal(selected.palette["0"].cloth,{Tint={x=0.7,w=0.9},Rough=0.5})
+    assert(editor.snapshot(context).undoCount==3)
+    failed=false
+    assert(app.clear_written_material_params("On",0,"cloth",written,"armor"))
+    editor.consume_written(request,context,written)
+    S.equal(selected.palette["0"].cloth,{Tint={w=0.9}})
+    S.equal(other,original_other)
+    assert(editor.snapshot(context).undoCount==1)
+    assert(editor.undo(request,context) and not selected.palette,"the remaining W edit can still be undone")
+end
+
 -- 原生编辑器在展开时按需读取；读写均使用真实应用接口。
 do
     local preset, writes, reads = {}, 0, 0

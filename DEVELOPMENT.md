@@ -143,6 +143,8 @@ MDF 还原将被暂停的覆盖值按装备与源 MDF 路径保存在 `ArmorVari
 
 REFF 共用 `monkeysama.avm.action`。材质编辑模式用 `material-export`、`material-mdf-plan`、`material-mdf-save`，还原用 `material-mdf-restore`。导出请求的 `presetVersion` 接受 4 或 5，旧调用省略时仍输出 5，REFF 默认选择 4。快照的 `mdfBackups` 列出当前装备与备份不同的文件。还原会在写入任何运行值和磁盘文件之前比较两份 MDF 的布局。
 
+`material-mdf-save` 可带 `clearWritten`。补丁按 float32 字节比对确定实际写入的分量。MDF 写回成功后，再清除当前预设的对应项并保存配置。配置保存失败时回滚本次 MDF 改动。已清除分量会从相应撤销记录中移除，同一记录里的其他分量仍可撤销。
+
 ## 生成发布包
 
 ### 崛起材质模块

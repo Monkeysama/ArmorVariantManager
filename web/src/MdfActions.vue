@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
-import { ElButton, ElInput, ElRadio, ElRadioGroup } from '@reff/ui';
+import { ElButton, ElCheckbox, ElInput, ElRadio, ElRadioGroup } from '@reff/ui';
 import type { Translate } from './i18n';
 import type { MdfPlan, MdfSelection, MdfStatus, PaletteAction } from './types';
 
@@ -13,10 +13,12 @@ const props = defineProps<{
   plan: (selection: MdfSelection) => Promise<MdfPlan>;
   t: Translate;
 }>();
+const emit = defineEmits<{ cleared: [] }>();
 const mode = shallowRef<'export' | 'save' | null>(null);
 const name = shallowRef('');
 const presetVersion = shallowRef<4 | 5>(4);
 const confirmation = shallowRef<MdfPlan | null>(null);
+const clearWritten = shallowRef(false);
 const pending = shallowRef(false);
 const error = shallowRef('');
 const canSave = computed(() => props.edited && props.status.status === 'ok');
@@ -27,6 +29,7 @@ function close() {
   mode.value = null;
   pending.value = false;
   confirmation.value = null;
+  clearWritten.value = false;
   error.value = '';
 }
 watch(() => props.selection, close);
@@ -54,8 +57,13 @@ async function apply() {
   const plan = confirmation.value;
   const result = mode.value === 'export'
     ? await props.perform({ kind: 'material-export', ...props.selection, name: name.value.trim(), presetVersion: presetVersion.value })
-    : plan && await props.perform({ kind: 'material-mdf-save', ...props.selection, ...plan });
-  if (result) close();
+    : plan && await props.perform({ kind: 'material-mdf-save', ...props.selection, ...plan,
+      ...(clearWritten.value ? { clearWritten: true } : {}),
+    });
+  if (result) {
+    if (mode.value === 'save' && clearWritten.value) emit('cleared');
+    close();
+  }
 }
 </script>
 
@@ -78,6 +86,7 @@ async function apply() {
         <p>{{ t('mdfConfirmSave') }}</p>
         <p class="mdf-path">{{ confirmation.path }}</p>
         <p class="mdf-path">{{ confirmation.keys.join(', ') }}</p>
+        <ElCheckbox v-model="clearWritten" :disabled="busy">{{ t('mdfClearWritten') }}</ElCheckbox>
       </template>
       <p v-else-if="error" role="alert">{{ error }}</p>
       <p v-else-if="pending" role="status">{{ t('paletteLoading') }}</p>

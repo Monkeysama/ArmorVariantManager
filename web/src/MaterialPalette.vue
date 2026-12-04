@@ -83,7 +83,7 @@ async function undo() {
       </div>
     </header>
     <MdfActions v-if="mdf && !loading" :selection="mdfSelection" :status="mdf" :edited="!!values && Object.keys(values).length > 0"
-      :busy="busy" :plan="planMdf" :perform="perform" :t="t" />
+      :busy="busy" :plan="planMdf" :perform="perform" :t="t" @cleared="attempts++" />
     <p v-if="loading" class="palette-note" role="status">{{ t('paletteLoading') }}</p>
     <div v-else-if="error" class="palette-error" role="alert">
       <span>{{ error }}</span>

@@ -164,6 +164,27 @@ function Writer.new(deps)
 
     function writer.active(actor) return actors[actor] ~= nil end
 
+    -- 保存到 MDF 后，释放覆盖时沿用新默认值，避免把当前网格退回写入前的值。
+    function writer.rebase_mdf_defaults(mesh, material, written)
+        for _, meshes in pairs(actors) do
+            local state = meshes[mesh]
+            for _, slot in pairs(state and state.slots or {}) do
+                if slot.material == material then
+                    for name, value in pairs(written) do
+                        local original = slot.original[name]
+                        if type(original) == "number" and type(value) == "number" then
+                            slot.original[name] = value
+                        elseif type(original) == "table" and type(value) == "table" then
+                            for key, component in pairs(Palette.COMPONENT_INDEX) do
+                                if original[component] ~= nil and value[key] ~= nil then original[component] = value[key] end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
     local function overridden_value(mesh, index, name, changes)
         for _, meshes in pairs(actors) do
             local state = meshes[mesh]
