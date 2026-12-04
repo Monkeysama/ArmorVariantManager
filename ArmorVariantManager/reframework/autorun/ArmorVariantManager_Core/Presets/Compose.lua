@@ -1,4 +1,5 @@
 local shape_keys_field = require("ArmorVariantManager_Core.Presets.ShapeKeys").FIELD
+local palette_field = require("ArmorVariantManager_Core.Presets.Palette").FIELD
 local Compose = {}
 
 -- 预设合成不得修改配置或另一个角色持有的基线。
@@ -12,7 +13,7 @@ end
 -- 合并网格与材质开关；预设级元数据由游戏适配层处理。
 function Compose.merge_into(target, preset, metadata_key)
     for part, data in pairs(preset or {}) do
-        if part ~= metadata_key and part ~= shape_keys_field then
+        if part ~= metadata_key and part ~= shape_keys_field and part ~= palette_field then
             if not target[part] then target[part] = { materials = {} } end
             if data.mesh_enabled ~= nil then target[part].mesh_enabled = data.mesh_enabled end
             if data.materials then
@@ -34,7 +35,7 @@ end
 -- 全局组只覆盖材质，不覆盖网格开关；荒野还需补齐没有下层状态的显示项。
 function Compose.merge_global_into(target, preset, fill_missing, metadata_key)
     for part, data in pairs(preset or {}) do
-        if part ~= metadata_key and part ~= shape_keys_field and type(data) == "table" and data.materials then
+        if part ~= metadata_key and part ~= shape_keys_field and part ~= palette_field and type(data) == "table" and data.materials then
             if not target[part] then target[part] = { materials = {} } end
             if not target[part].materials then target[part].materials = {} end
             for material, enabled in pairs(data.materials) do

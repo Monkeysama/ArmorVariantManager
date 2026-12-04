@@ -35,6 +35,21 @@ export interface DocumentationSection { id: string; title: string; heading?: str
 export interface Documentation { sections: DocumentationSection[] }
 export interface ImportFile { path: string; name: string }
 export interface Imports { bodyId: string; files: ImportFile[] }
+export type PaletteComponent = 'x' | 'y' | 'z' | 'w';
+export type PaletteValue = number | Partial<Record<PaletteComponent, number>>;
+export type PaletteValues = Record<string, PaletteValue>;
+export interface PaletteParameter {
+  name: string; type: 'float' | 'float4'; value?: number | number[]; original?: number | number[];
+}
+export interface PaletteTarget { bodyId: string; part: number; material: string }
+export interface PaletteParameters extends PaletteTarget {
+  params: PaletteParameter[]; reason?: string;
+}
+export interface PaletteSnapshot {
+  editable: boolean;
+  undoCount?: number;
+  presets: Record<string, Record<string, Record<string, PaletteValues>>> | null;
+}
 export interface Preview { available: boolean; enabled: boolean; status: string; error?: string }
 export type ShapeKeyOption = string | 0;
 export interface ShapeKeyRow { name: string; available: boolean; options: string[]; option?: ShapeKeyOption }
@@ -51,6 +66,8 @@ export interface Snapshot {
   settings?: Settings;
   preview?: Preview;
   shapeKeys?: ShapeKeyEditor;
+  palette?: PaletteSnapshot;
+  materialEditing?: boolean;
 }
 export interface ConditionAction {
   kind: 'condition';
@@ -58,8 +75,13 @@ export interface ConditionAction {
     | 'target_add' | 'target_delete' | 'target_set' | 'chain_add' | 'chain_delete' | 'chain_set' | 'test_hp' | 'test_damage';
   condition?: string; rule?: number; node?: number; target?: number; field?: string; value?: boolean | number | string;
 }
+export type PaletteAction =
+  | ({ kind: 'material-param'; preset: string; group: string; param: string; value?: PaletteValue } & PaletteTarget)
+  | { kind: 'material-undo'; preset: string; group: string; bodyId: string };
+
 export type Action =
   | ConditionAction
+  | PaletteAction
   | { kind: 'mode'; weapon: boolean }
   | { kind: 'theme'; value: PanelTheme }
   | { kind: 'setting'; id: string; value?: SettingValue }

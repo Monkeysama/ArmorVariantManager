@@ -1,5 +1,6 @@
--- 可传入已解压发布包的 autorun 目录，默认仍验证开发源码。
+-- 可传入已解压发布包的 autorun 目录及候选版本，默认验证开发源码。
 local autorun = arg[1] or "ArmorVariantManager/reframework/autorun"
+local expected_version = arg[2] or "5.0.3"
 local host_package_path = package.path
 package.path = autorun .. "/?.lua;" .. package.path
 local startup_package_path = package.path
@@ -16,6 +17,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         if name:match("^ArmorVariantManager") then package.loaded[name] = nil end
     end
     local frames, draws, resets, errors, imports = {}, {}, {}, {}, {}
+    local check_palette_reset
     local expected_errors = 0
     local action, writes, applied, captures = nil, {}, {}, 0
     local native_file_index = 1
@@ -26,7 +28,13 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
     local material_count, body_id_reads, part_views = 2, 0, 0
     local td = {get_method=function() return nil end}
     local mesh = {get_type_definition=function() return td end}
-    function mesh:call(method, offset, value)
+    local rough = {[0]=0.5, [1]=0.5}
+    function mesh:call(method, offset, value, extra)
+        if method=="getMaterialVariableNum" then return 1 end
+        if method=="getMaterialVariableName" then return "Rough" end
+        if method=="getMaterialVariableType" then return 1 end
+        if method=="getMaterialFloat" then return rough[offset] end
+        if method=="setMaterialFloat" then rough[offset]=extra end
         if method=="get_Enabled" then return enabled end
         if method=="set_Enabled" then enabled=offset end
         if method=="get_MaterialNum" then return material_count end
@@ -211,7 +219,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         assert(snapshot().gameDisplayHeight==nil,"display size can be unavailable during initialization")
         imgui.get_display_size=nil
         assert(current.game==(game=="mhrise" and "Rise" or "Wilds") and current.bodyId=="armor")
-        assert(current.version=="5.0.3", "both games expose the finalized release version")
+        assert(current.version==expected_version, "both games expose the finalized release version")
         assert(current.theme=="white" and current.parts[1].materials[1].name=="cloth")
         assert(current.parts[1].materials[1].editable and current.parts[1].materials[1].owner==nil)
         local function send(kind,args)
@@ -696,6 +704,40 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks==nil)
             _G.ShapeKeySystemAPI = nil
         end
+        if game=="mhwilds" then
+            -- 调色经真实入口：参数覆盖写入 JSON，选中预设后每帧写到网格，取消后还原。
+            send("group",{name=""})
+            send("save",{name="Tinted"})
+            current=send("material-param",{preset="Tinted",group="",part=0,material="cloth",param="Rough",value=0.75})
+            assert(current.palette.editable and current.palette.presets.Tinted["0"].cloth.Rough==0.75)
+            assert(data["ArmorVariantManager/armor.json"].presets.Tinted.palette["0"].cloth.Rough==0.75)
+            send("preset",{name="Tinted"})
+            frames[1]()
+            assert(rough[0]==0.75 and rough[1]==0.5,"the active preset's override reaches the mesh")
+            local list=send("material-params",{part=0,material="cloth"})
+            S.equal(list.params,{{name="Rough",type="float",value=0.75,original=0.5}})
+            local steps=snapshot().palette.undoCount
+            current=send("material-param",{materialEditing=true,preset="Tinted",group="",part=0,material="cloth",param="Rough",value=0.8})
+            assert(current.materialEditing and current.palette.undoCount==steps+1)
+            frames[1]()
+            assert(rough[0]==0.8,"editing applies without a separate save")
+            current=send("material-undo",{materialEditing=true,preset="Tinted",group=""})
+            assert(current.materialEditing and current.palette.undoCount==steps)
+            frames[1]()
+            assert(rough[0]==0.75 and data["ArmorVariantManager/armor.json"].presets.Tinted.palette["0"].cloth.Rough==0.75,
+                "undo restores the actual mesh and the saved value")
+            send("material-param",{preset="Tinted",group="",part=0,material="cloth",param="Rough"})
+            frames[1]()
+            assert(rough[0]==0.5,"a released override restores the original")
+            assert(data["ArmorVariantManager/armor.json"].presets.Tinted.palette==nil)
+            send("material-param",{preset="Tinted",group="",part=0,material="cloth",param="Rough",value=0.9})
+            frames[1]()
+            assert(rough[0]==0.9)
+            check_palette_reset=true
+        else
+            assert(snapshot().palette==nil and not pcall(send,"material-param",
+                {preset="Show",group="",part=0,material="cloth",param="Rough",value=1}),"Rise has no palette yet")
+        end
         local armor_after_material_tests=S.copy(data["ArmorVariantManager/armor.json"])
         send("mode",{weapon=true})
         assert(snapshot().bodyId=="","mode transition never pairs old config with new equipment")
@@ -723,6 +765,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         end
     else assert(not handlers,"native core still starts without REFF") end
     for _, fn in ipairs(resets) do fn() end
+    if check_palette_reset then assert(rough[0]==0.5,"actual script-reset callbacks restore active palette") end
     if game == "unknown" then
         assert(#errors==1 and #frames==0 and #draws==1)
         for name in pairs(imports) do assert(not name:find("Games%.")) end

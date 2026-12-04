@@ -287,6 +287,11 @@ function PortraitModel.new(deps)
             for _, object in ipairs(objects) do if adapter.valid(object) then adapter.disable(object) end end
             return false
         end
+        if deps.sync_palette then
+            for _, entry in ipairs(entries) do
+                entry.palette = deps.sync_palette(entry.source, entry.copy_mesh, entry.palette)
+            end
+        end
         if adapter.light_follow then adapter.light_follow(objects[1], context) end
         return true
     end

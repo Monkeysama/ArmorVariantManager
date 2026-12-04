@@ -6,9 +6,12 @@ Controller.theme = Settings.panel_theme
 
 function Controller.new(deps)
     local controller = {}
-    function controller.snapshot()
+    function controller.snapshot(request)
         local context = deps.context()
+        local material_editing = deps.palette and not context.selecting
+            and type(request) == "table" and request.materialEditing == true
         local snapshot = {
+            materialEditing=material_editing or nil,
             game=deps.game, version=deps.version, bodyId=context.id or "", weapon=context.weapon,
             gameDisplayHeight=deps.display_height and deps.display_height(),
             suspended=context.suspended, groups={}, group=context.group or "", presets={},
@@ -17,6 +20,7 @@ function Controller.new(deps)
             pending={}, backupPending=false, canImport=deps.imports ~= nil,
         }
         if deps.settings then snapshot.settings = deps.settings.snapshot(context) end
+        if deps.palette then snapshot.palette = deps.palette.snapshot(context) end
         if deps.preview then snapshot.preview = deps.preview.snapshot() end
         if deps.shape_keys then snapshot.shapeKeys = deps.shape_keys.snapshot(context) end
         if not context.id then return snapshot end
@@ -36,7 +40,7 @@ function Controller.new(deps)
                 name=name, default=group and group.default_preset == name or false, active=context.selected == name,
             }
         end
-        snapshot.parts = deps.parts(context)
+        snapshot.parts = deps.parts(context, material_editing)
         if deps.conditions then snapshot.conditions = deps.conditions.snapshot(context) end
         for part, materials in pairs(context.pending) do
             local copy = {}
@@ -66,10 +70,22 @@ function Controller.new(deps)
         return result
     end
 
+    -- 材质参数列表只在调色面板读取时传输；装备已变化时返回空列表。
+    function controller.material_params(request)
+        request = type(request) == "table" and request or {}
+        local context = deps.context()
+        if not deps.palette or request.bodyId ~= context.id then
+            return {bodyId=context.id or "", part=request.part, material=request.material, params={}}
+        end
+        return deps.palette.params(request, context)
+    end
+
     -- 换装和场景切换后的旧网页请求不能修改新装备。
     function controller.action(request)
         assert(type(request) == "table", "操作参数无效")
         local kind = request.kind
+        -- 用同一已声明的方法按需读取，避免运行中的 REFF 宿主仍持有旧清单。
+        if kind == "material-params" then return controller.material_params(request) end
         if kind == "theme" then
             assert(Controller.theme(request.value) == request.value, "主题选项无效")
             assert(deps.set_theme(request.value), "主题保存失败")
@@ -92,7 +108,7 @@ function Controller.new(deps)
             local success, reason = operation(request, context)
             assert(success, reason or "操作未保存，请重试")
         end
-        return controller.snapshot()
+        return controller.snapshot(request)
     end
     return controller
 end

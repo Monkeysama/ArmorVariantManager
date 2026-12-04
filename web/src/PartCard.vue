@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue';
+import { computed, shallowRef, watch } from 'vue';
 import { ElButton, ElCheckbox, ElTag } from '@reff/ui';
 import type { Part, Material, Perform, Snapshot } from './types';
 import type { Translate } from './i18n';
 
-const props = defineProps<{ snapshot: Snapshot; busy: boolean; perform: Perform; t: Translate; part: Part; query: string }>();
+const props = defineProps<{ snapshot: Snapshot; busy: boolean; perform: Perform; t: Translate; part: Part; query: string;
+  paletteMode: boolean; canTune: boolean; tuning: string | null;
+}>();
+const emit = defineEmits<{ tune: [material: string] }>();
 
 const collapsed = shallowRef(false);
+watch(() => props.tuning, material => { if (material !== null) collapsed.value = false; });
 const disabled = computed(() => props.busy || !props.snapshot.bodyId || !props.part.available);
 const materials = computed(
   () => props.part.materials.filter((item) => item.name.toLowerCase().includes(props.query.trim().toLowerCase())) ?? [],
@@ -56,7 +60,7 @@ function partId(label: string) {
       ><span class="id-tag">{{ partId(part.label) }}</span>
     </button>
     <div v-show="!collapsed">
-      <div class="part-controls">
+      <div v-if="!paletteMode" class="part-controls">
         <div class="bulk-actions">
           <ElButton text :disabled="disabled || !editableMaterials.length" @click="bulk(false)">{{ t('all') }}</ElButton>
           <ElButton text :disabled="disabled || !editableMaterials.length" @click="bulk(true)">{{ t('invert') }}</ElButton>
@@ -76,18 +80,18 @@ function partId(label: string) {
         </div>
       </div>
       <div class="material-list">
-        <div
-          v-for="material in materials"
-          :key="material.name"
+        <div v-for="material in materials" :key="material.name"
           class="material-row"
           :class="{ 'globally-hidden': material.hidden && !snapshot.selectionMode }"
         >
-          <ElCheckbox
-            :model-value="checked(material)"
-            :disabled="disabled || !editable(material)"
-            @change="(value: boolean | string | number) => toggle(material, !!value)"
-            ><span class="material-name" :title="material.name">{{ material.name }}</span></ElCheckbox
-          >
+          <div v-if="paletteMode" class="material-picker">
+            <button class="material-name" type="button" :title="material.name" :aria-pressed="tuning === material.name"
+              :disabled="!canTune || !part.available" @click="emit('tune', material.name)">{{ material.name }}</button>
+          </div>
+          <ElCheckbox v-else :model-value="checked(material)" :disabled="disabled || !editable(material)"
+            @change="(value: boolean | string | number) => toggle(material, !!value)">
+            <span class="material-name" :title="material.name">{{ material.name }}</span>
+          </ElCheckbox>
           <div v-if="material.hidden || material.owner || material.groups.length" class="material-meta">
             <span v-if="material.hidden" class="hidden-label">{{ t('hidden') }}</span>
             <ElTag

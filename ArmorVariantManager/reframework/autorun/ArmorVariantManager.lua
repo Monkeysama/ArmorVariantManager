@@ -61,9 +61,10 @@ end
 -- 初始化加载
 load_global_settings()
 -- 场景变化只清运行状态，配置及手动预设选择保持不变。
-local appearance
+local appearance, palette
 local function reset_actor_context()
     appearance.reset()
+    if palette then palette.reset() end
 end
 
 local runtime, application, dissolve, app
@@ -120,11 +121,13 @@ app.shape_keys = require("ArmorVariantManager_Core.Runtime.ShapeKeyLink").new()
 if game.wilds then
     app.portrait, app.preview = require(game.prefix .. "Portrait").connect(global_config, {
         suspended=runtime.is_suspended,
+        sync_palette=application.palette.sync_preview,
     })
 else
     app.game_options = require(game.prefix .. "Options").new(global_config, runtime, T, app.save_global_settings)
 end
 app.initialize_settings()
+palette = application.palette
 require("ArmorVariantManager_Core.UI.Reff.App").new(app)
 local draw = require("ArmorVariantManager_Core.UI.ImGui.Main").new(app)
 runtime.install_hooks()
@@ -133,6 +136,7 @@ local frame_callbacks = {
         retain=function(seen)
             appearance.state:retain(seen)
             if dissolve then dissolve.retain(seen) end
+            if palette then palette.retain(seen) end
         end,
         update=app.workspace.update,
 }
@@ -143,4 +147,5 @@ re.on_frame(function()
 end)
 -- 脚本重置时播完溶解并还原材质变量，不留下半溶解的材质。
 if dissolve then re.on_script_reset(dissolve.finish) end
+if palette then re.on_script_reset(palette.reset) end
 re.on_draw_ui(draw)

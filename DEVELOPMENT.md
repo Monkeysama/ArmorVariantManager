@@ -125,6 +125,18 @@ Copy-Item release/build/portrait/Release/ArmorVariantManager_Portrait.dll ArmorV
 
 原生测试检查桥接加载顺序、双游戏隔离、姿态、公开独立预览及 REFF 借用命令的像素/裁剪/资源租约。只有通过相关检查的 DLL 才更新到运行源码目录；同时维护 `source/THIRD_PARTY_LICENSES.txt`。
 
+## 调色
+
+字段格式、合并顺序与其他插件同时使用时的行为见 [docs/PALETTE.md](docs/PALETTE.md)。
+
+- `Presets/Palette.lua`：`palette` 字段的读取、设置（`set`）、覆盖保存沿用（`carry`）与按合成顺序合并（`resolve`），不依赖游戏。
+- `Runtime/Palette.lua`：写入器，只用组件方法读写 float / float4 参数。`apply(角色键, 网格, 部位覆盖)` 每帧比对后写入并记录原值；`begin` / `finish` 包住一个角色本帧的应用，丢弃不再出现的网格；`inspect` 给界面列参数；`reset` 在切场景时调用。
+- 《荒野》在 `Games/Wilds/Palette.lua` 按部位查网格，`Games/Wilds/Application.lua` 包装处理器，在材质开关写入后应用，并提供 `material_params`。
+- 全身预览在原生姿态同步确认网格和材质布局有效后，从对应猎人网格复制调色参数的实际值。取消覆盖后同步一次还原值，然后停止读取该参数。
+- `monkeysama.avm.snapshot` 返回 `palette`，请求的 `materialEditing` 为 true 时返回材质编辑态数据。`monkeysama.avm.action` 处理 `material-param`、`material-params` 和 `material-undo`（`UI/Reff/Palette.lua`）。
+
+《崛起》接入时：后端提供 `palette`（含 `reset`）与 `material_params(part, material, weapon)`，在材质应用之后对每个角色、槽位调用写入器；外观上下文需要同时保存 `groups` 与 `targets`。
+
 ## 生成发布包
 
 ### 崛起材质模块

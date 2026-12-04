@@ -1,4 +1,4 @@
-import type { ConditionDefinition, ConditionField, ConditionNode, ConditionRule, Conditions, ConditionTarget, Documentation, DocumentationEntry, DocumentationSection, Imports, Material, Part, SettingField, Settings, SettingsSection, ShapeKeyRow, Snapshot } from './types';
+import type { ConditionDefinition, ConditionField, ConditionNode, ConditionRule, Conditions, ConditionTarget, Documentation, DocumentationEntry, DocumentationSection, Imports, Material, PaletteParameter, PaletteParameters, Part, SettingField, Settings, SettingsSection, ShapeKeyRow, Snapshot } from './types';
 
 function list<T>(value: unknown, field: string): T[] {
   if (Array.isArray(value)) return value;
@@ -25,6 +25,10 @@ export function normalizeSnapshot(value: Snapshot): Snapshot {
     })),
     pending: Object.fromEntries(Object.entries(value.pending ?? {}).map(([part, materials]) => [part, materials ?? {}])),
   };
+}
+
+export function normalizePaletteParameters(value: PaletteParameters): PaletteParameters {
+  return { ...value, params: list<PaletteParameter>(value.params, 'palette.params') };
 }
 
 export function normalizeImports(value: Imports): Imports {

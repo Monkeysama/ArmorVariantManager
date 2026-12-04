@@ -1,0 +1,223 @@
+local Palette = require("ArmorVariantManager_Core.Presets.Palette")
+local Writer = {}
+
+-- 把预设的调色覆盖写到网格材质上，只用组件方法，不依赖具体游戏。
+-- 第一次写某个参数前按网格实例记下原值，覆盖取消后写回原值；每帧读当前值，与目标不同才写，
+-- 其他插件改写了被覆盖的参数时会被写回，没被覆盖的参数不碰。float4 只写改过的分量，
+-- 其余分量保持当前值（可能正被溶解过渡写入）。网格换了实例（换装、读档）后原值重新记录。
+Writer.FLOAT, Writer.FLOAT4 = 1, 4
+
+local function try(fn, ...)
+    local ok, result = pcall(fn, ...)
+    if ok then return result end
+    return nil
+end
+local function call(object, method, ...) return object:call(method, ...) end
+
+-- 材质参数表：{ [参数名] = { index, type } }，只收 float 与 float4。
+function Writer.variables(mesh, j)
+    local vars = {}
+    for k = 0, (try(call, mesh, "getMaterialVariableNum", j) or 0) - 1 do
+        local param = try(call, mesh, "getMaterialVariableName", j, k)
+        local kind = try(call, mesh, "getMaterialVariableType", j, k)
+        if type(param) == "string" and (kind == Writer.FLOAT or kind == Writer.FLOAT4) then
+            vars[param] = { index = k, type = kind }
+        end
+    end
+    return vars
+end
+
+function Writer.read(mesh, j, var)
+    if var.type == Writer.FLOAT then return try(call, mesh, "getMaterialFloat", j, var.index) end
+    local value = try(call, mesh, "getMaterialFloat4", j, var.index)
+    return value and { value.x, value.y, value.z, value.w } or nil
+end
+
+local function same(a, b)
+    if type(a) == "number" then return type(b) == "number" and math.abs(a - b) < 1e-6 end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    for i = 1, 4 do
+        if type(a[i]) ~= "number" or type(b[i]) ~= "number" or math.abs(a[i] - b[i]) >= 1e-6 then return false end
+    end
+    return true
+end
+
+-- 每个分量独立记录接管时的值。写入失败时保留原状态，下帧可以重试。
+function Writer.new(deps)
+    deps = deps or {}
+    local vector = deps.vector or function(x, y, z, w) return Vector4f.new(x, y, z, w) end
+    local valid = deps.valid or function() return true end
+    local writer, actors = {}, {}
+
+    local function write(mesh, index, var, value)
+        if var.type == Writer.FLOAT then
+            return call(mesh, "setMaterialFloat", index, var.index, value)
+        end
+        return call(mesh, "setMaterialFloat4", index, var.index, vector(value[1], value[2], value[3], value[4]))
+    end
+
+    local function update_slot(mesh, index, slot, wanted)
+        local params = {}
+        for name in pairs(wanted or {}) do params[name] = true end
+        for name in pairs(slot.original) do params[name] = true end
+        for name in pairs(params) do
+            local var, original = slot.vars[name], slot.original[name]
+            local want = wanted and wanted[name]
+            if var and not Palette.RESERVED[name] then
+                local current = Writer.read(mesh, index, var)
+                local target, next_original
+                if var.type == Writer.FLOAT and Palette.finite(current) then
+                    if Palette.finite(want) then
+                        target, next_original = want, original or current
+                    else
+                        target = original
+                    end
+                elseif var.type == Writer.FLOAT4 and current then
+                    target = {table.unpack(current)}
+                    original = original or {}
+                    want = type(want) == "table" and want or {}
+                    local components = {}
+                    for key, i in pairs(Palette.COMPONENT_INDEX) do
+                        if Palette.finite(want[key]) and Palette.finite(current[i]) then
+                            target[i], components[i] = want[key], original[i] or current[i]
+                        elseif original[i] ~= nil then
+                            target[i] = original[i]
+                        end
+                    end
+                    next_original = next(components) and components or nil
+                end
+                if target ~= nil then
+                    local ok, value = true, nil
+                    if not same(current, target) then ok, value = pcall(write, mesh, index, var, target) end
+                    if ok and value ~= false then slot.original[name] = next_original end
+                end
+            end
+        end
+    end
+
+    -- 无覆盖的网格不建状态。只有仍持有原值的网格才会进入回滚路径。
+    function writer.apply(actor, mesh, overrides)
+        local meshes = actors[actor]
+        local state = meshes and meshes[mesh]
+        if not state and not next(overrides or {}) then return end
+        if not valid(mesh) then
+            if state then meshes[mesh] = nil end
+        else
+            state = state or {slots={}}
+            state.seen = true
+            local count = try(call, mesh, "get_MaterialNum") or 0
+            for index = 0, count - 1 do
+                local material = try(call, mesh, "getMaterialName", index)
+                local slot = state.slots[index]
+                if material then
+                    -- 换材质后旧槽的参数下标和原值都失效。
+                    if slot and slot.material ~= material then slot = nil; state.slots[index] = nil end
+                    local wanted = overrides and overrides[material]
+                    if slot or wanted then
+                        slot = slot or {material=material, vars=Writer.variables(mesh, index), original={}}
+                        update_slot(mesh, index, slot, wanted)
+                        state.slots[index] = next(slot.original) and slot or nil
+                    end
+                end
+            end
+            if next(state.slots) then
+                meshes = meshes or {}
+                meshes[mesh], actors[actor] = state, meshes
+            elseif meshes then
+                meshes[mesh] = nil
+            end
+        end
+        if meshes and not next(meshes) then actors[actor] = nil end
+    end
+
+    function writer.active(actor) return actors[actor] ~= nil end
+
+    -- 预览副本与来源使用同一材质布局。只跟踪调色接管的参数，接管结束后再同步一次还原值。
+    function writer.sync_preview(source, copy, pending)
+        local slots
+        for _, meshes in pairs(actors) do
+            if meshes[source] then slots = meshes[source].slots; break end
+        end
+        if not slots and not pending then return end
+        pending = pending or {}
+        for index, slot in pairs(slots or {}) do
+            local vars = pending[index] or {}
+            for name in pairs(slot.original) do vars[name] = slot.vars[name] end
+            pending[index] = vars
+        end
+        for index, vars in pairs(pending) do
+            local slot = slots and slots[index]
+            for name, var in pairs(vars) do
+                local value, current = Writer.read(source, index, var), Writer.read(copy, index, var)
+                if value ~= nil and current ~= nil then
+                    local ok, result = true, nil
+                    if not same(current, value) then ok, result = pcall(write, copy, index, var, value) end
+                    if ok and result ~= false and not (slot and slot.original[name]) then vars[name] = nil end
+                end
+            end
+            if not next(vars) then pending[index] = nil end
+        end
+        return next(pending) and pending or nil
+    end
+
+    function writer.begin(actor)
+        for _, state in pairs(actors[actor] or {}) do state.seen = false end
+    end
+    function writer.finish(actor)
+        for mesh, state in pairs(actors[actor] or {}) do
+            if not state.seen then writer.apply(actor, mesh) end
+        end
+    end
+
+    function writer.restore(actor)
+        for mesh in pairs(actors[actor] or {}) do writer.apply(actor, mesh) end
+    end
+
+    function writer.retain(kept)
+        for actor in pairs(actors) do
+            if not kept(actor) then
+                writer.restore(actor)
+                actors[actor] = nil
+            end
+        end
+    end
+
+    -- 给界面读取：只列出 float / float4，原值中未被接管的分量沿用当前值。
+    function writer.inspect(actor, mesh, material, mesh_order)
+        local result = {}
+        for index = 0, (try(call, mesh, "get_MaterialNum") or 0) - 1 do
+            if try(call, mesh, "getMaterialName", index) == material then
+                local state = actors[actor] and actors[actor][mesh]
+                local slot = state and state.slots[index]
+                local vars = Writer.variables(mesh, index)
+                for param, var in pairs(vars) do
+                    if not Palette.RESERVED[param] then
+                        local value = Writer.read(mesh, index, var)
+                        local original = slot and slot.material == material and slot.original[param] or nil
+                        if type(original) == "table" and value then
+                            original = {original[1] or value[1], original[2] or value[2],
+                                original[3] or value[3], original[4] or value[4]}
+                        end
+                        result[#result + 1] = {name=param, type=var.type == Writer.FLOAT and "float" or "float4",
+                            value=value, original=original}
+                    end
+                end
+                table.sort(result, function(a, b)
+                    if mesh_order then return vars[a.name].index < vars[b.name].index end
+                    return a.name < b.name
+                end)
+                break
+            end
+        end
+        return result
+    end
+
+    -- 场景或脚本重置时还原仍有效的网格，再释放引用。
+    function writer.reset()
+        writer.retain(function() return false end)
+    end
+
+    return writer
+end
+
+return Writer

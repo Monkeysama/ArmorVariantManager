@@ -28,7 +28,7 @@ local function address(object)
 end
 
 -- 适配层管理自有相机和副本，并在普通场景临时排除公共 GI 的预览通道；不改其他输出。
-function PortraitCamera.game_adapter()
+function PortraitCamera.game_adapter(sync_palette)
     local adapter = {}
     local model
     local attachment
@@ -246,7 +246,11 @@ function PortraitCamera.game_adapter()
     end
     function adapter.stage_ready(context, settings)
         if context.menu then return true end
-        if not model then model = require("ArmorVariantManager_Core.Games.Wilds.PortraitModel").new({ before_stop = detach }) end
+        if not model then
+            model = require("ArmorVariantManager_Core.Games.Wilds.PortraitModel").new({
+                before_stop = detach, sync_palette = sync_palette,
+            })
+        end
         model.configure(settings)
         return model.current(context)
     end
@@ -278,7 +282,7 @@ end
 -- 资源加载、启用与延迟销毁统一在游戏帧推进；无可用上下文时保持空闲，不安装额外回调。
 function PortraitCamera.new(deps)
     deps = deps or {}
-    local adapter, clock = deps.adapter or PortraitCamera.game_adapter(), deps.clock or os.clock
+    local adapter, clock = deps.adapter or PortraitCamera.game_adapter(deps.sync_palette), deps.clock or os.clock
     local self = { independent = true, state = "idle" }
     local resource, prefab, object, context_key, deadline, next_inventory, retry_at
     local settings, viewport_aspect, applied_aspect
