@@ -100,15 +100,24 @@ watch(tab, value => { if (value !== 'parts') setPaletteMode(false); });
 watch(paletteTargetAvailable, available => { if (!available) paletteTarget.value = null; });
 watch(paletteAvailable, available => { if (!available) setPaletteMode(false); });
 const restoreConfirmation = shallowRef(false);
-const mdfRestoreTarget = shallowRef<string | null>(null);
+const mdfRestoreTarget = shallowRef<{ path: string; bodyId: string; weapon: boolean } | null>(null);
 const mdfBackups = computed(() => snapshot.value?.mdfBackups ?? []);
 const backupRevision = computed(() => mdfBackups.value.join('\n'));
-watch(backupRevision, () => {
-  if (mdfRestoreTarget.value && !mdfBackups.value.includes(mdfRestoreTarget.value)) mdfRestoreTarget.value = null;
+const canRestoreMdf = computed(() => {
+  const target = mdfRestoreTarget.value;
+  const current = snapshot.value;
+  return !!target && current?.game === 'Wilds' && current.bodyId === target.bodyId
+    && (current.weapon === true) === target.weapon && !current.suspended && !busy.value && mdfBackups.value.includes(target.path);
 });
 watch([() => snapshot.value?.game, () => snapshot.value?.bodyId, () => snapshot.value?.weapon, tab], () => {
   restoreConfirmation.value = false;
-  mdfRestoreTarget.value = null;
+});
+watch([() => snapshot.value?.game, () => snapshot.value?.bodyId, () => snapshot.value?.weapon], ([game, bodyId, weapon]) => {
+  const target = mdfRestoreTarget.value;
+  // Intermediate snapshots during equipment loading may omit the actor or the backup list.
+  if (target && (game !== 'Wilds' || (weapon === true) !== target.weapon || (bodyId && bodyId !== target.bodyId))) {
+    mdfRestoreTarget.value = null;
+  }
 });
 async function restore() {
   if (await perform({ kind: 'restore' })) restoreConfirmation.value = false;
@@ -116,8 +125,15 @@ async function restore() {
 async function dismissBackup() {
   if (await perform({ kind: 'dismiss-backup' })) restoreConfirmation.value = false;
 }
-async function restoreMdf(path: string) {
-  if (await perform({ kind: 'material-mdf-restore', path, weapon: snapshot.value?.weapon === true })) mdfRestoreTarget.value = null;
+function openMdfRestore(path: string) {
+  const current = snapshot.value;
+  if (!current?.bodyId || current.suspended || mdfRestoreTarget.value?.path === path) return;
+  mdfRestoreTarget.value = { path, bodyId: current.bodyId, weapon: current.weapon === true };
+}
+async function restoreMdf() {
+  const target = mdfRestoreTarget.value;
+  if (!target || !canRestoreMdf.value) return;
+  if (await perform({ kind: 'material-mdf-restore', ...target }) && mdfRestoreTarget.value === target) mdfRestoreTarget.value = null;
 }
 </script>
 
@@ -149,24 +165,22 @@ async function restoreMdf(path: string) {
             <div class="button-pair"><ElButton :disabled="busy" @click="restoreConfirmation = false">{{ t('cancel') }}</ElButton><ElButton :disabled="disabled" @click="restore">{{ t('restore') }}</ElButton></div>
           </div>
         </div>
-        <div v-if="mdfBackups.length" class="mdf-restore">
-          <div class="mdf-restore-buttons">
-            <ElButton v-for="path in mdfBackups" :key="path" text :disabled="disabled || snapshot.suspended"
-              :aria-expanded="mdfRestoreTarget === path" @click="mdfRestoreTarget = mdfRestoreTarget === path ? null : path">
-              {{ t('mdfRestore') }}<template v-if="mdfBackups.length > 1"> · {{ path.slice(path.lastIndexOf('/') + 1) }}</template>
-            </ElButton>
-          </div>
-          <div v-if="mdfRestoreTarget" class="delete-confirm restore-confirm" role="group" :aria-label="t('mdfRestore')">
-            <p>{{ t('mdfConfirmRestore') }}</p>
-            <p>{{ mdfRestoreTarget }}</p>
-            <div class="button-pair backup-actions">
-              <ElButton :disabled="busy" @click="mdfRestoreTarget = null">{{ t('cancel') }}</ElButton>
-              <ElButton :disabled="disabled || snapshot.suspended" @click="restoreMdf(mdfRestoreTarget)">{{ t('mdfRestoreConfirm') }}</ElButton>
-            </div>
-          </div>
-        </div>
         <div class="workspace" :class="{ 'palette-workspace': paletteTarget }">
           <CatalogPane :active="!paletteTarget" :snapshot="snapshot" :busy="busy" :perform="perform" :load-imports="loadImports" :t="t" @notice="notice = $event" />
+          <Teleport to="#file-tools">
+            <ElButton v-for="path in mdfBackups" :key="path" class="mdf-restore-button" :disabled="disabled || snapshot.suspended"
+              :aria-expanded="mdfRestoreTarget?.path === path" @click="openMdfRestore(path)">
+              {{ t('mdfRestore') }}<template v-if="mdfBackups.length > 1"> · {{ path.slice(path.lastIndexOf('/') + 1) }}</template>
+            </ElButton>
+            <div v-if="mdfRestoreTarget" class="delete-confirm restore-confirm mdf-restore-confirm" role="group" :aria-label="t('mdfRestore')">
+              <p>{{ t('mdfConfirmRestore') }}</p>
+              <p>{{ mdfRestoreTarget.path }}</p>
+              <div class="button-pair backup-actions">
+                <ElButton :disabled="busy" @click="mdfRestoreTarget = null">{{ t('cancel') }}</ElButton>
+                <ElButton :disabled="!canRestoreMdf" @click="restoreMdf">{{ t('mdfRestoreConfirm') }}</ElButton>
+              </div>
+            </div>
+          </Teleport>
           <div class="detail-column"><nav class="footer-tabs" :aria-label="t('title')">
           <button v-for="item in (['parts', 'conditions', 'settings', 'help'] as const)" :key="item" :aria-current="tab === item ? 'page' : undefined" @click="tab = item">{{ t(item) }}</button>
         </nav><MaterialsPane v-show="tab === 'parts'" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t"
@@ -195,8 +209,6 @@ async function restoreMdf(path: string) {
 </template>
 
 <style scoped>
-.mdf-restore { padding: 4px 12px; }
-.mdf-restore-buttons { display: flex; flex-wrap: wrap; gap: 4px 8px; }
-.mdf-restore-buttons .el-button { margin: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.mdf-restore .restore-confirm { margin-top: 6px; }
+.mdf-restore-button { margin: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.mdf-restore-confirm { flex: 0 0 100%; min-width: 0; }
 </style>

@@ -77,6 +77,7 @@ const paletteFixture = new URLSearchParams(location.search).has('palette');
 const mdfFixture = new URLSearchParams(location.search).has('mdf');
 const mdfPath = 'natives/STM/armor/body.mdf2.45';
 let mdfChanged = false;
+let omitNextMdfStatus = false;
 const paletteValues = new Map<string, Record<string, Record<string, PaletteValues>>>();
 function paletteKey(preset: string) { return JSON.stringify([state.bodyId, state.group, preset]); }
 let historyKey = '';
@@ -190,7 +191,7 @@ for (const [type, counter] of [['dragstart', 'nativeDragStarts'], ['gotpointerca
 const wait = (delay = 120) => new Promise(resolve => setTimeout(resolve, delay));
 function snapshot(materialEditing = false) {
   const value = structuredClone(state);
-  if (mdfFixture) value.mdfBackups = mdfChanged ? [mdfPath] : [];
+  if (mdfFixture && value.bodyId) value.mdfBackups = mdfChanged ? [mdfPath] : [];
   if (paletteFixture && state.game === 'Wilds') {
     value.materialEditing = materialEditing && !state.selectionMode;
     if (state.group && !value.materialEditing && !state.selectionMode) {
@@ -307,7 +308,12 @@ function applyCondition(request: ConditionAction) {
     if (method === 'monkeysama.avm.snapshot') {
       polls += 1;
       if (emptyTables) return { ...structuredClone(state), bodyId: '', groups: null, presets: {}, parts: null, pending: null, conditions: null };
-      return snapshot(params?.materialEditing === true);
+      const value = snapshot(params?.materialEditing === true);
+      if (omitNextMdfStatus) {
+        omitNextMdfStatus = false;
+        delete value.mdfBackups;
+      }
+      return value;
     }
     calls.push(params);
     if (failNext) { failNext = false; throw new Error('测试：保存失败，名称已保留'); }
@@ -463,6 +469,7 @@ if (new URLSearchParams(location.search).has('controls')) {
   const add = (name: string, action: () => void) => { const button = document.createElement('button'); button.textContent = name; button.onclick = action; toolbar.append(button); };
   add('Fail next action', () => { failNext = true; });
   if (paletteFixture) add('Slow next palette', () => { slowPaletteRead = true; });
+  if (mdfFixture) add('Skip next MDF status', () => { omitNextMdfStatus = true; });
   add('Backup pending', () => { state.backupPending = true; });
   add('Other equipment', () => { state.bodyId = 'ch03_002_0000'; });
   add('Fail next help', () => { failNextDocumentation = true; });

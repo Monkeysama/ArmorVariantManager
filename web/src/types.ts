@@ -103,6 +103,6 @@ export type Action =
   | { kind: 'materials'; part: number; group: string; selectionMode: boolean; changes: Record<string, boolean> }
   | { kind: 'selection' | 'selection-global'; enabled: boolean }
   | { kind: 'import-preset'; path: string }
-  | { kind: 'material-mdf-restore'; path: string; weapon: boolean }
+  | { kind: 'material-mdf-restore'; bodyId: string; path: string; weapon: boolean }
   | { kind: 'find' | 'restore' | 'dismiss-backup' };
 export type Perform = (action: Action) => Promise<boolean>;
