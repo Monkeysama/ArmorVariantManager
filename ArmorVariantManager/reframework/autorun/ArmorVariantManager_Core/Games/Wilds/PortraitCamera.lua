@@ -1,4 +1,6 @@
 local PortraitCamera = {}
+-- autorun 搜索路径只在脚本加载期有效，先加载模块，副本仍按需创建。
+local PortraitModel = require("ArmorVariantManager_Core.Games.Wilds.PortraitModel")
 local USER = "ArmorVariantManager/Portrait/portrait_resources.user"
 local PREFAB = "ArmorVariantManager/Portrait/portrait_camera.pfb"
 local TARGET = "ArmorVariantManager/Portrait/portrait.rtex"
@@ -208,7 +210,7 @@ function PortraitCamera.game_adapter(sync_palette)
         local position, forward = transform:call("get_Position"), transform:call("get_AxisZ")
         if not context.menu then
             -- 普通世界的网格掩码与猎人重叠，改拍远处的自有显示副本，避免把地图和 HUD 带入卡片。
-            position = vector(0, require("ArmorVariantManager_Core.Games.Wilds.PortraitModel").STAGE_Y, 0)
+            position = vector(0, PortraitModel.STAGE_Y, 0)
         end
         local camera = assert(object:call("get_Transform"))
         if anchor then
@@ -247,7 +249,7 @@ function PortraitCamera.game_adapter(sync_palette)
     function adapter.stage_ready(context, settings)
         if context.menu then return true end
         if not model then
-            model = require("ArmorVariantManager_Core.Games.Wilds.PortraitModel").new({
+            model = PortraitModel.new({
                 before_stop = detach, sync_palette = sync_palette,
             })
         end

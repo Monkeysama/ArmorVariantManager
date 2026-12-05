@@ -191,6 +191,26 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
     assert(loadfile(main))()
     -- 模拟启动后宿主恢复搜索路径，后续 REFF 回调不能依赖 autorun 路径。
     package.path = host_package_path
+    if game == "mhwilds" then
+        -- 首次普通场景预览必须能加载模型；菜单预览不会进入这条路径。
+        local inventory_reads = 0
+        local transform = {get_address=function() return 1 end,call=function(_,method)
+            if method == "get_GameObject" then inventory_reads = inventory_reads + 1 end
+        end}
+        local actor = {call=function(_,method)
+            assert(method == "get_Transform"); return transform
+        end}
+        local original_native = avm_portrait
+        avm_portrait = {portrait_pose_version=function() return 3 end}
+        local camera = package.loaded["ArmorVariantManager_Core.Games.Wilds.PortraitCamera"].game_adapter()
+        assert(camera.stage_ready({menu=true}) and inventory_reads == 0)
+        assert(camera.stage_ready({menu=false,actor=actor}) == false,
+            "empty actor waits for preview meshes after host search-path reset")
+        assert(inventory_reads == 1,"world preview reaches the real model inventory")
+        assert(package.path == host_package_path,"preview must preserve the host search path")
+        camera.stage_shutdown()
+        avm_portrait = original_native
+    end
     for i=1,6 do for _, fn in ipairs(frames) do fn() end end
     for _, fn in ipairs(draws) do fn() end
     if populated then
@@ -801,4 +821,4 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
     _G.require = native_require
     package.path = startup_package_path
 end
-print("PASS: actual dual-game entry, conditions/settings/sorting, backup/help after host search-path reset, manual armor/weapon import and stale/empty-scene/reset guards")
+print("PASS: actual dual-game entry, conditions/settings/sorting, preview/backup/help after host search-path reset, manual armor/weapon import and stale/empty-scene/reset guards")
