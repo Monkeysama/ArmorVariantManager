@@ -45,7 +45,6 @@ struct Surface {
     ComPtr<ID3D12Device> device;
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12DescriptorHeap> srv,rtv;
-    ComPtr<ID3DBlob> vertex,pixel;
     std::array<ComPtr<ID3D12PipelineState>,3> pipelines;
     bool premultiplied;
 
@@ -54,7 +53,6 @@ struct Surface {
         check(image->GetDevice(IID_PPV_ARGS(&device)),"preview texture device");
         initialize();
         for(const auto format:{DXGI_FORMAT_R8G8B8A8_UNORM,DXGI_FORMAT_B8G8R8A8_UNORM,DXGI_FORMAT_R10G10B10A2_UNORM})pipeline(format);
-        vertex.Reset();pixel.Reset();
     }
 
     void initialize() {
@@ -89,21 +87,48 @@ struct Surface {
         if(index==3)throw std::runtime_error("REFF preview output is not supported SDR");
         auto& result=pipelines[index];if(result)return result.Get();
         // 实底与人物一起合成在网页下层，不能用不透明网页背景遮住整个原生槽。
-        constexpr char shader[]=R"(
+        static constexpr char shader[]=R"(
 cbuffer Settings:register(b0){float4 crop;float premult;}
 Texture2D<float4> image:register(t0);SamplerState linearClamp:register(s0);
 struct Vertex{float4 position:SV_Position;float2 uv:TEXCOORD0;};
 Vertex vs(uint id:SV_VertexID){float2 uv=float2((id<<1)&2,id&2);Vertex v;
 v.position=float4(uv.x*2-1,1-uv.y*2,0,1);v.uv=crop.xy+uv*crop.zw;return v;}
 float3 encode(float3 x){x=max(x,0);return lerp(12.92*x,1.055*pow(x,1.0/2.4)-.055,step(.0031308,x));}
+float lightness(float3 color) { return dot(color,float3(.2126,.7152,.0722)); }
+float4 loadPixel(int2 pixel, int2 last) {
+    return image.Load(int3(clamp(pixel,int2(0,0),last),0));
+}
 float4 loadPremultiplied(int2 pixel, int2 last) {
-    float4 c=image.Load(int3(clamp(pixel,int2(0,0),last),0));
-    return float4(c.rgb*c.a,c.a);
+    float4 c=loadPixel(pixel,last);
+    float4 result=float4(c.rgb*c.a,c.a);
+    if (c.a<1 || lightness(c.rgb)<.08) return result;
+    // The game's binary matte can keep opaque edge texels whose color already includes the sky.
+    // Only replace a texel when opposite exterior and interior neighbors explain that color as a mix.
+    const int2 axes[4]={int2(1,0),int2(0,1),int2(1,1),int2(1,-1)};
+    float bestError=.01;
+    [loop] for (int i=0;i<4;++i) {
+        float4 a=loadPixel(pixel-axes[i],last), b=loadPixel(pixel+axes[i],last);
+        float4 outside=a.a<b.a?a:b, inside=a.a<b.a?b:a;
+        if (outside.a!=0 || inside.a!=1) continue;
+        float3 foreground=encode(inside.rgb);
+        float3 difference=encode(outside.rgb)-foreground;
+        float3 observed=encode(c.rgb)-foreground;
+        if (lightness(difference)<.25 || lightness(observed)<.14) continue;
+        float spill=dot(observed,difference)/dot(difference,difference);
+        float3 residual=observed-spill*difference;
+        float error=dot(residual,residual);
+        if (spill>=.28 && spill<=.97 && error<bestError) {
+            float coverage=1-spill;
+            result=float4(inside.rgb*coverage,coverage);
+            bestError=error;
+        }
+    }
+    return result;
 }
 float4 ps(Vertex v):SV_Target {
     float4 c=image.Sample(linearClamp,v.uv);
     bool associated=premult>.5;
-    if (!associated && c.a>0 && c.a<1) {
+    if (!associated && c.a>0 && (c.a<1 || lightness(c.rgb)>=.08)) {
         // Filter straight-alpha edges in premultiplied space so fully transparent texels cannot tint the outline.
         uint2 size;
         image.GetDimensions(size.x,size.y);
@@ -120,16 +145,19 @@ float4 ps(Vertex v):SV_Target {
     return float4(encode(rgb)*a+float3(17,24,25)/255*(1-a),1);
 }
 )";
-        auto compile=[&](const char* entry,const char* target,ComPtr<ID3DBlob>& output) {
-            ComPtr<ID3DBlob> errors;
-            const auto hr=D3DCompile(shader,sizeof(shader),nullptr,nullptr,nullptr,entry,target,0,0,&output,&errors);
-            if(FAILED(hr) && errors)throw std::runtime_error(std::string("preview shader: ")+static_cast<const char*>(errors->GetBufferPointer()));
-            check(hr,"preview shader");
-        };
-        if(!vertex)compile("vs","vs_5_0",vertex);
-        if(!pixel)compile("ps","ps_5_0",pixel);
+        static const auto shaders=[] {
+            auto compile=[](const char* entry,const char* target) {
+                ComPtr<ID3DBlob> output, errors;
+                const auto hr=D3DCompile(shader,sizeof(shader),nullptr,nullptr,nullptr,entry,target,0,0,&output,&errors);
+                if(FAILED(hr) && errors)throw std::runtime_error(std::string("preview shader: ")+static_cast<const char*>(errors->GetBufferPointer()));
+                check(hr,"preview shader");
+                return output;
+            };
+            return std::array{compile("vs","vs_5_0"),compile("ps","ps_5_0")};
+        }();
         D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};p.pRootSignature=root.Get();
-        p.VS={vertex->GetBufferPointer(),vertex->GetBufferSize()};p.PS={pixel->GetBufferPointer(),pixel->GetBufferSize()};
+        p.VS={shaders[0]->GetBufferPointer(),shaders[0]->GetBufferSize()};
+        p.PS={shaders[1]->GetBufferPointer(),shaders[1]->GetBufferSize()};
         auto& blend=p.BlendState.RenderTarget[0];blend.BlendEnable=TRUE;
         blend.SrcBlend=D3D12_BLEND_ONE;blend.DestBlend=D3D12_BLEND_INV_SRC_ALPHA;blend.BlendOp=D3D12_BLEND_OP_ADD;
         blend.SrcBlendAlpha=D3D12_BLEND_ONE;blend.DestBlendAlpha=D3D12_BLEND_INV_SRC_ALPHA;blend.BlendOpAlpha=D3D12_BLEND_OP_ADD;

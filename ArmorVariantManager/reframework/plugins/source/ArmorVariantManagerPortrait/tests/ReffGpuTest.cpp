@@ -61,10 +61,13 @@ int main(int argc,char** argv) {
                 auto upload=buffer(upload_size,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
                 unsigned char* mapped{};ok(upload->Map(0,nullptr,reinterpret_cast<void**>(&mapped)),"upload map");
                 for(unsigned y=0;y<240;++y)for(unsigned x=0;x<220;++x) {
-                    const double alpha=x<73?0:x<147?.5:1;
+                    const bool skyEdge=!premult && y>=50 && y<=56;
+                    const double alpha=x<73?0:skyEdge?1:x<147?.5:1;
                     const double color[]{.25,.5,.75};auto* pixel=mapped+y*upload_layout.Footprint.RowPitch+x*4;
                     for(unsigned c=0;c<3;++c)pixel[c]=static_cast<unsigned char>(
                         channel_byte(encode(!premult && alpha==0 ? 1 : color[c]*(premult?alpha:1))));
+                    if(skyEdge && x==73) for(unsigned c=0;c<3;++c)
+                        pixel[c]=static_cast<unsigned char>(channel_byte(encode(color[c])*.2+.8));
                     pixel[3]=static_cast<unsigned char>(channel_byte(alpha));
                 }
                 upload->Unmap(0,nullptr);
@@ -119,6 +122,17 @@ int main(int argc,char** argv) {
                 const double studio[]{17./255,24./255,25./255}, edge_color[]{.25,.5,.75};
                 for(unsigned c=0;c<3;++c) require(std::abs(edge[c]-
                     (encode(edge_color[c])*edge_alpha+studio[c]*(1-edge_alpha)))<.012,"transparent background leaked into portrait edge");
+                if(!premult) {
+                    // An opaque mask texel can already contain the sky/foreground mix from the game.
+                    const auto contaminated=pixel(48,114);
+                    const double coverage=.75*.2;
+                    for(unsigned c=0;c<3;++c) require(std::abs(contaminated[c]-
+                        (encode(edge_color[c])*coverage+studio[c]*(1-coverage)))<.012,
+                        "opaque sky-colored edge did not recover its foreground coverage");
+                    const auto interior=pixel(66,114);
+                    for(unsigned c=0;c<3;++c) require(std::abs(interior[c]-encode(edge_color[c]))<.012,
+                        "sky removal changed opaque clothing");
+                }
                 if(cases==0) {std::ofstream file(argv[2],std::ios::binary);file<<"P6\n256 512\n255\n";
                     for(unsigned y=0;y<512;++y)for(unsigned x=0;x<256;++x)for(double c:pixel(x,y))file.put(static_cast<char>(channel_byte(c)));}
                 read->Unmap(0,nullptr);
