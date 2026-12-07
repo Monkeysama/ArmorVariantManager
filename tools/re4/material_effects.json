@@ -4634,6 +4634,91 @@
      ]
     },
     {
+     "param": "Translucency",
+     "components": "x",
+     "texture": "AlphaTranslucentOcclusionCavityMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "BaseColor",
+     "components": "xyz",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "BaseColor",
+     "components": "y",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "systems/rendering/nullatos"
+     ]
+    },
+    {
+     "param": "BaseColor",
+     "components": "z",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch"
+     ]
+    },
+    {
+     "param": "Metallic",
+     "components": "x",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullbasemsc_alb",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullgray",
+      "_chainsaw/mastermaterial/textures/nullgray_64",
+      "_chainsaw/mastermaterial/textures/nullgray_tu1",
+      "_chainsaw/mastermaterial/textures/nullwhite_1024",
+      "_chainsaw/mastermaterial/textures/nullwhite_128",
+      "_chainsaw/mastermaterial/textures/nullwhite_256",
+      "_chainsaw/mastermaterial/textures/nullwhite_64",
+      "_chainsaw/mastermaterial/textures/nullwhitearray",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/postprocess/light/projection/nullwhite",
+      "_chainsaw/test/escapeonline/systems/rendering/nullwhite",
+      "streaming/_chainsaw/mastermaterial/textures/nullwhitearray",
+      "systems/develop/ecotope/common/nullwhite_rgba16float",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nullgray",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullwhite",
+      "systems/rendering/nullwhitecubemap"
+     ]
+    },
+    {
      "param": "BloodFlow_BlurRate",
      "components": "x",
      "texture": "BloodFlow_rtt",
@@ -6976,6 +7061,91 @@
       "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
       "streaming/_chainsaw/mastermaterial/textures/nullstitch",
       "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "Translucency",
+     "components": "x",
+     "texture": "AlphaTranslucentOcclusionCavityMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "BaseColor",
+     "components": "xyz",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "BaseColor",
+     "components": "y",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "systems/rendering/nullatos"
+     ]
+    },
+    {
+     "param": "BaseColor",
+     "components": "z",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch"
+     ]
+    },
+    {
+     "param": "Metallic",
+     "components": "x",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullbasemsc_alb",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullgray",
+      "_chainsaw/mastermaterial/textures/nullgray_64",
+      "_chainsaw/mastermaterial/textures/nullgray_tu1",
+      "_chainsaw/mastermaterial/textures/nullwhite_1024",
+      "_chainsaw/mastermaterial/textures/nullwhite_128",
+      "_chainsaw/mastermaterial/textures/nullwhite_256",
+      "_chainsaw/mastermaterial/textures/nullwhite_64",
+      "_chainsaw/mastermaterial/textures/nullwhitearray",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/postprocess/light/projection/nullwhite",
+      "_chainsaw/test/escapeonline/systems/rendering/nullwhite",
+      "streaming/_chainsaw/mastermaterial/textures/nullwhitearray",
+      "systems/develop/ecotope/common/nullwhite_rgba16float",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nullgray",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullwhite",
+      "systems/rendering/nullwhitecubemap"
      ]
     },
     {
@@ -9539,6 +9709,91 @@
       "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
       "streaming/_chainsaw/mastermaterial/textures/nullstitch",
       "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "Translucency",
+     "components": "x",
+     "texture": "AlphaTranslucentOcclusionCavityMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "BaseColor",
+     "components": "xyz",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "BaseColor",
+     "components": "y",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "systems/rendering/nullatos"
+     ]
+    },
+    {
+     "param": "BaseColor",
+     "components": "z",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch"
+     ]
+    },
+    {
+     "param": "Metallic",
+     "components": "x",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullbasemsc_alb",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullgray",
+      "_chainsaw/mastermaterial/textures/nullgray_64",
+      "_chainsaw/mastermaterial/textures/nullgray_tu1",
+      "_chainsaw/mastermaterial/textures/nullwhite_1024",
+      "_chainsaw/mastermaterial/textures/nullwhite_128",
+      "_chainsaw/mastermaterial/textures/nullwhite_256",
+      "_chainsaw/mastermaterial/textures/nullwhite_64",
+      "_chainsaw/mastermaterial/textures/nullwhitearray",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/postprocess/light/projection/nullwhite",
+      "_chainsaw/test/escapeonline/systems/rendering/nullwhite",
+      "streaming/_chainsaw/mastermaterial/textures/nullwhitearray",
+      "systems/develop/ecotope/common/nullwhite_rgba16float",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nullgray",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullwhite",
+      "systems/rendering/nullwhitecubemap"
      ]
     },
     {
