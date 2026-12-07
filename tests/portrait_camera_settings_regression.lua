@@ -109,6 +109,48 @@ for _, aspect in ipairs({330/720,256/608,220/240,2.0}) do
     end
 end
 game.framing(object); same(fov,40)
+
+-- 场景调色只写预览相机，保留离屏舞台独立曝光。
+local function properties(values, read_only)
+    return {call=function(_, method, index, value)
+        if method == "getLinearParamsAt" then return values.linear[index + 1] end
+        if method == "setLinearParamsAt" then
+            assert(not read_only)
+            values.linear[index + 1] = value
+            return
+        end
+        local action, name = method:match("^(%a+)_(%w+)$")
+        if action == "get" then return values[name] end
+        assert(action == "set" and not read_only)
+        values[name] = index
+    end}
+end
+local function texture(path)
+    return {call=function(_, method) same(method, "get_ResourcePath"); return path end}
+end
+local function camera_object(tone, correction, read_only)
+    local components = {
+        ["via.render.ToneMapping"] = properties(tone, read_only),
+        ["via.render.LDRPostProcess"] = properties({ColorCorrect = properties(correction, read_only)}, read_only),
+    }
+    return {call=function(_, method, name) same(method, "getComponent(System.Type)"); return components[name] end}
+end
+local scene_tone, stage_tone = {HighlightContrast = .5, EV = 3}, {HighlightContrast = .9, EV = 13.3}
+local scene_grade = {ColorCube0 = texture("forest"), BlendRate = .8, LinearParamsCount = 1, linear = {"cool"}}
+local stage_grade = {ColorCube0 = texture("common"), BlendRate = 1, LinearParamsCount = 1, linear = {"neutral"}}
+local primary = camera_object(scene_tone, scene_grade, true)
+local stage = camera_object(stage_tone, stage_grade)
+local stage_context = {primary = {call=function(_, method) same(method, "get_GameObject"); return primary end}}
+game.grade(stage, stage_context)
+same(stage_tone.EV, 13.3); same(stage_tone.HighlightContrast, .5)
+same(stage_grade.ColorCube0, scene_grade.ColorCube0)
+same(stage_grade.BlendRate, .8); same(stage_grade.linear[1], "cool")
+scene_grade.ColorCube0 = texture("desert")
+stage_context.menu = true; game.grade(stage, stage_context)
+same(stage_grade.ColorCube0:call("get_ResourcePath"), "forest")
+stage_context.menu = false; game.grade(stage, stage_context)
+same(stage_grade.ColorCube0, scene_grade.ColorCube0)
+
 local valid = true
 local camera = Camera.new({clock=function() return 0 end,adapter={
     context=function() return {key="scene"} end, channel_free=function() return true end,

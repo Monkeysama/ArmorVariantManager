@@ -295,7 +295,8 @@ function PortraitPreview.new(deps)
         -- 独立相机的加载、实例化与销毁放在游戏更新阶段，绘制回调只记录界面请求。
         if adapter.independent then
             re.on_application_entry("UpdateBehavior", self.tick)
-            re.on_application_entry("LateUpdateBehavior", self.frame)
+            -- “Last” 服装约束在 PrepareRendering 之后才写入骨骼。
+            re.on_application_entry("UpdateJointExpression", self.frame)
         else
             re.on_frame(self.tick)
         end

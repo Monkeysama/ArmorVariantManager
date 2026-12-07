@@ -125,18 +125,18 @@ same(camera.fov, 17); same(camera.y, 0.06); same(active, false)
 old_reads = reads; step(); same(reads, old_reads, "Shutdown callbacks must remain inert")
 
 -- 正式独立相机使用游戏 UpdateBehavior；旧菜单适配器仍保留 on_frame 入口。
-local frame_callbacks, update_callbacks, reset_callbacks, late_callbacks = {}, {}, {}, {}
+local frame_callbacks, update_callbacks, reset_callbacks, pose_callbacks = {}, {}, {}, {}
 re = {
     on_frame = function(callback) frame_callbacks[#frame_callbacks + 1] = callback end,
     on_application_entry = function(name, callback)
-        if name == "LateUpdateBehavior" then late_callbacks[#late_callbacks + 1] = callback
+        if name == "UpdateJointExpression" then pose_callbacks[#pose_callbacks + 1] = callback
         else same(name, "UpdateBehavior"); update_callbacks[#update_callbacks + 1] = callback end
     end,
     on_script_reset = function(callback) reset_callbacks[#reset_callbacks + 1] = callback end,
 }
 local dedicated = Preview.new({ adapter = { independent = true } })
 same(#frame_callbacks, 0); same(update_callbacks[1], dedicated.tick); same(reset_callbacks[1], dedicated.shutdown)
-same(late_callbacks[1], dedicated.frame)
+same(pose_callbacks[1], dedicated.frame, "Sample the outfit after its final joint constraints")
 local menu = Preview.new({ adapter = {} })
 same(frame_callbacks[1], menu.tick); same(#update_callbacks, 1); same(reset_callbacks[2], menu.shutdown)
 -- 新预览插件独立于 UI 桥；仅安装旧插件时仍可使用原有入口。

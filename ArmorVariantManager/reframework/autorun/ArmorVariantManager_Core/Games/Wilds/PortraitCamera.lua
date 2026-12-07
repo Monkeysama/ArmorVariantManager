@@ -8,6 +8,10 @@ local TARGET = "ArmorVariantManager/Portrait/portrait.rtex"
 local CHANNEL_INDEX = 2
 local CHANNEL = 1 << CHANNEL_INDEX
 local LEGACY_VIEW = { distance = 3.0, horizontal = 0.0, vertical = 0.0 }
+local GRADE_BLEND = { "BlendRate", "BlendTargetIndex", "ColorCubeBlendRate", "ColorCube2BlendRate", "Enabled" }
+local TONE_CURVE = { "Contrast", "Shadows", "Highlights", "ShadowContrast", "HighlightContrast",
+    "HighlightDeSaturation", "SDRToe", "HDRToe", "MinWhitePoint", "MaxWhitePoint", "ReferenceLuminance",
+    "UseTripleSectionTonemap", "HuePreserveEnable" }
 
 -- 镜头选项独立于防具预设；旧配置使用默认取景，未知字段原样保留。
 function PortraitCamera.settings(value)
@@ -84,7 +88,7 @@ function PortraitCamera.game_adapter(sync_palette)
             actor = info:call("get_Object")
             if not actor or not actor:call("get_Valid") then return nil end
         end
-        return { key = address(scene) .. ":" .. address(primary) .. ":" .. address(actor), actor = actor,
+        return { key = address(scene) .. ":" .. address(primary) .. ":" .. address(actor), actor = actor, primary = primary,
             scene = scene, menu = system and system:call("isActive") == true }
     end
 
@@ -200,6 +204,38 @@ function PortraitCamera.game_adapter(sync_palette)
         local fov = scale == 1 and 40.0 or math.deg(2 * math.atan(math.tan(math.rad(20)) * scale))
         component(object, "via.Camera"):call("set_FOV", fov)
     end
+    local function copy_values(source, target, properties)
+        for _, property in ipairs(properties) do
+            local getter = "get_" .. property
+            local value = source:call(getter)
+            if value ~= nil and value ~= target:call(getter) then target:call("set_" .. property, value) end
+        end
+    end
+    -- 舞台自有点光需要独立曝光。这里只继承主相机的场景 LUT 与色调曲线。
+    function adapter.grade(object, context)
+        if context.menu or not context.primary then return end
+        local primary = context.primary:call("get_GameObject")
+        local main_tone, preview_tone = component(primary, "via.render.ToneMapping"), component(object, "via.render.ToneMapping")
+        copy_values(main_tone, preview_tone, TONE_CURVE)
+        local main_ldr, preview_ldr = component(primary, "via.render.LDRPostProcess"), component(object, "via.render.LDRPostProcess")
+        local main = main_ldr:call("get_ColorCorrect")
+        local preview = preview_ldr:call("get_ColorCorrect")
+        if not main or not preview then return end
+        for i = 0, 2 do
+            local getter = "get_ColorCube" .. i
+            local source, target = main:call(getter), preview:call(getter)
+            local path = source and source:call("get_ResourcePath")
+            local current = target and target:call("get_ResourcePath")
+            if path and path ~= current then preview:call("set_ColorCube" .. i, source) end
+        end
+        local count = main:call("get_LinearParamsCount")
+        if count ~= preview:call("get_LinearParamsCount") then preview:call("set_LinearParamsCount", count) end
+        for i = 0, count - 1 do
+            local value = main:call("getLinearParamsAt", i)
+            if value then preview:call("setLinearParamsAt", i, value) end
+        end
+        copy_values(main, preview, GRADE_BLEND)
+    end
     function adapter.follow(object, context, settings)
         settings = settings or LEGACY_VIEW
         local anchor = not context.menu and model and model.camera_anchor()
@@ -290,6 +326,13 @@ function PortraitCamera.new(deps)
     local settings, viewport_aspect, applied_aspect
     local pending_destroy, cleanup_failed, activated = false, false, false
     local function note(message) if deps.log then deps.log(message) end end
+    local grade_error
+    local function grade(context)
+        if not adapter.grade then return end
+        local ok, err = pcall(adapter.grade, object, context)
+        if not ok and err ~= grade_error then note("Portrait scene grading failed: " .. tostring(err)) end
+        grade_error = not ok and err or nil
+    end
 
     -- 确认销毁后清除 Lua 强引用，由宿主 GC 回收；非 SDK 适配器仍可提供自己的 release。
     local function poll()
@@ -384,7 +427,10 @@ function PortraitCamera.new(deps)
         if clock() >= next_inventory then
             next_inventory = clock() + 2
             if not adapter.channel_free(object) then self.stop(); retry_at = clock() + 2; return nil end
-            if activated and adapter.isolate_gi then adapter.isolate_gi(context) end
+            if activated then
+                if adapter.isolate_gi then adapter.isolate_gi(context) end
+                grade(context)
+            end
         end
         if adapter.stage_ready and not adapter.stage_ready(context, settings) then
             if activated then adapter.disable(object); activated = false end
@@ -394,6 +440,7 @@ function PortraitCamera.new(deps)
         adapter.follow(object, context, settings)
         if not activated then
             if adapter.isolate_gi then adapter.isolate_gi(context) end
+            grade(context)
             adapter.enable(object)
             activated, self.state, deadline = true, "rendering", clock() + 0.1
             note("Dedicated camera enabled")

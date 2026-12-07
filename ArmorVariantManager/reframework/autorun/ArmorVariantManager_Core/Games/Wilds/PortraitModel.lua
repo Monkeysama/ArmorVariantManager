@@ -261,6 +261,8 @@ function PortraitModel.new(deps)
             self.state, next_inventory = "ready", clock() + 0.5
             next_sync = nil
             if not self.sync(context) then return false end
+            -- 初次摆位用于镜头绑定，仍要采集同一帧的最终约束姿态。
+            next_sync = nil
             for _, object in ipairs(objects) do adapter.enable(object) end
         elseif clock() >= next_inventory then
             next_inventory = clock() + 0.5
@@ -269,7 +271,7 @@ function PortraitModel.new(deps)
         end
         return self.state == "ready"
     end
-    -- LateUpdateBehavior 末段同步最终姿态、材质、部件和网格启用状态，只写自有副本。
+    -- 关节表达式更新完成后同步姿态、材质、部件和网格启用状态，只写自有副本。
     function self.sync(context)
         if self.state ~= "ready" or rebuild then return false end
         -- 以固定时间网格限频，只取最新姿态；卡顿后跳过错过的时隙，不补算历史帧。
