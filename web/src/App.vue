@@ -72,6 +72,7 @@ watch(() => snapshot.value?.selectionMode, selecting => {
   if (selecting) { setPaletteMode(false); tab.value = 'parts'; }
 });
 const paletteTarget = shallowRef<PaletteTarget | null>(null);
+const showCatalog = computed(() => tab.value === 'parts' && !paletteTarget.value);
 const paletteAvailable = computed(() => snapshot.value?.game === 'Wilds' && snapshot.value.palette !== undefined);
 const paletteReady = computed(() => !!snapshot.value?.materialEditing && !!snapshot.value.palette?.editable
   && snapshot.value.presets.some(preset => preset.name === snapshot.value?.selectedPreset));
@@ -172,8 +173,8 @@ async function restoreMdf() {
             <div class="button-pair"><ElButton :disabled="busy" @click="restoreConfirmation = false">{{ t('cancel') }}</ElButton><ElButton :disabled="disabled" @click="restore">{{ t('restore') }}</ElButton></div>
           </div>
         </div>
-        <div class="workspace" :class="{ 'palette-workspace': paletteTarget }">
-          <CatalogPane :active="!paletteTarget" :snapshot="snapshot" :busy="busy" :perform="perform" :load-imports="loadImports" :t="t" @notice="notice = $event" />
+        <div class="workspace" :class="{ 'detail-workspace': tab !== 'parts', 'palette-workspace': paletteTarget }">
+          <CatalogPane :active="showCatalog" :snapshot="snapshot" :busy="busy" :perform="perform" :load-imports="loadImports" :t="t" @notice="notice = $event" />
           <Teleport to="#file-tools">
             <ElButton v-for="path in mdfBackups" :key="path" class="mdf-restore-button" :disabled="disabled || snapshot.suspended"
               :aria-expanded="mdfRestoreTarget?.path === path" @click="openMdfRestore(path)">

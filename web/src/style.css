@@ -37,6 +37,12 @@ body { background: transparent; }
 .avm button:focus-visible { outline: 2px solid var(--avm-accent); outline-offset: -2px; }
 .avm .el-button { min-height: var(--avm-control-height); height: auto; margin: 0; border-radius: 2px; white-space: normal; padding: calc(4px * var(--reff-text-scale, 1)) calc(8px * var(--reff-text-scale, 1)); }
 .avm .el-button > span { min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.avm .el-button:not(.el-button--primary) {
+  --el-button-hover-text-color: var(--avm-ink);
+  --el-button-hover-bg-color: var(--world-row-hover);
+  --el-button-active-text-color: var(--avm-ink);
+  --el-button-active-bg-color: var(--avm-raised);
+}
 .avm .el-button--primary { --el-button-text-color: var(--avm-on-accent); --el-button-hover-text-color: var(--avm-on-accent); --el-button-active-text-color: var(--avm-on-accent); }
 .avm .el-button.is-disabled { --el-button-disabled-text-color: var(--avm-muted); --el-button-disabled-bg-color: var(--avm-panel); --el-button-disabled-border-color: var(--avm-line); opacity: 1; }
 .avm .el-input { --el-input-bg-color: var(--avm-bg); --el-input-border-color: var(--avm-line); --el-input-hover-border-color: var(--avm-muted); --el-input-focus-border-color: var(--avm-accent); }

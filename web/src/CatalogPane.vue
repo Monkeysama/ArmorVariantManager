@@ -13,6 +13,10 @@ const groupName = shallowRef('');
 const presetName = shallowRef(props.snapshot.selectedPreset);
 const confirmation = shallowRef<{ kind: 'delete-group' | 'delete-preset'; name: string } | null>(null);
 const disabled = computed(() => props.busy || !props.snapshot.bodyId);
+// 条件目标包含整件装备的预设，当前列表只包含选中的分组。
+const showFind = computed(() => props.active && !!props.snapshot.bodyId && !props.snapshot.suspended
+  && !props.snapshot.presets.length
+  && props.snapshot.conditions?.targets.every(target => target.presets.length === 0) === true);
 const groups = computed(() => [
   ...props.snapshot.groups.filter(item => item.name === ''),
   ...props.snapshot.groups.filter(item => item.name !== '' && item.global),
@@ -99,7 +103,7 @@ async function remove() {
 </script>
 
 <template>
-  <section class="pane groups-pane" :aria-label="t('groups')">
+  <section v-show="active" class="pane groups-pane" :aria-label="t('groups')">
     <div class="pane-heading"><h2>{{ t('groups') }}</h2><span class="count">{{ groups.length + sksRows.length }}</span></div>
     <div class="catalog-list" @dragstart.prevent>
       <div v-for="item in groups" :key="item.name" class="sortable-row" :class="rowClass('group', item.name)"
@@ -139,7 +143,7 @@ async function remove() {
       </div>
     </div>
   </section>
-  <section class="pane presets-pane" :aria-label="t(activeSks ? 'sksOptions' : 'presets')">
+  <section v-show="active" class="pane presets-pane" :aria-label="t(activeSks ? 'sksOptions' : 'presets')">
     <ShapeKeyEditor v-if="activeSks && snapshot.shapeKeys" :row="activeSks" :editor="snapshot.shapeKeys"
       :preset="selected?.name" :group="snapshot.group" :group-label="group?.label ?? t('main')"
       :disabled="disabled" :perform="perform" :t="t" />
@@ -178,8 +182,10 @@ async function remove() {
 
     </form>
     </template>
-    <Teleport to="#file-tools"><ImportPresetPane v-if="snapshot.game === 'Rise' && snapshot.canImport" :snapshot="snapshot" :busy="busy" :perform="perform" :load-imports="loadImports" :t="t" @imported="presetName = ''" />
-<ElButton :disabled="disabled" @click="perform({ kind: 'find' })">{{ t('find') }}</ElButton></Teleport>
+    <Teleport to="#file-tools">
+      <ImportPresetPane v-if="snapshot.game === 'Rise' && snapshot.canImport" :snapshot="snapshot" :busy="busy" :perform="perform" :load-imports="loadImports" :t="t" @imported="presetName = ''" />
+      <ElButton v-if="showFind" :disabled="disabled" @click="perform({ kind: 'find' })">{{ t('find') }}</ElButton>
+    </Teleport>
   </section>
 </template>
 

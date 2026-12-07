@@ -99,8 +99,8 @@ test('MDF export and save require tuning while a changed backup can be restored 
   await page.getByText(/从备份还原 MDF 文件/).waitFor();
   await file.waitFor();
   assert.equal(await toolbar.getByRole('button', { name: '还原 MDF', exact: true }).count(), 1);
-  const [findBox, restoreBox] = await Promise.all([find.boundingBox(), restore.boundingBox()]);
-  assert.ok(findBox && restoreBox && restoreBox.x > findBox.x && Math.abs(restoreBox.y - findBox.y) < 2);
+  assert.equal(await find.count(), 0, 'existing equipment presets hide automatic search');
+  assert.ok(await restore.boundingBox());
   const confirmRestore = page.getByRole('button', { name: '确认还原', exact: true });
   await page.getByRole('button', { name: 'Skip next MDF status' }).click();
   await restore.waitFor({ state: 'hidden' });

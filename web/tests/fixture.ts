@@ -73,6 +73,7 @@ const initial: Snapshot = {
   })), theme: 'white', language: 'zh-CN', selectionMode: false, selectionGlobal: false, pending: {}, conditions: wildsConditions(), settings: settingsFor('Wilds'),
 };
 let state = structuredClone(initial);
+const workspaceFixture = new URLSearchParams(location.search).has('workspace');
 const paletteFixture = new URLSearchParams(location.search).has('palette');
 const paletteSourceFixture = new URLSearchParams(location.search).has('palette-source');
 const mdfFixture = new URLSearchParams(location.search).has('mdf');
@@ -478,6 +479,12 @@ function applyCondition(request: ConditionAction) {
     }
     else if (kind === 'restore') { state.backupPending = false; state.parts.forEach(part => { part.enabled = true; part.materials.forEach(material => { material.enabled = true; }); }); }
     else if (kind === 'dismiss-backup') state.backupPending = false;
+    else if (kind === 'find' && workspaceFixture) {
+      const name = '找到的预设';
+      state.presets = [{ name, default: true, active: true }];
+      state.selectedPreset = name;
+      state.conditions!.targets[0].presets = [name];
+    }
     else if (kind === 'import-preset') {
       if (!state.canImport || !importFiles.some(file => file.path === params.path)) throw new Error('无法导入该文件');
       state.group = ''; state.groups = [{ name: '', label: 'Main presets', global: false }];
@@ -501,6 +508,17 @@ if (new URLSearchParams(location.search).has('controls')) {
   if (mdfFixture) add('Incompatible MDF layout', () => { incompatibleMdfLayout = true; });
   add('Backup pending', () => { state.backupPending = true; });
   add('Other equipment', () => { state.bodyId = 'ch03_002_0000'; });
+  if (workspaceFixture) {
+    add('Empty current group', () => {
+      state.presets = []; state.selectedPreset = '';
+      state.conditions!.targets.find(target => target.name === state.group)!.presets = [];
+    });
+    add('Equipment without presets', () => {
+      state.bodyId = state.weapon ? 'wp00_001_0000' : 'ch03_002_0000';
+      state.group = ''; state.presets = []; state.selectedPreset = '';
+      state.conditions!.targets.forEach(target => { target.presets = []; });
+    });
+  }
   add('Fail next help', () => { failNextDocumentation = true; });
   add('Slow next help', () => { slowNextDocumentation = true; });
   add('Fail next imports', () => { failNextImports = true; });

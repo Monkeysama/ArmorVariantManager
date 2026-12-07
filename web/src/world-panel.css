@@ -560,8 +560,8 @@
 }
 
 
+.workspace.detail-workspace { grid-template-columns: minmax(0, 1fr); }
 .workspace.palette-workspace { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
-.palette-workspace > :is(.groups-pane, .presets-pane) { display: none; }
 .palette-panel { min-width: 0; min-height: 0; container-type: inline-size; }
 .material-picker { display: flex; flex: 1; min-width: 0; align-items: center; gap: 4px; }
 .material-picker button { flex: 1; min-width: 0; min-height: 28px; padding: 2px 5px; border: 1px solid transparent;
