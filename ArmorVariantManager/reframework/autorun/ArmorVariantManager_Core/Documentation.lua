@@ -207,6 +207,17 @@ return {
         heading = "更新日志（《荒野》与《崛起》通用版）",
         entries = {
             {
+                title = "V5.1.0",
+                paragraphs = {
+                    "《荒野》防具预设可绑定 ShapeKeySystem（SKS）键组选项。REF 和 REFF 均可在分组列表中设置绑定，切换预设时应用对应形态。",
+                    "《荒野》防具和武器预设可保存材质参数。REFF 材质编辑模式提供实时调色、逐步撤销和覆盖来源定位。全身预览同步显示调色结果。",
+                    "《荒野》可导出 RE Mesh Editor 材质预设 JSON（v4 或 v5），也可将所选材质的参数写入松散 MDF。支持备份还原，并可在保存后移除本次已写入的预设覆盖。",
+                    "《荒野》为使用溶解模板的防具提供显隐过渡。界面切换可设统一时长，条件规则可分别设置进入和退出时长。",
+                    "《崛起》防具新增琥珀裂晶、银紫流光和墨染洇花三种溶解风格，首次使用默认银紫流光。预设切换、材质显隐及条件变换均可播放。",
+                    "《荒野》修复首次在普通场景打开全身预览时出现的模型模块加载失败。"
+                }
+            },
+            {
                 title = "V5.0.3",
                 paragraphs = {
                     "REFF 材质面板改用「全选 / 反选」，一次更新当前筛选范围内的可编辑材质。",
@@ -398,6 +409,17 @@ return {
             title = "Changelog",
             heading = "Changelog (Wilds and Rise)",
             entries = {
+                {
+                    title = "V5.1.0",
+                    paragraphs = {
+                        "In Wilds, armor presets can bind ShapeKeySystem (SKS) group options. Set bindings from the group list in REF or REFF. Switching presets applies the corresponding shape.",
+                        "In Wilds, armor and weapon presets can store material parameters. REFF material editing applies color changes live, supports step-by-step undo and links to the preset supplying each override. Full-body preview reflects the current colors.",
+                        "In Wilds, export RE Mesh Editor material preset JSON (v4 or v5) or save selected material parameters to a loose MDF. Restore from backup or clear the preset overrides written by a successful save.",
+                        "In Wilds, armor that uses a dissolve template can transition between visible and hidden states. Set one duration for manual switching and separate entry and exit durations for each condition rule.",
+                        "In Rise, armor can use the new Amber Crystal, Silver Moon and Ink Bloom dissolve styles. Silver Moon is the initial default. The effect plays when switching presets, toggling materials or applying condition rules.",
+                        "Fixed a model module loading error when opening the full-body preview for the first time in a regular Wilds scene."
+                    }
+                },
                 {
                     title = "V5.0.3",
                     paragraphs = {

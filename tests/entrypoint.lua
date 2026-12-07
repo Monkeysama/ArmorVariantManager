@@ -1,6 +1,6 @@
 -- 可传入已解压发布包的 autorun 目录及候选版本，默认验证开发源码。
 local autorun = arg[1] or "ArmorVariantManager/reframework/autorun"
-local expected_version = arg[2] or "5.0.3"
+local expected_version = arg[2] or "5.1.0"
 local host_package_path = package.path
 package.path = autorun .. "/?.lua;" .. package.path
 local startup_package_path = package.path
@@ -249,7 +249,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         assert(current.backupPending and not current.documentation,"backup warning is live; long help is not polled")
         local help=documentation()
         assert(#help.sections==3 and help.sections[1].id=="configure" and help.sections[1].title=="How to Configure")
-        assert(#help.sections[3].entries==26 and help.sections[3].entries[1].title=="V5.0.3",
+        assert(#help.sections[3].entries==27 and help.sections[3].entries[1].title=="V5.1.0",
             "current and historical release notes are available on demand")
         local protected_backup=S.copy(data["ArmorVariantManager/backup/armor.json"])
         local restore_writes=#writes
