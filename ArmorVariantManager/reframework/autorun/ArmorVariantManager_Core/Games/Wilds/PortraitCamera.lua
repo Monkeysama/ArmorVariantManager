@@ -12,6 +12,8 @@ local GRADE_BLEND = { "BlendRate", "BlendTargetIndex", "ColorCubeBlendRate", "Co
 local TONE_CURVE = { "Contrast", "Shadows", "Highlights", "ShadowContrast", "HighlightContrast",
     "HighlightDeSaturation", "SDRToe", "HDRToe", "MinWhitePoint", "MaxWhitePoint", "ReferenceLuminance",
     "UseTripleSectionTonemap", "HuePreserveEnable" }
+-- 绯红森林白天主相机测光为 17.875 EV，057 预览在 14.6 EV 保留了高光和衣料层次。
+local MAIN_EXPOSURE_REFERENCE, PORTRAIT_EXPOSURE_REFERENCE = 17.875, 14.6
 
 -- 镜头选项独立于防具预设；旧配置使用默认取景，未知字段原样保留。
 function PortraitCamera.settings(value)
@@ -211,7 +213,7 @@ function PortraitCamera.game_adapter(sync_palette)
             if value ~= nil and value ~= target:call(getter) then target:call("set_" .. property, value) end
         end
     end
-    -- 舞台自有点光需要独立曝光。这里只继承主相机的场景 LUT 与色调曲线。
+    -- 继承主相机的场景 LUT 与色调曲线。
     function adapter.grade(object, context)
         if context.menu or not context.primary then return end
         local primary = context.primary:call("get_GameObject")
@@ -235,6 +237,21 @@ function PortraitCamera.game_adapter(sync_palette)
             if value then preview:call("setLinearParamsAt", i, value) end
         end
         copy_values(main, preview, GRADE_BLEND)
+    end
+    function adapter.exposure(object, context, elapsed)
+        if context.menu or not context.primary then return end
+        local primary = context.primary:call("get_GameObject")
+        local main = component(primary, "via.render.ToneMapping")
+        if not main:call("get_UseAutoExposure") then return end
+        local meter = main:call("get_SnappedRealEV")
+        if type(meter) ~= "number" or meter ~= meter or math.abs(meter) == math.huge then return end
+        -- 离屏舞台保留有限点光，按一半场景测光变化补偿，并限制它对镜头朝向的响应。
+        local ev = math.max(13.0, math.min(15.2, PORTRAIT_EXPOSURE_REFERENCE + (meter - MAIN_EXPOSURE_REFERENCE) * 0.5))
+        local preview = component(object, "via.render.ToneMapping")
+        local current = preview:call("get_EV")
+        if elapsed then ev = current + (ev - current) * (1 - math.exp(-elapsed / 0.75)) end
+        if math.abs(ev - current) >= 0.01 then preview:call("set_EV", ev) end
+        return true
     end
     function adapter.follow(object, context, settings)
         settings = settings or LEGACY_VIEW
@@ -326,7 +343,7 @@ function PortraitCamera.new(deps)
     local settings, viewport_aspect, applied_aspect
     local pending_destroy, cleanup_failed, activated = false, false, false
     local function note(message) if deps.log then deps.log(message) end end
-    local grade_error
+    local grade_error, exposure_error, exposure_at
     local function grade(context)
         if not adapter.grade then return end
         local ok, err = pcall(adapter.grade, object, context)
@@ -362,7 +379,7 @@ function PortraitCamera.new(deps)
     local function stop()
         if cleanup_failed then return false end
         if pending_destroy then self.poll(); return not pending_destroy end
-        activated = false
+        activated, exposure_at = false, nil
         if object and adapter.valid(object) then adapter.disable(object) end
         if adapter.stage_stop then adapter.stage_stop() end
         if object then
@@ -438,6 +455,17 @@ function PortraitCamera.new(deps)
             return nil
         end
         adapter.follow(object, context, settings)
+        if adapter.exposure then
+            local now = clock()
+            local ok, updated = pcall(adapter.exposure, object, context, exposure_at and now - exposure_at)
+            if ok then
+                exposure_error = nil
+                if updated then exposure_at = now end
+            elseif updated ~= exposure_error then
+                exposure_error = updated
+                note("Portrait exposure failed: " .. tostring(updated))
+            end
+        end
         if not activated then
             if adapter.isolate_gi then adapter.isolate_gi(context) end
             grade(context)

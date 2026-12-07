@@ -135,7 +135,8 @@ local function camera_object(tone, correction, read_only)
     }
     return {call=function(_, method, name) same(method, "getComponent(System.Type)"); return components[name] end}
 end
-local scene_tone, stage_tone = {HighlightContrast = .5, EV = 3}, {HighlightContrast = .9, EV = 13.3}
+local scene_tone = {HighlightContrast = .5, EV = 3, UseAutoExposure = true, SnappedRealEV = 17.875}
+local stage_tone = {HighlightContrast = .9, EV = 13.3, AutoExposureMinEV = 13.3, AutoExposureMaxEV = 13.3}
 local scene_grade = {ColorCube0 = texture("forest"), BlendRate = .8, LinearParamsCount = 1, linear = {"cool"}}
 local stage_grade = {ColorCube0 = texture("common"), BlendRate = 1, LinearParamsCount = 1, linear = {"neutral"}}
 local primary = camera_object(scene_tone, scene_grade, true)
@@ -150,6 +151,26 @@ stage_context.menu = true; game.grade(stage, stage_context)
 same(stage_grade.ColorCube0:call("get_ResourcePath"), "forest")
 stage_context.menu = false; game.grade(stage, stage_context)
 same(stage_grade.ColorCube0, scene_grade.ColorCube0)
+
+game.exposure(stage, stage_context)
+same(stage_tone.EV, 14.6, "Open at the measured daylight exposure")
+scene_tone.SnappedRealEV = 14.58
+game.exposure(stage, stage_context, .1)
+assert(stage_tone.EV > 14 and stage_tone.EV < 14.6, "Exposure adapts smoothly when the main meter drops")
+game.exposure(stage, stage_context)
+same(stage_tone.EV, 13, "Limit low-light compensation")
+scene_tone.SnappedRealEV = 23
+game.exposure(stage, stage_context)
+same(stage_tone.EV, 15.2, "Limit daylight compensation")
+stage_context.menu = true
+scene_tone.SnappedRealEV = 14.58
+game.exposure(stage, stage_context)
+same(stage_tone.EV, 15.2, "Leave menu exposure alone")
+stage_context.menu = false
+scene_tone.UseAutoExposure = false
+game.exposure(stage, stage_context)
+same(stage_tone.EV, 15.2, "Leave the preview alone when the main meter is disabled")
+same(stage_tone.AutoExposureMinEV, 13.3); same(stage_tone.AutoExposureMaxEV, 13.3)
 
 local valid = true
 local camera = Camera.new({clock=function() return 0 end,adapter={
