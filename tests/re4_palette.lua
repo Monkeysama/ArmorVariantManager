@@ -39,6 +39,27 @@ main, addons = Palette.match(profiles, glass)
 assert(main.id == "re4_transparent" and #addons == 1, "transparent + dissolve addon")
 main, addons = Palette.match(profiles, vanilla)
 assert(main == nil and #addons == 0, "vanilla material has no profile")
+
+-- lilToon v2(RE4_lilToon2 / RE9_lilToon_Record):单义参数名,v1 映射认不出,v2 映射与溶解附加映射认得出
+do
+    assert(by_id.liltoon_v2 and not by_id.liltoon_v2.addon, "v2 profile is built in")
+    local v2 = { BaseColor = F4, LIL_Auto_LightDir = F4, LIL_ShadowStrength = F, LIL_ShadowColor = F4, LIL_RecordLit = F }
+    local m, ad = Palette.match(profiles, v2)
+    assert(m.id == "liltoon_v2" and #ad == 0, "plain v2 lilToon")
+    v2.Dissolve_Rate, v2.Dissolve_Flag = F4, F4
+    m, ad = Palette.match(profiles, v2)
+    assert(m.id == "liltoon_v2" and #ad == 1 and ad[1].id == "re4_dissolve", "dissolve v2 lilToon gets the addon")
+    m = Palette.match(profiles, liltoon)
+    assert(m.id == "re4_liltoon", "v1 lilToon still uses the v1 profile")
+    local names = {}
+    for _, g in ipairs(by_id.liltoon_v2.groups) do
+        for _, e in ipairs(g.params) do names[e.param] = true end
+    end
+    for _, old in ipairs({ "LIL_Switch", "LIL_Light", "LIL_ShadowParam", "LIL_RimParam", "LIL_LightDir", "LIL_Time" }) do
+        assert(not names[old], "v2 profile has no v1 name " .. old)
+    end
+    assert(names.LIL_RecordLit and names.LIL_MatCapZRotCancel and names.LIL_UseShadow1Tex, "v2-only parameters are mapped")
+end
 local gen = Palette.generic(vanilla)
 assert(#gen == 2 and gen[1] == "BaseColor" and gen[2] == "RimColor", "generic lists *Color float4 only, sorted")
 

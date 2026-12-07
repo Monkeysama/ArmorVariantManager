@@ -1,0 +1,1682 @@
+{
+  "format": 1,
+  "id": "liltoon_v2",
+  "label": {
+    "zh": "lilToon v2（RE4 / RE9）",
+    "en": "lilToon v2 (RE4 / RE9)"
+  },
+  "source": "REE-lilToon lilToon/shaders/lil_toon_re4_2.hlsl 与 build/re9/v2/spec_v2.py；由 re4_liltoon.json 按 build/re4/v2/gen/old_map.json 改名而来",
+  "priority": 100,
+  "match": {
+    "all": [
+      "LIL_Auto_LightDir",
+      "LIL_ShadowStrength"
+    ]
+  },
+  "enums": {
+    "blend": [
+      {
+        "value": 0,
+        "label": {
+          "zh": "正常",
+          "en": "Normal"
+        }
+      },
+      {
+        "value": 1,
+        "label": {
+          "zh": "相加",
+          "en": "Add"
+        }
+      },
+      {
+        "value": 2,
+        "label": {
+          "zh": "滤色",
+          "en": "Screen"
+        }
+      },
+      {
+        "value": 3,
+        "label": {
+          "zh": "相乘",
+          "en": "Multiply"
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "color",
+      "label": {
+        "zh": "颜色层",
+        "en": "Colour layers"
+      }
+    },
+    {
+      "id": "light",
+      "label": {
+        "zh": "明暗",
+        "en": "Light and shade"
+      }
+    },
+    {
+      "id": "surface",
+      "label": {
+        "zh": "质感",
+        "en": "Surface"
+      }
+    },
+    {
+      "id": "emission",
+      "label": {
+        "zh": "发光",
+        "en": "Emission"
+      }
+    },
+    {
+      "id": "system",
+      "label": {
+        "zh": "系统",
+        "en": "System"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "main",
+      "section": "color",
+      "tier": "basic",
+      "label": {
+        "zh": "主色",
+        "en": "Main"
+      },
+      "params": [
+        {
+          "param": "BaseColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "主色",
+            "en": "Base colour"
+          },
+          "note": {
+            "zh": "原生的基础色乘数，乘在贴图上；lilToon 的所有效果都在它之后计算",
+            "en": "Native base colour multiplier; every lilToon effect is computed on top of it"
+          }
+        }
+      ]
+    },
+    {
+      "id": "main2nd",
+      "section": "color",
+      "tier": "basic",
+      "label": {
+        "zh": "第二层",
+        "en": "Main 2nd"
+      },
+      "note": {
+        "zh": "叠在主色上的一层颜色，范围由 LIL_Main2ndTex 贴图的透明度和 LIL_MaskLayer 的 R 通道决定",
+        "en": "A colour layer over the base; its area comes from the LIL_Main2ndTex alpha and LIL_MaskLayer R"
+      },
+      "needs_texture": "LIL_Main2ndTex",
+      "params": [
+        {
+          "param": "LIL_Main2ndColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "颜色",
+            "en": "Colour"
+          }
+        },
+        {
+          "param": "LIL_Main2ndColor",
+          "component": "w",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "强度",
+            "en": "Strength"
+          },
+          "note": {
+            "zh": "0 = 关闭这一层",
+            "en": "0 turns the layer off"
+          }
+        },
+        {
+          "param": "LIL_Main2ndBlendMode",
+          "kind": "enum",
+          "enum": "blend",
+          "label": {
+            "zh": "混合模式",
+            "en": "Blend mode"
+          }
+        },
+        {
+          "param": "LIL_Main2ndEnableLighting",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "受光照",
+            "en": "Lit"
+          },
+          "note": {
+            "zh": "1 = 跟着场景光照明暗；越接近 0，越多的部分变成自发光",
+            "en": "1 follows the scene light; towards 0 more of it becomes emissive"
+          }
+        }
+      ]
+    },
+    {
+      "id": "main3rd",
+      "section": "color",
+      "tier": "basic",
+      "label": {
+        "zh": "第三层",
+        "en": "Main 3rd"
+      },
+      "note": {
+        "zh": "叠在第二层之上，规则同第二层；范围由 LIL_Main3rdTex 贴图透明度和 LIL_MaskLayer 的 G 通道决定",
+        "en": "On top of Main 2nd, same rules; area from the LIL_Main3rdTex alpha and LIL_MaskLayer G"
+      },
+      "needs_texture": "LIL_Main3rdTex",
+      "params": [
+        {
+          "param": "LIL_Main3rdColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "颜色",
+            "en": "Colour"
+          }
+        },
+        {
+          "param": "LIL_Main3rdColor",
+          "component": "w",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "强度",
+            "en": "Strength"
+          },
+          "note": {
+            "zh": "0 = 关闭这一层",
+            "en": "0 turns the layer off"
+          }
+        },
+        {
+          "param": "LIL_Main3rdBlendMode",
+          "kind": "enum",
+          "enum": "blend",
+          "label": {
+            "zh": "混合模式",
+            "en": "Blend mode"
+          }
+        },
+        {
+          "param": "LIL_Main3rdEnableLighting",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "受光照",
+            "en": "Lit"
+          }
+        }
+      ]
+    },
+    {
+      "id": "shadow",
+      "section": "light",
+      "tier": "basic",
+      "label": {
+        "zh": "阴影",
+        "en": "Shadow"
+      },
+      "note": {
+        "zh": "卡通阴影最多三层：一影、二影、三影，再加一条明暗交界的边界色",
+        "en": "Up to three toon shadow tones plus a border colour band"
+      },
+      "params": [
+        {
+          "param": "LIL_ShadowStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "阴影强度",
+            "en": "Shadow strength"
+          },
+          "note": {
+            "zh": "0 = 关闭卡通阴影",
+            "en": "0 turns the toon shadow off"
+          }
+        },
+        {
+          "param": "LIL_ShadowColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "一影颜色",
+            "en": "1st shadow colour"
+          }
+        },
+        {
+          "param": "LIL_Shadow1Border",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "一影边界",
+            "en": "1st border"
+          },
+          "note": {
+            "zh": "明暗分界的位置，越大阴影越多",
+            "en": "Where light turns to shadow; higher means more shadow"
+          }
+        },
+        {
+          "param": "LIL_Shadow1Blur",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "一影模糊",
+            "en": "1st blur"
+          },
+          "note": {
+            "zh": "分界线的柔和程度，会再乘上 LIL_MaskRim 的 A 通道",
+            "en": "Softness of the edge, scaled by LIL_MaskRim A"
+          }
+        },
+        {
+          "param": "LIL_Shadow2ndColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "二影颜色",
+            "en": "2nd shadow colour"
+          }
+        },
+        {
+          "param": "LIL_Shadow2ndColor",
+          "component": "w",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "二影强度",
+            "en": "2nd strength"
+          }
+        },
+        {
+          "param": "LIL_Shadow2Border",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "二影边界",
+            "en": "2nd border"
+          }
+        },
+        {
+          "param": "LIL_Shadow2Blur",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "二影模糊",
+            "en": "2nd blur"
+          }
+        },
+        {
+          "param": "LIL_Shadow3rdColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "三影颜色",
+            "en": "3rd shadow colour"
+          }
+        },
+        {
+          "param": "LIL_Shadow3rdColor",
+          "component": "w",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "三影强度",
+            "en": "3rd strength"
+          },
+          "note": {
+            "zh": "0 = 关闭三影",
+            "en": "0 turns the 3rd shadow off"
+          }
+        },
+        {
+          "param": "LIL_Shadow3Border",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "三影边界",
+            "en": "3rd border"
+          }
+        },
+        {
+          "param": "LIL_Shadow3Blur",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "三影模糊",
+            "en": "3rd blur"
+          }
+        },
+        {
+          "param": "LIL_ShadowBorderColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "边界色",
+            "en": "Border colour"
+          },
+          "note": {
+            "zh": "明暗交界处的一条色带",
+            "en": "A colour band along the light/shadow edge"
+          }
+        },
+        {
+          "param": "LIL_ShadowBorderRange",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "边界色宽度",
+            "en": "Border range"
+          }
+        },
+        {
+          "param": "LIL_ShadowMainStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "阴影混入主色",
+            "en": "Shadow main strength"
+          },
+          "note": {
+            "zh": "越大，阴影颜色越多地乘上主色",
+            "en": "How much the shadow colour is multiplied by the base colour"
+          }
+        },
+        {
+          "param": "LIL_ShadowNormalStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "阴影法线强度",
+            "en": "Shadow normal strength"
+          },
+          "note": {
+            "zh": "0 = 只用顶点法线（阴影更平滑），1 = 用法线贴图",
+            "en": "0 uses the vertex normal (smoother), 1 the normal map"
+          }
+        },
+        {
+          "param": "LIL_ShadowPostAO",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "AO 在卡通化之后",
+            "en": "Post AO"
+          }
+        },
+        {
+          "param": "LIL_ShadowAOShift",
+          "kind": "vec",
+          "tier": "more",
+          "label": {
+            "zh": "一影 / 二影 AO 偏移",
+            "en": "AO shift (1st / 2nd)"
+          },
+          "labels": {
+            "zh": [
+              "一影 缩放",
+              "一影 偏移",
+              "二影 缩放",
+              "二影 偏移"
+            ],
+            "en": [
+              "1st scale",
+              "1st offset",
+              "2nd scale",
+              "2nd offset"
+            ]
+          },
+          "note": {
+            "zh": "边界遮罩 = saturate(遮罩 × 缩放 + 偏移)",
+            "en": "Border mask = saturate(mask × scale + offset)"
+          }
+        },
+        {
+          "param": "LIL_Shadow3AOScale",
+          "kind": "float",
+          "tier": "more",
+          "label": {
+            "zh": "三影 AO 缩放",
+            "en": "3rd AO scale"
+          }
+        },
+        {
+          "param": "LIL_Shadow3AOOffset",
+          "kind": "float",
+          "tier": "more",
+          "label": {
+            "zh": "三影 AO 偏移",
+            "en": "3rd AO offset"
+          }
+        },
+        {
+          "param": "LIL_ShadowSideDim",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "阴影侧压暗",
+            "en": "Shadow-side cut"
+          },
+          "note": {
+            "zh": "降低阴影一侧翻转法线的 N·L，让引擎光照在阴影里更暗",
+            "en": "Lowers the turned normal's N·L on the shadow side so the engine light darkens it"
+          }
+        },
+        {
+          "param": "LIL_UseShadow1Tex",
+          "kind": "bool",
+          "tier": "more",
+          "label": {
+            "zh": "一影使用颜色贴图",
+            "en": "1st shadow colour map"
+          },
+          "note": {
+            "zh": "打开后一影颜色按 LIL_Shadow1stTex 的颜色与透明度混合",
+            "en": "When on, the 1st shadow colour blends towards LIL_Shadow1stTex by its alpha"
+          }
+        },
+        {
+          "param": "LIL_UseShadow2Tex",
+          "kind": "bool",
+          "tier": "more",
+          "label": {
+            "zh": "二影使用颜色贴图",
+            "en": "2nd shadow colour map"
+          },
+          "note": {
+            "zh": "打开后二影颜色按 LIL_Shadow2ndTex 的颜色与透明度混合",
+            "en": "When on, the 2nd shadow colour blends towards LIL_Shadow2ndTex by its alpha"
+          }
+        },
+        {
+          "param": "LIL_UseShadow3Tex",
+          "kind": "bool",
+          "tier": "more",
+          "label": {
+            "zh": "三影使用颜色贴图",
+            "en": "3rd shadow colour map"
+          },
+          "note": {
+            "zh": "打开后三影颜色按 LIL_Shadow3rdTex 的颜色与透明度混合",
+            "en": "When on, the 3rd shadow colour blends towards LIL_Shadow3rdTex by its alpha"
+          }
+        }
+      ]
+    },
+    {
+      "id": "rim",
+      "section": "light",
+      "tier": "basic",
+      "label": {
+        "zh": "边缘光",
+        "en": "Rim light"
+      },
+      "note": {
+        "zh": "轮廓边缘的亮边，不依赖光照方向；范围由 LIL_MaskRim 的 R 通道决定",
+        "en": "A bright edge on the silhouette, independent of the light direction; area from LIL_MaskRim R"
+      },
+      "params": [
+        {
+          "param": "LIL_RimColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "颜色",
+            "en": "Colour"
+          }
+        },
+        {
+          "param": "LIL_RimColor",
+          "component": "w",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "强度",
+            "en": "Strength"
+          }
+        },
+        {
+          "param": "LIL_RimBorder",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "边界",
+            "en": "Border"
+          },
+          "note": {
+            "zh": "越小，亮边越宽",
+            "en": "Lower is a wider rim"
+          }
+        },
+        {
+          "param": "LIL_RimBlur",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "模糊",
+            "en": "Blur"
+          }
+        },
+        {
+          "param": "LIL_RimFresnelPower",
+          "kind": "float",
+          "min": 0.01,
+          "max": 50,
+          "label": {
+            "zh": "菲涅尔指数",
+            "en": "Fresnel power"
+          },
+          "note": {
+            "zh": "越大，亮边越贴近轮廓",
+            "en": "Higher hugs the silhouette more tightly"
+          }
+        },
+        {
+          "param": "LIL_RimMainStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "混入主色",
+            "en": "Main strength"
+          },
+          "note": {
+            "zh": "越大，边缘光颜色越多地乘上主色",
+            "en": "How much the rim colour is multiplied by the base colour"
+          }
+        },
+        {
+          "param": "LIL_RimBlendMode",
+          "kind": "enum",
+          "enum": "blend",
+          "label": {
+            "zh": "混合模式",
+            "en": "Blend mode"
+          }
+        },
+        {
+          "param": "LIL_RimShadowMask",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "阴影里减弱",
+            "en": "Shadow mask"
+          }
+        },
+        {
+          "param": "LIL_RimBackfaceMask",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "背面不显示",
+            "en": "Backface mask"
+          }
+        },
+        {
+          "param": "LIL_RimNormalStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "法线强度",
+            "en": "Normal strength"
+          }
+        }
+      ]
+    },
+    {
+      "id": "rimshade",
+      "section": "light",
+      "tier": "more",
+      "label": {
+        "zh": "边缘阴影",
+        "en": "Rim shade"
+      },
+      "note": {
+        "zh": "把轮廓边缘乘暗，范围由 LIL_MaskRim 的 G 通道决定",
+        "en": "Darkens the silhouette edge by multiplying; area from LIL_MaskRim G"
+      },
+      "params": [
+        {
+          "param": "LIL_RimShadeColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "颜色",
+            "en": "Colour"
+          }
+        },
+        {
+          "param": "LIL_RimShadeColor",
+          "component": "w",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "强度",
+            "en": "Strength"
+          },
+          "note": {
+            "zh": "0 = 关闭",
+            "en": "0 turns it off"
+          }
+        },
+        {
+          "param": "LIL_RimShadeBorder",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "边界",
+            "en": "Border"
+          }
+        },
+        {
+          "param": "LIL_RimShadeBlur",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "模糊",
+            "en": "Blur"
+          }
+        },
+        {
+          "param": "LIL_RimShadeFresnelPower",
+          "kind": "float",
+          "min": 0.01,
+          "max": 50,
+          "label": {
+            "zh": "菲涅尔指数",
+            "en": "Fresnel power"
+          }
+        },
+        {
+          "param": "LIL_RimShadeNormalStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "法线强度",
+            "en": "Normal strength"
+          }
+        }
+      ]
+    },
+    {
+      "id": "backlight",
+      "section": "light",
+      "tier": "more",
+      "label": {
+        "zh": "背光",
+        "en": "Backlight"
+      },
+      "note": {
+        "zh": "光从背后照过来时的透光感；范围由 LIL_MaskRim 的 B 通道决定，需要光源脚本提供方向",
+        "en": "Light shining through from behind; area from LIL_MaskRim B, needs the light script's direction"
+      },
+      "params": [
+        {
+          "param": "LIL_BacklightColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "颜色",
+            "en": "Colour"
+          }
+        },
+        {
+          "param": "LIL_BacklightColor",
+          "component": "w",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "强度",
+            "en": "Strength"
+          },
+          "note": {
+            "zh": "0 = 关闭",
+            "en": "0 turns it off"
+          }
+        },
+        {
+          "param": "LIL_BacklightBorder",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "边界",
+            "en": "Border"
+          }
+        },
+        {
+          "param": "LIL_BacklightBlur",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "模糊",
+            "en": "Blur"
+          }
+        },
+        {
+          "param": "LIL_BacklightDirectivity",
+          "kind": "float",
+          "min": 0,
+          "max": 20,
+          "label": {
+            "zh": "方向性",
+            "en": "Directivity"
+          },
+          "note": {
+            "zh": "越大，只有越正对光的背面才透光",
+            "en": "Higher limits it to faces pointing straight away from the light"
+          }
+        },
+        {
+          "param": "LIL_BacklightViewStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "视角影响",
+            "en": "View strength"
+          }
+        },
+        {
+          "param": "LIL_BacklightNormalStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "法线强度",
+            "en": "Normal strength"
+          }
+        }
+      ]
+    },
+    {
+      "id": "matcap",
+      "section": "surface",
+      "tier": "more",
+      "label": {
+        "zh": "MatCap",
+        "en": "MatCap"
+      },
+      "note": {
+        "zh": "按视角采样 LIL_MatCapTex 贴图得到的质感（金属、光泽等）；范围由 LIL_MaskLayer 的 B 通道决定",
+        "en": "View-based shine from LIL_MatCapTex; area from LIL_MaskLayer B"
+      },
+      "needs_texture": "LIL_MatCapTex",
+      "params": [
+        {
+          "param": "LIL_MatCapColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "颜色",
+            "en": "Colour"
+          }
+        },
+        {
+          "param": "LIL_MatCapColor",
+          "component": "w",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "透明度",
+            "en": "Alpha"
+          }
+        },
+        {
+          "param": "LIL_MatCapBlend",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "混合量",
+            "en": "Blend"
+          }
+        },
+        {
+          "param": "LIL_MatCapBlendMode",
+          "kind": "enum",
+          "enum": "blend",
+          "label": {
+            "zh": "混合模式",
+            "en": "Blend mode"
+          }
+        },
+        {
+          "param": "LIL_MatCapMainStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "混入主色",
+            "en": "Main strength"
+          }
+        },
+        {
+          "param": "LIL_MatCapNormalStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "法线强度",
+            "en": "Normal strength"
+          }
+        },
+        {
+          "param": "LIL_MatCapZRotCancel",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "抵消镜头侧倾",
+            "en": "Cancel camera roll"
+          },
+          "note": {
+            "zh": "1 = MatCap 按镜头的上方向取样，镜头侧倾时质感不跟着转",
+            "en": "1 samples the matcap along the camera up, so it does not turn with camera roll"
+          }
+        },
+        {
+          "param": "LIL_MatCapST",
+          "kind": "vec",
+          "label": {
+            "zh": "UV 缩放 / 偏移",
+            "en": "UV scale / offset"
+          },
+          "labels": {
+            "zh": [
+              "缩放 U",
+              "缩放 V",
+              "偏移 U",
+              "偏移 V"
+            ],
+            "en": [
+              "Scale U",
+              "Scale V",
+              "Offset U",
+              "Offset V"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "matcap2nd",
+      "section": "surface",
+      "tier": "more",
+      "label": {
+        "zh": "MatCap 2",
+        "en": "MatCap 2nd"
+      },
+      "note": {
+        "zh": "第二层 MatCap，贴图 LIL_MatCap2ndTex；范围由 LIL_MaskLayer 的 A 通道决定",
+        "en": "Second MatCap from LIL_MatCap2ndTex; area from LIL_MaskLayer A"
+      },
+      "needs_texture": "LIL_MatCap2ndTex",
+      "params": [
+        {
+          "param": "LIL_MatCap2ndColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "颜色",
+            "en": "Colour"
+          }
+        },
+        {
+          "param": "LIL_MatCap2ndColor",
+          "component": "w",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "透明度",
+            "en": "Alpha"
+          }
+        },
+        {
+          "param": "LIL_MatCap2ndBlend",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "混合量",
+            "en": "Blend"
+          }
+        },
+        {
+          "param": "LIL_MatCap2ndBlendMode",
+          "kind": "enum",
+          "enum": "blend",
+          "label": {
+            "zh": "混合模式",
+            "en": "Blend mode"
+          }
+        },
+        {
+          "param": "LIL_MatCap2ndMainStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "混入主色",
+            "en": "Main strength"
+          }
+        },
+        {
+          "param": "LIL_MatCap2ndNormalStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "法线强度",
+            "en": "Normal strength"
+          }
+        },
+        {
+          "param": "LIL_MatCap2ndZRotCancel",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "抵消镜头侧倾",
+            "en": "Cancel camera roll"
+          },
+          "note": {
+            "zh": "1 = MatCap 按镜头的上方向取样，镜头侧倾时质感不跟着转",
+            "en": "1 samples the matcap along the camera up, so it does not turn with camera roll"
+          }
+        }
+      ]
+    },
+    {
+      "id": "reflection",
+      "section": "surface",
+      "tier": "more",
+      "label": {
+        "zh": "反射与高光",
+        "en": "Reflection & specular"
+      },
+      "note": {
+        "zh": "光滑度、金属度会再乘上 LIL_MaskSurface 的 R / G 通道；环境反射用的是引擎自己的反射",
+        "en": "Smoothness and metallic are scaled by LIL_MaskSurface R / G; the environment reflection is the engine's"
+      },
+      "params": [
+        {
+          "param": "LIL_ReflectionColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "高光颜色",
+            "en": "Specular colour"
+          }
+        },
+        {
+          "param": "LIL_ReflectionColor",
+          "component": "w",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "高光强度",
+            "en": "Specular strength"
+          }
+        },
+        {
+          "param": "LIL_Smoothness",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "光滑度",
+            "en": "Smoothness"
+          }
+        },
+        {
+          "param": "LIL_Metallic",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "金属度",
+            "en": "Metallic"
+          },
+          "note": {
+            "zh": "越大，漫反射越暗、高光越带主色",
+            "en": "Higher darkens the diffuse and tints the specular with the base colour"
+          }
+        },
+        {
+          "param": "LIL_Reflectance",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "反射率",
+            "en": "Reflectance"
+          }
+        },
+        {
+          "param": "LIL_ApplySpecular",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "高光开关",
+            "en": "Apply specular"
+          }
+        },
+        {
+          "param": "LIL_SpecularToon",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "卡通高光",
+            "en": "Toon specular"
+          },
+          "note": {
+            "zh": "0 = 写实（GGX）高光，1 = 硬边卡通高光",
+            "en": "0 is realistic (GGX), 1 a hard-edged toon highlight"
+          }
+        },
+        {
+          "param": "LIL_SpecularBorder",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "卡通高光边界",
+            "en": "Toon border"
+          }
+        },
+        {
+          "param": "LIL_SpecularBlur",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "卡通高光模糊",
+            "en": "Toon blur"
+          }
+        },
+        {
+          "param": "LIL_ApplyReflection",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "环境反射",
+            "en": "Apply reflection"
+          },
+          "note": {
+            "zh": "用引擎反射，粗糙度 = 1 − 光滑度",
+            "en": "Uses the engine reflection at roughness 1 − smoothness"
+          }
+        },
+        {
+          "param": "LIL_ReflectionBlendMode",
+          "kind": "enum",
+          "enum": "blend",
+          "label": {
+            "zh": "混合模式",
+            "en": "Blend mode"
+          }
+        },
+        {
+          "param": "LIL_GSAAStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "抗锯齿（GSAA）",
+            "en": "GSAA strength"
+          }
+        },
+        {
+          "param": "LIL_SpecularNormalStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "法线强度",
+            "en": "Normal strength"
+          }
+        }
+      ]
+    },
+    {
+      "id": "glitter",
+      "section": "surface",
+      "tier": "more",
+      "label": {
+        "zh": "闪粉",
+        "en": "Glitter"
+      },
+      "params": [
+        {
+          "param": "LIL_GlitterColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "颜色",
+            "en": "Colour"
+          }
+        },
+        {
+          "param": "LIL_GlitterColor",
+          "component": "w",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "强度",
+            "en": "Strength"
+          },
+          "note": {
+            "zh": "0 = 关闭",
+            "en": "0 turns it off"
+          }
+        },
+        {
+          "param": "LIL_GlitterTileX",
+          "kind": "float",
+          "min": 1,
+          "max": 1000,
+          "label": {
+            "zh": "密度 U",
+            "en": "Tiling U"
+          }
+        },
+        {
+          "param": "LIL_GlitterTileY",
+          "kind": "float",
+          "min": 1,
+          "max": 1000,
+          "label": {
+            "zh": "密度 V",
+            "en": "Tiling V"
+          }
+        },
+        {
+          "param": "LIL_GlitterSize",
+          "kind": "float",
+          "min": 0,
+          "max": 2,
+          "label": {
+            "zh": "颗粒大小",
+            "en": "Particle size"
+          }
+        },
+        {
+          "param": "LIL_GlitterContrast",
+          "kind": "float",
+          "min": 0,
+          "max": 50,
+          "label": {
+            "zh": "对比度",
+            "en": "Contrast"
+          }
+        },
+        {
+          "param": "LIL_GlitterSpeed",
+          "kind": "float",
+          "min": 0,
+          "max": 10,
+          "label": {
+            "zh": "闪烁速度",
+            "en": "Blink speed"
+          }
+        },
+        {
+          "param": "LIL_GlitterAngleLimit",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "角度限制",
+            "en": "Angle limit"
+          }
+        },
+        {
+          "param": "LIL_GlitterLightDirWeight",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "受光源方向影响",
+            "en": "Light direction"
+          }
+        },
+        {
+          "param": "LIL_GlitterColorRandom",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "颜色随机",
+            "en": "Colour randomness"
+          }
+        },
+        {
+          "param": "LIL_GlitterMainStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "混入主色",
+            "en": "Main strength"
+          }
+        },
+        {
+          "param": "LIL_GlitterNormalStrength",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "法线强度",
+            "en": "Normal strength"
+          }
+        },
+        {
+          "param": "LIL_GlitterPostContrast",
+          "kind": "float",
+          "min": 0,
+          "max": 10,
+          "tier": "more",
+          "label": {
+            "zh": "后期对比度",
+            "en": "Post contrast"
+          }
+        },
+        {
+          "param": "LIL_GlitterSensitivity",
+          "kind": "float",
+          "min": 0,
+          "max": 1000,
+          "tier": "more",
+          "label": {
+            "zh": "灵敏度",
+            "en": "Sensitivity"
+          }
+        },
+        {
+          "param": "LIL_GlitterEnableLighting",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "受光照",
+            "en": "Lit"
+          },
+          "note": {
+            "zh": "1 = 跟着光照明暗，越接近 0 越多变成自发光",
+            "en": "1 follows the light; towards 0 more of it becomes emissive"
+          }
+        },
+        {
+          "param": "LIL_GlitterShadowMask",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "阴影里减弱",
+            "en": "Shadow mask"
+          }
+        },
+        {
+          "param": "LIL_GlitterBackfaceMask",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "背面不显示",
+            "en": "Backface mask"
+          }
+        },
+        {
+          "param": "LIL_GlitterScaleRandomize",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "tier": "more",
+          "label": {
+            "zh": "大小随机",
+            "en": "Size randomness"
+          }
+        }
+      ]
+    },
+    {
+      "id": "emission",
+      "section": "emission",
+      "tier": "basic",
+      "label": {
+        "zh": "自发光",
+        "en": "Emission"
+      },
+      "needs_texture": "LIL_EmissionTex",
+      "params": [
+        {
+          "param": "LIL_EmissionColor",
+          "kind": "color",
+          "channels": "rgb",
+          "label": {
+            "zh": "颜色",
+            "en": "Colour"
+          },
+          "note": {
+            "zh": "乘在 LIL_EmissionTex 贴图上",
+            "en": "Multiplies LIL_EmissionTex"
+          }
+        },
+        {
+          "param": "LIL_EmissionColor",
+          "component": "w",
+          "kind": "float",
+          "min": 0,
+          "max": 10,
+          "label": {
+            "zh": "强度",
+            "en": "Intensity"
+          },
+          "note": {
+            "zh": "0 = 关闭",
+            "en": "0 turns it off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "record",
+      "section": "color",
+      "tier": "more",
+      "label": {
+        "zh": "血迹与伤痕",
+        "en": "Blood and damage"
+      },
+      "note": {
+        "zh": "游戏原生的血迹、污渍与伤痕叠在 lilToon 结果之上",
+        "en": "The game's own blood, stain and damage overlay on top of the lilToon result"
+      },
+      "params": [
+        {
+          "param": "LIL_RecordLit",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "随卡通明暗",
+            "en": "Follow toon shading"
+          },
+          "note": {
+            "zh": "0 = 血迹按原色显示；1 = 随 lilToon 的明暗变化",
+            "en": "0 shows the overlay in its own colour; 1 scales it by the lilToon shading"
+          }
+        }
+      ]
+    },
+    {
+      "id": "normal2nd",
+      "section": "surface",
+      "tier": "more",
+      "label": {
+        "zh": "第二法线",
+        "en": "Normal 2nd"
+      },
+      "needs_texture": "LIL_Bump2ndTex",
+      "params": [
+        {
+          "param": "LIL_Bump2ndScale",
+          "kind": "float",
+          "min": -5,
+          "max": 5,
+          "label": {
+            "zh": "强度",
+            "en": "Scale"
+          },
+          "note": {
+            "zh": "0 = 不使用第二法线",
+            "en": "0 disables Normal 2nd"
+          }
+        },
+        {
+          "param": "LIL_Bump2ndUseMask",
+          "kind": "bool",
+          "label": {
+            "zh": "用遮罩限制范围",
+            "en": "Use scale mask"
+          },
+          "note": {
+            "zh": "打开后乘上 LIL_MaskSurface 的 B 通道",
+            "en": "When on, scaled by LIL_MaskSurface B"
+          }
+        },
+        {
+          "param": "LIL_Bump2ndST",
+          "kind": "vec",
+          "label": {
+            "zh": "平铺 / 偏移",
+            "en": "Tiling / offset"
+          },
+          "labels": {
+            "zh": [
+              "平铺 U",
+              "平铺 V",
+              "偏移 U",
+              "偏移 V"
+            ],
+            "en": [
+              "Tiling U",
+              "Tiling V",
+              "Offset U",
+              "Offset V"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "system",
+      "section": "system",
+      "tier": "more",
+      "label": {
+        "zh": "系统",
+        "en": "System"
+      },
+      "note": {
+        "zh": "调试视图与最低亮度；一般不需要改",
+        "en": "Debug view and light floor; usually left alone"
+      },
+      "params": [
+        {
+          "param": "LIL_DebugView",
+          "kind": "enum",
+          "label": {
+            "zh": "调试视图",
+            "en": "Debug view"
+          },
+          "options": [
+            {
+              "value": 0,
+              "label": {
+                "zh": "关闭",
+                "en": "Off"
+              }
+            },
+            {
+              "value": 1,
+              "label": {
+                "zh": "边缘光系数",
+                "en": "Rim factor"
+              }
+            },
+            {
+              "value": 2,
+              "label": {
+                "zh": "MatCap 颜色",
+                "en": "MatCap colour"
+              }
+            },
+            {
+              "value": 3,
+              "label": {
+                "zh": "遮罩贴图",
+                "en": "Mask map"
+              }
+            },
+            {
+              "value": 4,
+              "label": {
+                "zh": "原生法线",
+                "en": "Native normal"
+              }
+            },
+            {
+              "value": 5,
+              "label": {
+                "zh": "一影系数",
+                "en": "1st shadow factor"
+              }
+            },
+            {
+              "value": 6,
+              "label": {
+                "zh": "背光",
+                "en": "Backlight"
+              }
+            },
+            {
+              "value": 8,
+              "label": {
+                "zh": "闪粉",
+                "en": "Glitter"
+              }
+            },
+            {
+              "value": 9,
+              "label": {
+                "zh": "高光",
+                "en": "Specular"
+              }
+            },
+            {
+              "value": 10,
+              "label": {
+                "zh": "叠加第二法线后的法线",
+                "en": "Normal with Normal 2nd"
+              }
+            },
+            {
+              "value": 11,
+              "label": {
+                "zh": "三影系数",
+                "en": "3rd shadow factor"
+              }
+            },
+            {
+              "value": 12,
+              "label": {
+                "zh": "边缘阴影系数",
+                "en": "Rim shade factor"
+              }
+            },
+            {
+              "value": 13,
+              "label": {
+                "zh": "自发光",
+                "en": "Emission"
+              }
+            }
+          ]
+        },
+        {
+          "param": "LIL_LightMin",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "最低亮度",
+            "en": "Light min limit"
+          },
+          "note": {
+            "zh": "暗处也保留的亮度，以自发光形式加上",
+            "en": "Brightness kept in the dark, added as emissive"
+          }
+        }
+      ]
+    }
+  ],
+  "ignore": [
+    "LIL_Auto_LightDir",
+    "LIL_Auto_Time",
+    "Dissolve_Rate",
+    "Dissolve_Flag",
+    "Dissolve_Body",
+    "Dissolve_Limb",
+    "Dissolve_Misc",
+    "Dissolve_Edge"
+  ]
+}
