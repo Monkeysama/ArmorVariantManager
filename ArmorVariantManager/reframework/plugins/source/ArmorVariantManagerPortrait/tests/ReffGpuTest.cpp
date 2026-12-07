@@ -63,7 +63,8 @@ int main(int argc,char** argv) {
                 for(unsigned y=0;y<240;++y)for(unsigned x=0;x<220;++x) {
                     const double alpha=x<73?0:x<147?.5:1;
                     const double color[]{.25,.5,.75};auto* pixel=mapped+y*upload_layout.Footprint.RowPitch+x*4;
-                    for(unsigned c=0;c<3;++c)pixel[c]=static_cast<unsigned char>(channel_byte(encode(color[c]*(premult?alpha:1))));
+                    for(unsigned c=0;c<3;++c)pixel[c]=static_cast<unsigned char>(
+                        channel_byte(encode(!premult && alpha==0 ? 1 : color[c]*(premult?alpha:1))));
                     pixel[3]=static_cast<unsigned char>(channel_byte(alpha));
                 }
                 upload->Unmap(0,nullptr);
@@ -112,6 +113,12 @@ int main(int argc,char** argv) {
                     const double studio[]{17./255,24./255,25./255};
                     for(unsigned c=0;c<3;++c)require(std::abs(actual[c]-(encode(color[c])*alpha+(point[2]?studio[c]:background[c])*(1-alpha)))<.015,"SDR/opaque background/tall clip pixel mismatch");
                 }
+                // 目标 x=47 对应源 x=72.25。完全透明的白色不得染亮相邻的人物轮廓。
+                const auto edge=pixel(47,100);
+                const double edge_alpha=128./255*.25;
+                const double studio[]{17./255,24./255,25./255}, edge_color[]{.25,.5,.75};
+                for(unsigned c=0;c<3;++c) require(std::abs(edge[c]-
+                    (encode(edge_color[c])*edge_alpha+studio[c]*(1-edge_alpha)))<.012,"transparent background leaked into portrait edge");
                 if(cases==0) {std::ofstream file(argv[2],std::ios::binary);file<<"P6\n256 512\n255\n";
                     for(unsigned y=0;y<512;++y)for(unsigned x=0;x<256;++x)for(double c:pixel(x,y))file.put(static_cast<char>(channel_byte(c)));}
                 read->Unmap(0,nullptr);

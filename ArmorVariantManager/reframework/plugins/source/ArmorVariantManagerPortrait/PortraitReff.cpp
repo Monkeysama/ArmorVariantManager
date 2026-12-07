@@ -96,9 +96,29 @@ struct Vertex{float4 position:SV_Position;float2 uv:TEXCOORD0;};
 Vertex vs(uint id:SV_VertexID){float2 uv=float2((id<<1)&2,id&2);Vertex v;
 v.position=float4(uv.x*2-1,1-uv.y*2,0,1);v.uv=crop.xy+uv*crop.zw;return v;}
 float3 encode(float3 x){x=max(x,0);return lerp(12.92*x,1.055*pow(x,1.0/2.4)-.055,step(.0031308,x));}
-float4 ps(Vertex v):SV_Target{float4 c=image.Sample(linearClamp,v.uv);float a=saturate(c.a);
-float3 rgb=premult>.5?(a>0?c.rgb/a:0):c.rgb;
-return float4(encode(rgb)*a+float3(17,24,25)/255*(1-a),1);}
+float4 loadPremultiplied(int2 pixel, int2 last) {
+    float4 c=image.Load(int3(clamp(pixel,int2(0,0),last),0));
+    return float4(c.rgb*c.a,c.a);
+}
+float4 ps(Vertex v):SV_Target {
+    float4 c=image.Sample(linearClamp,v.uv);
+    bool associated=premult>.5;
+    if (!associated && c.a>0 && c.a<1) {
+        // Filter straight-alpha edges in premultiplied space so fully transparent texels cannot tint the outline.
+        uint2 size;
+        image.GetDimensions(size.x,size.y);
+        float2 texel=v.uv*float2(size)-.5;
+        int2 first=int2(floor(texel)), last=int2(size)-1;
+        float2 f=frac(texel);
+        float4 top=lerp(loadPremultiplied(first,last),loadPremultiplied(first+int2(1,0),last),f.x);
+        float4 bottom=lerp(loadPremultiplied(first+int2(0,1),last),loadPremultiplied(first+int2(1,1),last),f.x);
+        c=lerp(top,bottom,f.y);
+        associated=true;
+    }
+    float a=saturate(c.a);
+    float3 rgb=associated?(a>0?c.rgb/a:0):c.rgb;
+    return float4(encode(rgb)*a+float3(17,24,25)/255*(1-a),1);
+}
 )";
         auto compile=[&](const char* entry,const char* target,ComPtr<ID3DBlob>& output) {
             ComPtr<ID3DBlob> errors;
