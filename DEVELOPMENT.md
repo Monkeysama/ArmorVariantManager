@@ -153,7 +153,7 @@ REFF 共用 `monkeysama.avm.action`。材质编辑模式用 `material-export`、
 
 原生入口 `request_direct(mesh, mdf, generation)` 从有效的松散资源或编号 PAK 补丁读取装备。它保留材质顺序、贴图表和作者参数，为布局匹配的槽追加 `AVM_Bounds` 和 `AVM_Effect`。成功时第四个 Lua 返回值记录实际扩展的槽，键为从 0 开始的槽号，值为该槽是否有有效的垂直高度。预热按风格跳过可直接绘制的槽，银紫对水平网格继续使用备用路径。派生材质保存到 `natives/STM/ArmorVariantManager/Rise/DirectCache/`，名称取自内容摘要。Lua 通过 `ready_material(path)` 等待主材质与贴图就绪，再在隐藏组件上检查该装备的绑定。后台贴图路径和已生成的 UV 资源继续服务自定义模板。三套原生回归为 `test_direct.py`、`test_surface.py` 和 `test_cutouts.py`。`test_direct.py --help` 给出运行实物夹具测试所需的参数。
 
-重建直接着色差量使用 Windows 版 REasy 0.7.8 的 Python、DXC 和 PySide6 环境。输入为本机提取的 `pl_default.mmtr.220427553`。顶点阶段传递模型绑定姿态的位置。三个 HLSL 文件在像素阶段读取材质范围，计算覆盖率和光边颜色。Forward 穿戴通道根据同一像素原底色与受光结果估算边缘亮度。Deferred 写入 RT1 的漫反射颜色，保留 RT0 的自发光和材质标识。构建脚本会编译相关渲染通道、检查主材质接口，并验证差量可还原完整着色器。原材质和目标材质的 SHA-256 在原生模块 DirectMaterial.cpp 中按模板记录。
+重建直接着色差量使用 Python 3.14、Windows 版 REasy 0.7.8 的 DXC 和 PySide6 环境。差量指令使用 Zstd 无损压缩，运行时还原相同的主材质。输入为本机提取的 `pl_default.mmtr.220427553`。顶点阶段传递模型绑定姿态的位置。三个 HLSL 文件在像素阶段读取材质范围，计算覆盖率和光边颜色。Forward 穿戴通道根据同一像素原底色与受光结果估算边缘亮度。Deferred 写入 RT1 的漫反射颜色，保留 RT0 的自发光和材质标识。构建脚本会编译相关渲染通道、检查主材质接口，并验证差量可还原完整着色器。原材质和目标材质的 SHA-256 在原生模块 DirectMaterial.cpp 中按模板记录。
 
 ```powershell
 python tools/rise_material/build.py <原版主材质> <输出.avmdelta> --reasy-source <REasy源码目录> --runtime-dir <含dxcompiler.dll的运行库目录> --python-libs <PySide6所在目录>

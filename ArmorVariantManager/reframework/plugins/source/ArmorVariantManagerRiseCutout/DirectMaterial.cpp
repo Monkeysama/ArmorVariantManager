@@ -3,7 +3,7 @@
 #include "GeometryCache.hpp"
 #include "SurfaceMesh.hpp"
 #include <windows.h>
-#include <zlib.h>
+#include <zstd.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -127,7 +127,7 @@ void prune_previous_run(const Path& dir) {
 }
 Bytes reconstruct(const Bytes& patch, const Bytes& original, const Template& type) {
     range(patch, 0, 84);
-    check(!std::memcmp(patch.data(), "AVMSHD01", 8), "invalid direct shader patch header");
+    check(!std::memcmp(patch.data(), "AVMSHD02", 8), "invalid direct shader patch header");
     const auto sourceSize = get<uint32_t>(patch, 72), targetSize = get<uint32_t>(patch, 76),
                instructionSize = get<uint32_t>(patch, 80);
     check(sourceSize == original.size() && targetSize == type.targetBytes && instructionSize > 0 &&
@@ -145,15 +145,10 @@ Bytes reconstruct(const Bytes& patch, const Bytes& original, const Template& typ
     check(hash_matches(8, type.sourceSHA) && hash_matches(40, type.targetSHA),
           "unrecognized direct shader patch version");
     Bytes ops(instructionSize);
-    z_stream stream{};
-    stream.next_in = const_cast<Bytef*>(patch.data() + 84);
-    stream.avail_in = uInt(patch.size() - 84);
-    stream.next_out = ops.data();
-    stream.avail_out = instructionSize;
-    check(inflateInit(&stream) == Z_OK, "cannot initialize direct shader patch decoder");
-    const auto resultCode = inflate(&stream, Z_FINISH);
-    inflateEnd(&stream);
-    check(resultCode == Z_STREAM_END && stream.total_out == ops.size() && !stream.avail_in,
+    const auto* input = patch.data() + 84;
+    const auto inputSize = patch.size() - 84;
+    check(ZSTD_findFrameCompressedSize(input, inputSize) == inputSize &&
+              ZSTD_decompress(ops.data(), ops.size(), input, inputSize) == ops.size(),
           "invalid direct shader patch compression");
     Bytes result;
     result.reserve(targetSize);

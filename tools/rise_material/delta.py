@@ -3,10 +3,10 @@ import argparse
 import hashlib
 from pathlib import Path
 import struct
-import zlib
+from compression import zstd
 
 HEADER = struct.Struct("<8s32s32sIII")
-MAGIC = b"AVMSHD01"
+MAGIC = b"AVMSHD02"
 WINDOW = 16
 
 
@@ -59,14 +59,14 @@ def encode(source, target):
     literal(pending, len(target))
     header = HEADER.pack(MAGIC, hashlib.sha256(source).digest(), hashlib.sha256(target).digest(),
                          len(source), len(target), len(operations))
-    return header + zlib.compress(operations, 9), copied
+    return header + zstd.compress(operations, level=19), copied
 
 
 def decode(source, patch):
     magic, before, after, size, target_size, op_size = HEADER.unpack_from(patch)
     if magic != MAGIC or size != len(source) or before != hashlib.sha256(source).digest():
         raise ValueError("Unexpected source material or delta format")
-    ops = zlib.decompress(patch[HEADER.size:])
+    ops = zstd.decompress(patch[HEADER.size:])
     if len(ops) != op_size:
         raise ValueError("Unexpected decoded operations size")
     cursor = 0

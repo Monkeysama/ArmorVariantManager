@@ -1,0 +1,26 @@
+"""Exercise the shipping copy/literal encoding with the Zstd payload."""
+import unittest
+
+from delta import decode, encode
+
+
+class ShaderDeltaTest(unittest.TestCase):
+    def test_rebuild_and_source_check(self):
+        source = bytes(range(256)) * 64
+        target = source[300:9000] + b"new shader parameters" * 200 + source[12000:]
+        patch, copied = encode(source, target)
+        self.assertTrue(patch.startswith(b"AVMSHD02"))
+        self.assertGreater(copied, 8000)
+        self.assertEqual(decode(source, patch), target)
+        with self.assertRaises(ValueError):
+            decode(source[:-1] + b"x", patch)
+
+    def test_truncated_payload(self):
+        source = b"original material"
+        patch, _ = encode(source, b"changed material")
+        with self.assertRaises(Exception):
+            decode(source, patch[:-4])
+
+
+if __name__ == "__main__":
+    unittest.main()

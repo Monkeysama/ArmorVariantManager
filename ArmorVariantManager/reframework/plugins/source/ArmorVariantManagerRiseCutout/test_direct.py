@@ -7,7 +7,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
-import zlib
+from compression import zstd
 from test_cutouts import archive
 
 
@@ -229,8 +229,8 @@ print(s,p or "-",e or "-",#matched>0 and table.concat(matched,",") or "-")
     patch = (root/PATCH).read_bytes()
     master.unlink()
     for bad in (patch+b"x",
-                patch[:80]+struct.pack("<I",1)+zlib.compress(b"\x7f"),
-                patch[:80]+struct.pack("<I",9)+zlib.compress(struct.pack("<BII",0,0xffffffff,4))):
+                patch[:80]+struct.pack("<I",1)+zstd.compress(b"\x7f"),
+                patch[:80]+struct.pack("<I",9)+zstd.compress(struct.pack("<BII",0,0xffffffff,4))):
         (root/PATCH).write_bytes(bad)
         assert request(stock_part)[0]=="unavailable" and not master.exists()
     (root/PATCH).write_bytes(patch)
