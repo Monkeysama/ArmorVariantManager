@@ -250,7 +250,7 @@ if __name__ == "__main__":
     parser.add_argument("--temp", type=Path, required=True, help="existing directory for the isolated test game tree")
     parser.add_argument("--fixture", type=Path, required=True,
                         help="extracted game tree with f_body265 and Fox f_helm279 meshes/MDFs, PL_Default and Moon_MatCap MMTRs "
-                             "under natives/STM, and both release shader deltas under reframework/autorun")
+                             "under natives/STM, and DissolveMaterials.avmdelta under reframework/autorun")
     args=parser.parse_args()
     with tempfile.TemporaryDirectory(dir=args.temp) as temp:
         print(json.dumps(run(args,Path(temp)),indent=2))
