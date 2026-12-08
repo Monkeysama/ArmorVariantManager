@@ -8,7 +8,7 @@ end
 -- 开发中遵守
 -- 版本号-开发状态-开发状态标识
 local version = "5.1.0"
-local author = "MK,Moon,AZUSA,Ensicht"
+local author = "MK,Moon,AZUSA,Ensicht,Dimcirui"
 
 -- =============================================================================
 -- 多语言与全局配置系统

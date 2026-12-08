@@ -96,6 +96,10 @@
 
 详见 [更新日志.md](CHANGELOG.md)。
 
+## 作者
+
+MK、Moon、AZUSA、Ensicht、[**Dimcirui**](https://github.com/Dimcirui)
+
 ## 致谢
 
 - [MDF-XL](https://github.com/SilverEzredes/MDF-XL)：参考了其部分代码逻辑。
