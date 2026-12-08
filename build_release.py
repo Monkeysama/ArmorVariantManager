@@ -336,7 +336,7 @@ def verify_release(release_directory: Path, game: str = "universal") -> None:
 
 
 def create_zip(release_directory: Path, archive_path: Path) -> None:
-    with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for path in release_directory.rglob("*"):
             if path.is_file():
                 archive.write(path, path.relative_to(release_directory))
