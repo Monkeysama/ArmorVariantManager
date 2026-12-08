@@ -247,7 +247,7 @@ def dye_channels(style, color, opacity):
     return np.stack([saturate(r),g],axis=-1)
 
 
-def generate(output):
+def generate(output, reference_frames=False):
     coordinate = (np.arange(SIZE*SAMPLES)+.5)/(SIZE*SAMPLES)-.5
     x, v = np.meshgrid(coordinate,coordinate)
     # The mesh fallback is an upright garment in bind space. Texture V grows
@@ -271,8 +271,10 @@ def generate(output):
             edge_image = Image.fromarray(light).convert("RGBA")
             red,green = np.moveaxis(np.uint8(np.round(255*dye)),-1,0)
             dye_image = Image.merge("LA",(Image.fromarray(red),Image.fromarray(green)))
-            images = [("mask",mask_image,77),("edge",edge_image,28),("dye",dye_image,49)]
-            if deposit is not None:
+            images = [("mask",mask_image,77)]
+            if reference_frames:
+                images.extend([("edge",edge_image,28),("dye",dye_image,49)])
+            if reference_frames and deposit is not None:
                 red = Image.fromarray(np.uint8(np.round(255*saturate(deposit)*(opacity>0))))
                 images.append(("deposit",red,61))
             for name, image, format_id in images:
@@ -283,4 +285,6 @@ def generate(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    generate(parser.parse_args().output.resolve())
+    parser.add_argument("--reference-frames", action="store_true", help="Also bake color frames for native generator comparison")
+    args = parser.parse_args()
+    generate(args.output.resolve(), args.reference_frames)

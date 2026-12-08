@@ -31,10 +31,8 @@ RISE_MATCAP_PATCH_PATH = RISE_CUTOUT_PATH.with_name("Moon_MatCap.avmdelta")
 RISE_MATCAP_PATCH = PROJECT / RISE_MATCAP_PATCH_PATH
 RISE_CUTOUT_NOTICES = RISE_CUTOUT_DLL.with_name("THIRD_PARTY_NOTICES.txt")
 RISE_DISSOLVE_FILES = tuple(
-    f"{style}/{layer}_{frame:02d}.tex.28"
-    for style, layers in (("amber", ("mask", "edge", "dye")), ("silver", ("mask", "edge", "dye")),
-                          ("ink", ("mask", "edge", "dye", "deposit")))
-    for layer in layers for frame in range(33)
+    f"{style}/mask_{frame:02d}.tex.28"
+    for style in ("amber", "silver", "ink") for frame in range(33)
 ) + tuple(f"{style}/order.tex.28" for style in ("amber", "silver", "ink"))
 PORTRAIT_DLL = SOURCE_REFRAMEWORK / "plugins" / "ArmorVariantManager_Portrait.dll"
 PORTRAIT_ASSETS = PROJECT / "natives" / "STM" / "ArmorVariantManager" / "Portrait"

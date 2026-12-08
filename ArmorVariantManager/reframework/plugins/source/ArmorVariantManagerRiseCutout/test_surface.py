@@ -84,7 +84,7 @@ def test(lua, dll, root):
     model.parent.mkdir(parents=True)
     probe=root/"run.lua"
     probe.write_text("""
-local api=assert(package.loadlib("./surface.dll","luaopen_avm_rise_cutout"))()
+local api=assert(package.loadlib(arg[2],"luaopen_avm_rise_cutout"))()
 local outside,state,why=api.ready_texture("ArmorVariantManager/Rise/SurfaceCache/s2_e/../order.tex")
 assert(outside==false and state=="unavailable" and why:find("outside",1,true))
 local supported,state,why=api.ready_texture("ArmorVariantManager/Rise/SurfaceCache/s2_e/edge_31.tex")
@@ -104,7 +104,7 @@ for _,n in ipairs({"Left","Right","Overlap"}) do
 end
 """,encoding="utf-8")
     def build(tag):
-        result=subprocess.run([str(lua),"run.lua",tag],cwd=root,text=True,capture_output=True)
+        result=subprocess.run([str(lua),"run.lua",tag,str(local.resolve())],cwd=root,text=True,capture_output=True)
         assert result.returncode==0,result.stderr
         paths=[]
         for row in result.stdout.splitlines():
@@ -149,7 +149,7 @@ end
     # A real garment may simply be called "dummy". It must retain precedence.
     struct.pack_into("<f",dummy,1024,1.)
     model.write_bytes(dummy)
-    result=subprocess.run([str(lua),"run.lua","normal loose mesh"],cwd=root,text=True,capture_output=True)
+    result=subprocess.run([str(lua),"run.lua","normal loose mesh",str(local.resolve())],cwd=root,text=True,capture_output=True)
     assert result.returncode!=0 and "unsupported Rise mesh version" in result.stderr
 
 

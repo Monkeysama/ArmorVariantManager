@@ -32,6 +32,11 @@ function Module.request_set(...)
     if native and native.request_set then return native.request_set(...) end
     return nil, "unavailable", failure
 end
+function Module.request_shared(style)
+    local native = backend()
+    if native and native.request_shared then return native.request_shared(style) end
+    return nil, "unavailable", failure or "shared dissolve worker unavailable"
+end
 function Module.lease_set(prefix)
     local native = backend()
     if native and native.lease_set then return native.lease_set(prefix) end

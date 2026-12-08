@@ -5,145 +5,151 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <type_traits>
 
 namespace worldfield {
-struct Color { float r{}, g{}, b{}; };
-struct Sample {
-    float threshold{}, r{}, g{}, b{}, opacity{}, deposit{};
+// Existing mesh fields use float; shared UV frames match the double-precision offline baker.
+template <class T> struct ColorValue { T r{}, g{}, b{}; };
+template <class T> struct SampleValue {
+    T threshold{}, r{}, g{}, b{}, opacity{}, deposit{};
 };
-struct Prepared {
+template <class T> struct PreparedValue {
     unsigned style{};
-    float threshold{}, u{}, h{}, seam{}, start{}, tint{}, fibre{};
+    T threshold{}, u{}, h{}, seam{}, start{}, tint{}, fibre{};
 };
-inline float sat(float x) { return std::clamp(x, 0.f, 1.f); }
-inline float smooth(float a, float b, float x) {
-    const float v = sat((x-a)/(b-a));
-    return v*v*(3.f-2.f*v);
+template <class T> inline T sat(T x) { return std::clamp(x, T(0.), T(1.)); }
+template <class T> inline T smooth(std::type_identity_t<T> a, std::type_identity_t<T> b, T x) {
+    const T v = sat((x-a)/(b-a));
+    return v*v*(T(3.)-T(2.)*v);
 }
-inline float mix(float a, float b, float t) { return a+(b-a)*t; }
-inline Color blend(Color a, Color b, float t) { return {mix(a.r,b.r,t),mix(a.g,b.g,t),mix(a.b,b.b,t)}; }
-inline Color scale(Color a, float k) { return {a.r*k,a.g*k,a.b*k}; }
-inline Prepared prepare(unsigned style, float x, float y, float z, float height) {
-    Prepared p{};
+template <class T> inline T mix(T a, T b, T t) { return a+(b-a)*t; }
+template <class T> inline ColorValue<T> blend(ColorValue<T> a, ColorValue<T> b, T t) { return {mix(a.r,b.r,t),mix(a.g,b.g,t),mix(a.b,b.b,t)}; }
+template <class T> inline ColorValue<T> scale(ColorValue<T> a, T k) { return {a.r*k,a.g*k,a.b*k}; }
+template <class T> inline PreparedValue<T> prepare(unsigned style, T x, T y, T z, T height) {
+    PreparedValue<T> p{};
     p.style=style;
     if (style==1) {
         p.h=sat(height);
-        p.u=1.32f*x+.78f*z+.11f*p.h;
-        const float bend=.145f*std::sin(5.6f*p.u+2.4f*p.h-.6f)+.055f*std::sin(9.3f*p.u-3.8f*p.h+.5f)-.14f*p.u;
-        p.threshold=sat(p.h+4.f*p.h*(1.f-p.h)*bend);
+        p.u=T(1.32)*x+T(.78)*z+T(.11)*p.h;
+        const T bend=T(.145)*std::sin(T(5.6)*p.u+T(2.4)*p.h-T(.6))+T(.055)*std::sin(T(9.3)*p.u-T(3.8)*p.h+T(.5))-T(.14)*p.u;
+        p.threshold=sat(p.h+T(4.)*p.h*(T(1.)-p.h)*bend);
     } else if (style==2) {
-        const float ax=x+.38f, ay=y-.21f, az=z+.19f;
-        const float qx=ax+.075f*std::sin(ay*13.f+az*4.1f+.1f);
-        const float qy=ay+.075f*std::sin(az*13.f+ax*4.1f+2.3f);
-        const float qz=az+.075f*std::sin(ax*13.f+ay*4.1f+4.7f);
-        const float wet=.23f*std::cos(qx*17.8f+qy*4.2f)+.18f*std::cos(qy*14.5f+qz*4.2f)+.09f*std::cos(qz*16.4f+qx*4.2f);
-        const float grain=std::sin(142.f*qx+37.f*qy+53.f*qz+2.2f*std::sin(20.f*qy));
-        const float field=.5f-1.23f*wet+.14f*x+.23f*y-.12f*z+.018f*grain;
-        p.threshold=field<.14f ? .14f*std::exp((field-.14f)/.14f)
-                    : field>.86f ? 1.f-.14f*std::exp((.86f-field)/.14f) : field;
-        p.fibre=.5f+.5f*std::sin(158.f*x+43.f*y+61.f*z+1.8f*std::sin(23.f*y));
+        const T ax=x+T(.38), ay=y-T(.21), az=z+T(.19);
+        const T qx=ax+T(.075)*std::sin(ay*T(13.)+az*T(4.1)+T(.1));
+        const T qy=ay+T(.075)*std::sin(az*T(13.)+ax*T(4.1)+T(2.3));
+        const T qz=az+T(.075)*std::sin(ax*T(13.)+ay*T(4.1)+T(4.7));
+        const T wet=T(.23)*std::cos(qx*T(17.8)+qy*T(4.2))+T(.18)*std::cos(qy*T(14.5)+qz*T(4.2))+T(.09)*std::cos(qz*T(16.4)+qx*T(4.2));
+        const T grain=std::sin(T(142.)*qx+T(37.)*qy+T(53.)*qz+T(2.2)*std::sin(T(20.)*qy));
+        const T field=T(.5)-T(1.23)*wet+T(.14)*x+T(.23)*y-T(.12)*z+T(.018)*grain;
+        p.threshold=field<T(.14) ? T(.14)*std::exp((field-T(.14))/T(.14))
+                    : field>T(.86) ? T(1.)-T(.14)*std::exp((T(.86)-field)/T(.14)) : field;
+        p.fibre=T(.5)+T(.5)*std::sin(T(158.)*x+T(43.)*y+T(61.)*z+T(1.8)*std::sin(T(23.)*y));
     } else {
-        const float gx=(x+.23f*y)*9.f, gy=(y-.15f*x)*6.2f, gz=z*7.6f;
+        const T gx=(x+T(.23)*y)*T(9.), gy=(y-T(.15)*x)*T(6.2), gz=z*T(7.6);
         const int bx=static_cast<int>(std::floor(gx)), by=static_cast<int>(std::floor(gy)), bz=static_cast<int>(std::floor(gz));
-        float first=100.f, second=100.f, cx=0,cy=0,cz=0,nx=0,ny=0,nz=0;
+        T first=T(100.), second=T(100.), cx=0,cy=0,cz=0,nx=0,ny=0,nz=0;
         for (int dz=-1; dz<=1; ++dz) for (int dy=-1; dy<=1; ++dy) for (int dx=-1; dx<=1; ++dx) {
             const int ix=bx+dx, iy=by+dy, iz=bz+dz;
             std::uint32_t bits=std::uint32_t(ix)*1597334677u ^ std::uint32_t(iy)*3812015801u ^ std::uint32_t(iz)*958282793u;
             bits^=bits>>16; bits*=2246822519u; bits^=bits>>13;
-            const float tint=float(bits&1023u)/1023.f;
-            const float sx=float(ix)+.22f+.56f*tint, sy=float(iy)+.22f+.56f*(float((bits>>10)&1023u)/1023.f);
-            const float sz=float(iz)+.22f+.56f*(float((bits>>20)&1023u)/1023.f);
-            const float a=gx-sx,b=gy-sy,c=gz-sz,dist=a*a+b*b+c*c;
+            const T tint=T(bits&1023u)/T(1023.);
+            const T sx=T(ix)+T(.22)+T(.56)*tint, sy=T(iy)+T(.22)+T(.56)*(T((bits>>10)&1023u)/T(1023.));
+            const T sz=T(iz)+T(.22)+T(.56)*(T((bits>>20)&1023u)/T(1023.));
+            const T a=gx-sx,b=gy-sy,c=gz-sz,dist=a*a+b*b+c*c;
             if (dist<first) {
                 second=first; nx=cx; ny=cy; nz=cz; first=dist; cx=sx; cy=sy; cz=sz; p.tint=tint;
             } else if (dist<second) {
                 second=dist; nx=sx; ny=sy; nz=sz;
             }
         }
-        const float a=nx-cx,b=ny-cy,c=nz-cz;
-        p.seam=(second-first)/std::max(2.f*std::sqrt(a*a+b*b+c*c),.001f);
-        p.start=.72f*sat(.5f+.64f*cx/9.f+.87f*cy/6.2f+.33f*cz/7.6f+(p.tint-.5f)*.085f);
-        p.threshold=p.start+.245f*sat(p.seam/.42f);
+        const T a=nx-cx,b=ny-cy,c=nz-cz;
+        p.seam=(second-first)/std::max(T(2.)*std::sqrt(a*a+b*b+c*c),T(.001));
+        p.start=T(.72)*sat(T(.5)+T(.64)*cx/T(9.)+T(.87)*cy/T(6.2)+T(.33)*cz/T(7.6)+(p.tint-T(.5))*T(.085));
+        p.threshold=p.start+T(.245)*sat(p.seam/T(.42));
     }
     return p;
 }
 
 // pixel is fwidth(seam) for crystal and fwidth(threshold) for silk and ink.
 // When available, pass the actual object-projected derivatives of u and d-bowA.
-inline Sample sample(const Prepared& p, float t, float pixel, float pixelU=0, float pixelBow=0) {
-    Sample s{};
+template <class T> inline SampleValue<T> sample(const PreparedValue<T>& p, T t, T pixel, T pixelU=0, T pixelBow=0) {
+    SampleValue<T> s{};
     s.threshold=p.threshold;
-    const float d=t-p.threshold;
+    const T d=t-p.threshold;
     if (t<=0 || t>=1 || d<0) return s;
-    const float px=std::max(pixel,.0001f);
-    Color color{};
+    const T px=std::max(pixel,T(.0001));
+    ColorValue<T> color{};
     if (p.style==1) {
-        const float u=p.u,h=p.h;
-        const float lobe=.5f+.5f*std::cos(6.8f*u+2.8f*h-4.6f*t+.8f);
-        const float other=.5f+.5f*std::cos(7.6f*u-2.1f*h+3.4f*t+1.7f);
-        const float lead=std::min(7.4f*px,.086f);
-        const float bowA=lead*.26f+.165f*lobe*lobe,bowB=lead*.18f+.110f*other*other;
-        const float pulse=std::pow(sat(.5f+.5f*std::cos(13.6f*u-10.f*t+2.2f*h)),9.f);
-        const auto stripe=[&](float center,float width) {
-            return 1.f-smooth(std::max(0.f,width-px*.5f),width+px*.5f,std::abs(d-center));
+        const T u=p.u,h=p.h;
+        const T lobe=T(.5)+T(.5)*std::cos(T(6.8)*u+T(2.8)*h-T(4.6)*t+T(.8));
+        const T other=T(.5)+T(.5)*std::cos(T(7.6)*u-T(2.1)*h+T(3.4)*t+T(1.7));
+        const T lead=std::min(T(7.4)*px,T(.086));
+        const T bowA=lead*T(.26)+T(.165)*lobe*lobe,bowB=lead*T(.18)+T(.110)*other*other;
+        const T pulse=std::pow(sat(T(.5)+T(.5)*std::cos(T(13.6)*u-T(10.)*t+T(2.2)*h)),T(9.));
+        const auto stripe=[&](T center,T width) {
+            return T(1.)-smooth(std::max(T(0.),width-px*T(.5)),width+px*T(.5),std::abs(d-center));
         };
-        const float a=stripe(bowA,std::min((1.f+lobe+.9f*pulse)*px,.021f))*(.25f+.75f*lobe);
-        const float b=stripe(bowB,std::min((.65f+.8f*other)*px,.014f))*(.15f+.85f*other);
-        const float body=1.f-smooth(.73f,1.f,d/lead),core=1.f-smooth(.19f,.46f,d/lead);
-        const float between=sat(d/std::max(bowA,.001f));
-        float opacity=std::sin(3.141593f*between)*lobe*(.41f+.35f*lobe);
-        constexpr Color white{1.f,.97f,1.f};
-        color=scale(blend({.20f,.055f,.48f},{.64f,.29f,.91f},between*between),opacity);
-        color=blend(color,blend({.47f,.095f,.99f},white,core),body); opacity=mix(opacity,1.f,body);
-        color=blend(color,{.43f,.23f,.91f},b); opacity=mix(opacity,1.f,b);
-        color=blend(color,blend({.70f,.48f,1.f},white,pulse),a); opacity=mix(opacity,1.f,a);
-        const float join=sat(1.f-std::abs(bowA-bowB)/std::max(3.f*px,.006f))*pulse*std::max(a,b);
+        const T a=stripe(bowA,std::min((T(1.)+lobe+T(.9)*pulse)*px,T(.021)))*(T(.25)+T(.75)*lobe);
+        const T b=stripe(bowB,std::min((T(.65)+T(.8)*other)*px,T(.014)))*(T(.15)+T(.85)*other);
+        const T body=T(1.)-smooth(T(.73),T(1.),d/lead),core=T(1.)-smooth(T(.19),T(.46),d/lead);
+        const T between=sat(d/std::max(bowA,T(.001)));
+        T opacity=std::sin((sizeof(T) == sizeof(float) ? T(3.141593) : T(3.14159265358979323846))*between)*lobe*(T(.41)+T(.35)*lobe);
+        constexpr ColorValue<T> white{T(1.),T(.97),T(1.)};
+        color=scale(blend({T(.20),T(.055),T(.48)},{T(.64),T(.29),T(.91)},between*between),opacity);
+        color=blend(color,blend({T(.47),T(.095),T(.99)},white,core),body); opacity=mix(opacity,T(1.),body);
+        color=blend(color,{T(.43),T(.23),T(.91)},b); opacity=mix(opacity,T(1.),b);
+        color=blend(color,blend({T(.70),T(.48),T(1.)},white,pulse),a); opacity=mix(opacity,T(1.),a);
+        const T join=sat(T(1.)-std::abs(bowA-bowB)/std::max(T(3.)*px,T(.006)))*pulse*std::max(a,b);
         color=blend(color,white,join); opacity=std::max(opacity,join);
-        const float along=(u-(-.67f+1.31f*t+.07f*std::sin(5.f*t)))/std::max(pixelU>0?pixelU:px,.0004f);
-        const float across=(d-bowA)/std::max(pixelBow>0?pixelBow:px,.0003f);
-        const float aa=along*along,cc=across*across;
-        const float halo=.55f*std::exp2(-.009f*aa-.085f*cc);
-        const float flare=std::max(std::exp2(-.011f*aa-1.4f*cc),.90f*std::exp2(-1.3f*aa-.10f*cc));
-        color=blend(color,{.83f,.57f,1.f},halo); opacity=mix(opacity,1.f,halo);
-        color=blend(color,white,flare); opacity=mix(opacity,1.f,flare);
-        color=scale(color,1.f/std::max(opacity,.001f));
-        s.opacity=opacity*smooth(0,.035f,t)*(1.f-smooth(.955f,1.f,t));
+        const T along=(u-(-T(.67)+T(1.31)*t+T(.07)*std::sin(T(5.)*t)))/std::max(pixelU>0?pixelU:px,T(.0004));
+        const T across=(d-bowA)/std::max(pixelBow>0?pixelBow:px,T(.0003));
+        const T aa=along*along,cc=across*across;
+        const T halo=T(.55)*std::exp2(-T(.009)*aa-T(.085)*cc);
+        const T flare=std::max(std::exp2(-T(.011)*aa-T(1.4)*cc),T(.90)*std::exp2(-T(1.3)*aa-T(.10)*cc));
+        color=blend(color,{T(.83),T(.57),T(1.)},halo); opacity=mix(opacity,T(1.),halo);
+        color=blend(color,white,flare); opacity=mix(opacity,T(1.),flare);
+        color=scale(color,T(1.)/std::max(opacity,T(.001)));
+        s.opacity=opacity*smooth(0,T(.035),t)*(T(1.)-smooth(T(.955),T(1.),t));
     } else if (p.style==2) {
-        const float width=std::clamp(17.f*px,.065f,.22f);
+        const T width=std::clamp(T(17.)*px,T(.065),T(.22));
         if (d>width) return s;
-        const float u=d/width;
-        const float lip=(1.f-smooth(.13f,.36f,u))*(.80f+.20f*p.fibre);
-        const float tide=(1.f-smooth(.025f,.11f,std::abs(u-(.67f+.035f*p.fibre))))*(.48f+.46f*p.fibre);
-        color=blend(blend(blend({.012f,.037f,.077f},{.035f,.21f,.23f},u),{.32f,.96f,.74f},lip),{.19f,.67f,.60f},tide);
-        s.opacity=std::max(1.f-smooth(.45f,1.f,u),tide)*.96f*smooth(0,.022f,t)*(1.f-smooth(.965f,1.f,t));
-        s.deposit=s.opacity*(1.f-lip)*(1.f-tide);
+        const T u=d/width;
+        const T lip=(T(1.)-smooth(T(.13),T(.36),u))*(T(.80)+T(.20)*p.fibre);
+        const T tide=(T(1.)-smooth(T(.025),T(.11),std::abs(u-(T(.67)+T(.035)*p.fibre))))*(T(.48)+T(.46)*p.fibre);
+        color=blend(blend(blend({T(.012),T(.037),T(.077)},{T(.035),T(.21),T(.23)},u),{T(.32),T(.96),T(.74)},lip),{T(.19),T(.67),T(.60)},tide);
+        s.opacity=std::max(T(1.)-smooth(T(.45),T(1.),u),tide)*T(.96)*smooth(0,T(.022),t)*(T(1.)-smooth(T(.965),T(1.),t));
+        s.deposit=s.opacity*(T(1.)-lip)*(T(1.)-tide);
     } else {
-        const float width=std::clamp(2.2f*px,.023f,.10f);
-        const float vein=(1.f-smooth(.18f*width,width,p.seam))*(1.f-smooth(.22f,.34f,t-p.start));
-        const float front=1.f-smooth(.009f,.06f,d);
-        const float facet=.32f*(1.f-smooth(0,.13f,d))*(.65f+.35f*p.tint);
+        const T width=std::clamp(T(2.2)*px,T(.023),T(.10));
+        const T vein=(T(1.)-smooth(T(.18)*width,width,p.seam))*(T(1.)-smooth(T(.22),T(.34),t-p.start));
+        const T front=T(1.)-smooth(T(.009),T(.06),d);
+        const T facet=T(.32)*(T(1.)-smooth(0,T(.13),d))*(T(.65)+T(.35)*p.tint);
         s.opacity=std::max(vein,std::max(front,facet));
-        color=blend(blend({.81f,.28f,.035f},{1.f,.62f,.13f},front),{1.f,.91f,.56f},vein);
+        color=blend(blend({T(.81),T(.28),T(.035)},{T(1.),T(.62),T(.13)},front),{T(1.),T(.91),T(.56)},vein);
     }
-    if (s.opacity < .004f) { s.opacity=0; s.deposit=0; return s; }
+    if (s.opacity < T(.004)) { s.opacity=0; s.deposit=0; return s; }
     s.r=color.r; s.g=color.g; s.b=color.b;
     return s;
 }
-inline Sample evaluate(unsigned style, float x, float y, float z, float h, float t, float pixel) {
+template <class T> inline SampleValue<T> evaluate(unsigned style, T x, T y, T z, T h, T t, T pixel) {
     return sample(prepare(style,x,y,z,h),t,pixel);
 }
-struct DyeWeights { float r{},g{}; };
-inline DyeWeights dye(const Sample& s,unsigned style) {
+template <class T> struct DyeWeightsValue { T r{},g{}; };
+template <class T> inline DyeWeightsValue<T> dye(const SampleValue<T>& s,unsigned style) {
     if (s.opacity<=0) return {};
-    constexpr Color main[3]={{.81f,.28f,.035f},{.47f,.095f,.99f},{.024f,.119f,.152f}};
-    constexpr Color highlight[3]={{1.f,.91f,.56f},{1.f,.97f,1.f},{.32f,.96f,.74f}};
+    constexpr ColorValue<T> main[3]={{T(.81),T(.28),T(.035)},{T(.47),T(.095),T(.99)},{T(.024),T(.119),T(.152)}};
+    constexpr ColorValue<T> highlight[3]={{T(1.),T(.91),T(.56)},{T(1.),T(.97),T(1.)},{T(.32),T(.96),T(.74)}};
     const unsigned i=std::min(style,2u);
     const auto low=main[i], high=highlight[i];
-    const float dr=high.r-low.r,dg=high.g-low.g,db=high.b-low.b;
-    const float weight=sat(((s.r-low.r)*dr+(s.g-low.g)*dg+(s.b-low.b)*db)/(dr*dr+dg*dg+db*db));
-    const float g=s.opacity*weight;
+    const T dr=high.r-low.r,dg=high.g-low.g,db=high.b-low.b;
+    const T weight=sat(((s.r-low.r)*dr+(s.g-low.g)*dg+(s.b-low.b)*db)/(dr*dr+dg*dg+db*db));
+    const T g=s.opacity*weight;
     // The stock shader mixes R first, then G. Preserve the contribution
     // (1-opacity) of the original garment, including under overlapping bands.
-    return {g<1.f ? sat((s.opacity-g)/(1.f-g)) : 0.f,g};
+    return {g<T(1.) ? sat((s.opacity-g)/(T(1.)-g)) : T(0.),g};
 }
+using Color = ColorValue<float>;
+using Sample = SampleValue<float>;
+using Prepared = PreparedValue<float>;
+using DyeWeights = DyeWeightsValue<float>;
 } // namespace worldfield

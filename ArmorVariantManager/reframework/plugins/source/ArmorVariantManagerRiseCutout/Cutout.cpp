@@ -3,6 +3,7 @@
 #include "GeometryCache.hpp"
 #include "GeneratedAssets.hpp"
 #include "SurfaceFrames.hpp"
+#include "SharedFrames.hpp"
 #include "TextureReady.hpp"
 #include <windows.h>
 #include <algorithm>
@@ -174,7 +175,7 @@ struct Job {
     float nuki;
     std::string mesh, material, edge;
     unsigned cutUv{}, edgeUv{};
-    bool white{}, direct{};
+    bool white{}, direct{}, shared{};
     unsigned steps{};
     bool active{};
     std::string orderKey;
@@ -435,7 +436,7 @@ void remove_set(const fs::path& base, const fs::path& dir) {
         auto n = e.path().filename().string();
         if (e.is_regular_file() && !e.is_symlink() &&
             (n == "files.dat" || n == "order.tex.28" ||
-             ((n.starts_with("edge_") || n.starts_with("deposit_")) && n.ends_with(".tex.28")))) {
+             ((n.starts_with("edge_") || n.starts_with("dye_") || n.starts_with("deposit_")) && n.ends_with(".tex.28")))) {
             std::error_code ec;
             fs::remove(e.path(), ec);
         }
@@ -445,7 +446,7 @@ void remove_set(const fs::path& base, const fs::path& dir) {
 }
 bool abandoned_build(std::string_view name) {
     const auto dot = name.find('.');
-    if (dot == name.npos || !(name.starts_with("s1_") || name.starts_with("s2_")) ||
+    if (dot == name.npos || !(name.starts_with("s1_") || name.starts_with("s2_") || name.starts_with("g1_")) ||
         !name.ends_with(".tmp") || dot + 5 >= name.size())
         return false;
     auto id = name.substr(dot + 1, name.size() - dot - 5);
@@ -556,6 +557,27 @@ void share_order_file(const fs::path& original, const fs::path& target) {
     fs::create_hard_link(original, target, ec);
     if (ec)
         fs::copy_file(original, target);
+}
+std::string generate_shared(const fs::path& root, const std::string& style) {
+    const std::string logical = "ArmorVariantManager/Rise/SharedCache/g1_" + style;
+    const auto dir = root / "natives/STM" / logical;
+    const auto files = shared_frame_files(style);
+    fs::create_directories(dir.parent_path());
+    for (const auto& entry : fs::directory_iterator(dir.parent_path()))
+        if (entry.is_directory() && abandoned_build(entry.path().filename().string()))
+            remove_set(dir.parent_path(), entry.path());
+    if (!manifest(dir, files, false)) {
+        const auto temp = generated_assets::staging_path(dir);
+        remove_set(dir.parent_path(), temp);
+        try {
+            shared_frames(temp, style);
+            commit_surface(dir, temp, files);
+        } catch (...) {
+            remove_set(dir.parent_path(), temp);
+            throw;
+        }
+    }
+    return logical + "/";
 }
 fs::path existing_order(const fs::path& base, const Job& job, uint64_t sourceHash) {
     // Earlier releases stored the same coverage first in their full set
@@ -764,7 +786,9 @@ DWORD WINAPI worker(void*) noexcept {
                 const auto& j = work.second;
                 result.geometry = generate_geometry(root, j.mesh, j.source, j.material, j.style, j.steps);
                 result.path = result.geometry.meshes.front();
-            } else if (work.second.direct)
+            } else if (work.second.shared)
+                result.path = generate_shared(root, work.second.style);
+            else if (work.second.direct)
                 result.path = generate_direct(root, work.second.mesh, work.second.source, result.directSlots);
             else if (work.second.mesh.empty())
                 result.path = generate(root, work.second);
@@ -1026,6 +1050,15 @@ int request_geometry(lua_State* L) {
 }
 int request(lua_State* L) { return request_impl(L, false); }
 int request_set(lua_State* L) { return request_impl(L, true); }
+int request_shared(lua_State* L) {
+    const std::string style = luaL_checkstring(L, 1);
+    if (style != "amber" && style != "silver" && style != "ink")
+        return reply(L, {}, "unavailable", "invalid shared dissolve style");
+    Job job{};
+    job.style = style;
+    job.shared = true;
+    return enqueue(L, "shared|" + style, job);
+}
 using Lease = std::shared_ptr<char>;
 constexpr auto lease_type = "AVM.Rise.SurfaceCache.Lease";
 int release_lease(lua_State* L) {
@@ -1074,6 +1107,8 @@ extern "C" __declspec(dllexport) int luaopen_avm_rise_cutout(lua_State* L) {
     lua_setfield(L, -2, "request");
     lua_pushcfunction(L, request_set);
     lua_setfield(L, -2, "request_set");
+    lua_pushcfunction(L, request_shared);
+    lua_setfield(L, -2, "request_shared");
     lua_pushcfunction(L, request_direct);
     lua_setfield(L, -2, "request_direct");
     lua_pushcfunction(L, request_geometry);

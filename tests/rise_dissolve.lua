@@ -1,6 +1,11 @@
 package.path = "ArmorVariantManager/reframework/autorun/?.lua;" .. package.path
 local S = dofile("tests/support.lua")
 local Module = require("ArmorVariantManager_Core.Games.Rise.DissolveTransition")
+local shared_worker = require("ArmorVariantManager_Core.Games.Rise.CutoutCache")
+shared_worker.request_shared = function(style)
+    return "ArmorVariantManager/Rise/Dissolve/" .. style .. "/", "ready"
+end
+shared_worker.ready_texture = function() return true, "ready" end
 local now=0
 local function vector(x,y,z,w) return {x=x,y=y,z=z,w=w} end
 local function mesh(supported)
@@ -547,7 +552,8 @@ animation:set_material_enabled(jacket, 0, false)
 animation:set_material_enabled(jacket, 1, false)
 animation:set_material_enabled(duplicate, 0, false)
 assert(neutral.visible and neutral.coverage_at_enable == neutral.baseline[1])
-assert(not next(created), "full visibility initially uses the original textures")
+assert(neutral.textures[1].resource == neutral.original[1] and
+       neutral.textures[2].resource == neutral.original[2], "prewarming keeps the original textures bound")
 time = .5
 animation:tick()
 assert(neutral.textures[1].resource.path == path("amber","mask",16) and neutral.textures[2].resource.path == path("amber","edge",16))
@@ -575,8 +581,7 @@ assert(neutral.visible and not cutout.visible and not duplicate.slots[0].visible
 restored(neutral); restored(cutout); restored(duplicate.slots[0])
 assert(not jacket.alpha and not duplicate.alpha)
 
--- Fault a middle frame after both textures were already borrowed. Restore originals
--- immediately, use native coverage for the remaining time, and avoid retrying each tick.
+-- Prepared frame holders remain usable if the loader later loses the backing path.
 local incoming = duplicate.slots[0]
 animation:set_material_enabled(duplicate, 0, true)
 assert(incoming.visible and incoming.coverage_at_enable == 0 and incoming.textures[1].resource == incoming.original[1])
@@ -587,9 +592,8 @@ assert(incoming.values[6] == .17)
 missing = path("silver","edge",16)
 time = 1.51
 animation:tick()
-assert(incoming.textures[1].resource == incoming.original[1] and incoming.textures[2].resource == incoming.original[2])
-close(incoming.values[1], incoming.baseline[1]*.5)
-for i=2,#names do assert(incoming.values[i] == incoming.baseline[i]) end
+assert(incoming.textures[1].resource.path == path("silver","mask",16) and
+       incoming.textures[2].resource.path == path("silver","edge",16))
 animation:tick()
 assert(created[missing] == 1 and duplicate.alpha)
 time = 2.02
@@ -650,6 +654,38 @@ for _, getter in ipairs({"get_Material", "getMesh"}) do
 end
 broken_holder, missing = nil, nil
 local Styles = require("ArmorVariantManager_Core.Games.Rise.DissolveStyle")
+do
+    local t, cpu_ready, gpu_ready = 0, false, false
+    local prefix = "ArmorVariantManager/Rise/SharedCache/g1_silver/"
+    local brush = Styles.new({
+        clock=function() return t end,
+        request_set=function() return nil, "unavailable" end,
+        request_shared=function()
+            if cpu_ready then return prefix, "ready" end
+            return nil, "pending"
+        end,
+        ready_texture=function()
+            if gpu_ready then return true, "ready" end
+            return false, "pending"
+        end,
+    })
+    local outfit = clothing()
+    local state = brush:bind(outfit, 0, "silver")
+    assert(state.pending and not created[prefix.."edge_00.tex"])
+    assert(brush:fallback_pending(state), "pending colours retain the basic mask fallback")
+    cpu_ready, t = true, .1
+    assert(not brush:prepare_cutout(state), "CPU publication still waits for GPU resources")
+    assert(outfit.slots[0].textures[2].resource == outfit.slots[0].original[2])
+    gpu_ready, t = true, .2
+    for _=1,100 do
+        if brush:prepare_cutout(state) then state.pending=false; break end
+        t=t+.03
+    end
+    assert(not state.pending and brush:apply(state,.5))
+    assert(outfit.slots[0].textures[2].resource.path == prefix.."edge_16.tex")
+    brush:restore(state)
+    restored(outfit.slots[0])
+end
 do
     local brush = Styles.new({vector=vector})
     local private = "ArmorVariantManager/Rise/DirectCache/d1_"..string.rep("a6",32)..".mdf2"

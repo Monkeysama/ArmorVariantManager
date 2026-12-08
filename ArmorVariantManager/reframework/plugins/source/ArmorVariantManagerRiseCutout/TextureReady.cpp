@@ -58,10 +58,13 @@ bool own_texture(View raw, std::string &logical) {
         return cut != path.npos && path.size() == cut + 13 && path.ends_with(".tex") &&
                hex_field(path.substr(0, cut), 16) && hex_field(path.substr(cut + 1, 8), 8);
     }
-    const bool shared = path.starts_with("dissolve/");
+    const bool baked = path.starts_with("dissolve/");
+    const bool generated = path.starts_with("sharedcache/g1_");
+    const bool shared = baked || generated;
     if (!shared && !path.starts_with("surfacecache/s2_"))
         return false;
-    path.remove_prefix(shared ? sizeof("dissolve/") - 1 : sizeof("surfacecache/s2_") - 1);
+    path.remove_prefix(baked ? sizeof("dissolve/") - 1 : generated ? sizeof("sharedcache/g1_") - 1
+                                                               : sizeof("surfacecache/s2_") - 1);
     const auto slash = path.find('/');
     if (slash == path.npos)
         return false;

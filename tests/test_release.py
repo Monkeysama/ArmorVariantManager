@@ -73,9 +73,8 @@ def release_inputs(root):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("not released", encoding="utf-8")
-    sample_frames = ("amber/order.tex.28", "amber/mask_01.tex.28", "silver/dye_16.tex.28",
-                     "ink/edge_31.tex.28", "ink/deposit_12.tex.28")
-    for name in sample_frames:
+    sample_frames = ("amber/order.tex.28", "amber/mask_01.tex.28", "silver/mask_16.tex.28", "ink/mask_31.tex.28")
+    for name in (*sample_frames, "silver/dye_16.tex.28", "ink/edge_31.tex.28", "ink/deposit_12.tex.28"):
         path = paths["RISE_DISSOLVE_ASSETS"] / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(name.encode())
@@ -190,6 +189,9 @@ class ReleaseTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, delta.name):
                         release.verify_release(directory, "rise")
                     (directory / relative).write_bytes(delta.read_bytes())
+                self.assertFalse(any("/edge_" in name or "/dye_" in name or "/deposit_" in name
+                                     for name in (path.relative_to(directory).as_posix()
+                                                  for path in directory.rglob("*") if path.is_file())))
 
     def test_missing_shared_inputs_fail_before_creating_any_game_output(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -90,12 +90,15 @@ function Module.new(deps)
     local load_surface = deps.load_surface_texture or deps.load_texture or load_surface_texture
     local request_cutout = deps.request_cutout or Cutouts.request
     local request_set = deps.request_set or Cutouts.request_set
+    local request_shared = deps.request_shared or Cutouts.request_shared
     local lease_set = deps.lease_set or Cutouts.lease_set
     local ready_texture = deps.ready_texture or Cutouts.ready_texture
     local retain = deps.retain_holder or snapshot_texture
     local vector = deps.vector or function(x, y, z, w) return Vector4f.new(x, y, z, w) end
     local clock = deps.clock or os.clock
-    local cache, retry_at, reported = {}, {}, {}
+    local cache, retry_at, reported, shared = {}, {}, {}, {}
+    local shared_loading, shared_warming = {}, {}
+    local prepare_shared
     -- An authored map may be 4K. Share it among active slots and allow the
     -- engine to reclaim it once nothing is playing.
     local cutout_holders = setmetatable({}, {__mode = "v"})
@@ -119,7 +122,12 @@ function Module.new(deps)
         return cache[path]
     end
     local function texture(style, kind, frame)
-        return asset(("ArmorVariantManager/Rise/Dissolve/%s/%s_%02d.tex"):format(style, kind, frame))
+        local prefix = "ArmorVariantManager/Rise/Dissolve/" .. style .. "/"
+        if kind ~= "mask" then
+            prefix = shared[style]
+            if not prefix then return nil end
+        end
+        return asset(("%s%s_%02d.tex"):format(prefix, kind, frame))
     end
 
     local function deposit_channel(s, index, allow_authored, keep)
@@ -305,6 +313,10 @@ function Module.new(deps)
                 return
             end
         end
+        if not s.direct and (s.edge or s.dye or s.deposit) and not shared[style] then
+            request_shared(style)
+            shared_warming[style] = true
+        end
         if s.cutout then
             request_cutout(s.cutout.source, style, s.values.Nuki.original, s.cutout.field, s.cutout.generation)
         end
@@ -319,7 +331,9 @@ function Module.new(deps)
             local ok,prefix,status=pcall(request_surface,s,"order",true)
             if ok and (prefix or status=="pending") then s.quick.prefix=prefix else s.quick=nil end
         end
-        if s and (s.surface or s.cutout) then s.pending = not self:prepare_cutout(s) end
+        if s and (s.surface or s.cutout or s.edge or s.dye or s.deposit) then
+            s.pending = not self:prepare_cutout(s)
+        end
         return s
     end
 
@@ -344,6 +358,37 @@ function Module.new(deps)
             return holder, "ready"
         end
         return nil, status, reason
+    end
+
+    prepare_shared = function(style)
+        if shared[style] then return true end
+        local path, status, reason = request_shared(style)
+        if not path then
+            if status == "pending" then return false end
+            return nil, reason
+        end
+        local loading = shared_loading[style] or {index=0}
+        shared_loading[style] = loading
+        local channels = style == "ink" and {"edge", "dye", "deposit"} or {"edge", "dye"}
+        local started = os.clock()
+        while loading.index < 33 * #channels do
+            local frame = math.floor(loading.index / #channels)
+            local channel = channels[loading.index % #channels + 1]
+            local file = ("%s%s_%02d.tex"):format(path, channel, frame)
+            local holder = asset(file)
+            local ready, phase, why = ready_texture(file)
+            if holder and not ready then
+                loading.since = loading.since or clock()
+                if phase == "pending" and clock()-loading.since < 8 then return false end
+                shared_loading[style] = nil
+                return nil, why or ("shared texture unavailable: " .. file)
+            end
+            loading.index = loading.index + 1
+            loading.since = nil
+            if os.clock()-started >= .002 then return false end
+        end
+        shared[style], shared_loading[style], shared_warming[style] = path, nil, nil
+        return true
     end
 
     local function surface_frames(s)
@@ -472,6 +517,20 @@ function Module.new(deps)
             end
             s.surface = nil
         end
+        if not s.direct and (s.edge or s.dye or s.deposit) and not shared[s.style] then
+            local ready, reason = prepare_shared(s.style)
+            if ready == false then
+                s.next_poll = now + .025
+                return false
+            end
+            if not ready then
+                s.edge, s.dye, s.deposit, s.color, s.tints = nil, nil, nil, nil, nil
+                if not reported[s.style] then
+                    reported[s.style] = true
+                    if log then log.warn("AVM Rise shared dissolve: " .. tostring(reason)) end
+                end
+            end
+        end
         if s.prewarm then return true end
         local channel = s.cutout
         if not channel or channel.holder then return true end
@@ -519,6 +578,11 @@ function Module.new(deps)
     end
 
     function self:warm_tick()
+        local style = next(shared_warming)
+        if style then
+            local ok, ready = pcall(prepare_shared, style)
+            if not ok or ready == nil then shared_warming[style] = nil end
+        end
         local s = table.remove(warm_jobs,1)
         if not s then return end
         local ok, done = pcall(self.prepare_cutout, self, s)
@@ -527,6 +591,7 @@ function Module.new(deps)
 
     function self:clear_warm()
         warm_jobs, warming, prepared_sets, pool_bytes = {}, {}, {}, 0
+        shared_warming = {}
     end
 
     local function set_parameter(s, name, override)

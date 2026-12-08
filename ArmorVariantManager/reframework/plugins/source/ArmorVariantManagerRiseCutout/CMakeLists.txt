@@ -16,7 +16,7 @@ FetchContent_Declare(zlib URL https://codeload.github.com/madler/zlib/zip/refs/t
     URL_HASH SHA256=50b24b47bf19e1f35d2a21ff36d2a366638cdf958219a66f30ce0861201760e6)
 FetchContent_MakeAvailable(bcdec zstd zlib)
 add_library(AVM_RiseCutout SHARED Cutout.cpp Pak.cpp SurfaceMesh.cpp SurfaceFrames.cpp TextureReady.cpp
-    DirectMaterial.cpp GeneratedAssets.cpp GeometryCache.cpp GeometryFallback.cpp)
+    DirectMaterial.cpp GeneratedAssets.cpp GeometryCache.cpp GeometryFallback.cpp SharedFrames.cpp)
 target_compile_features(AVM_RiseCutout PRIVATE cxx_std_20)
 target_compile_definitions(AVM_RiseCutout PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(AVM_RiseCutout PRIVATE /utf-8)
