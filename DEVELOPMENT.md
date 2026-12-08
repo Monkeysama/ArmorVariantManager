@@ -149,14 +149,15 @@ REFF 共用 `monkeysama.avm.action`。材质编辑模式用 `material-export`、
 
 ### 崛起材质模块
 
-`AVM_RiseCutout.dll`、`PL_Default.avmdelta` 和 `Moon_MatCap.avmdelta` 同放在 `reframework/autorun/ArmorVariantManager_Core/Games/Rise/bin/`。DLL 由 `plugins/source/ArmorVariantManagerRiseCutout/` 的同名 CMake target 构建。后两个文件只含构建各自私有主材质所需的差量。`tools/rise_material/build.py` 接受 `--template PL_Default` 或 `--template Moon_MatCap` 以及本机提取的原模板。游戏运行时核对源文件和重建结果的 SHA-256，按装备实际引用的模板独立处理。当前直接着色路径与 Steam 16.0.2.0 的资源就绪流程配套。
+`AVM_RiseCutout.dll` 和 `DissolveMaterials.avmdelta` 同放在 `reframework/autorun/ArmorVariantManager_Core/Games/Rise/bin/`。DLL 由 `plugins/source/ArmorVariantManagerRiseCutout/` 的同名 CMake target 构建。数据包将原版与 Moon 的两条差量指令流合并为一个 Zstd 帧，各自保留源文件和目标主材质的校验。一次后台材质准备任务按需解压一次并共用结果，已有有效主材质缓存可直接复用。`tools/rise_material/build.py` 接受 `--template PL_Default` 或 `--template Moon_MatCap` 以及本机提取的原模板。游戏运行时核对源文件和重建结果的 SHA-256，按装备实际引用的模板独立处理。当前直接着色路径与 Steam 16.0.2.0 的资源就绪流程配套。
 
 原生入口 `request_direct(mesh, mdf, generation)` 从有效的松散资源或编号 PAK 补丁读取装备。它保留材质顺序、贴图表和作者参数，为布局匹配的槽追加 `AVM_Bounds` 和 `AVM_Effect`。成功时第四个 Lua 返回值记录实际扩展的槽，键为从 0 开始的槽号，值为该槽是否有有效的垂直高度。预热按风格跳过可直接绘制的槽，银紫对水平网格继续使用备用路径。派生材质保存到 `natives/STM/ArmorVariantManager/Rise/DirectCache/`，名称取自内容摘要。Lua 通过 `ready_material(path)` 等待主材质与贴图就绪，再在隐藏组件上检查该装备的绑定。后台贴图路径和已生成的 UV 资源继续服务自定义模板。共享 UV 备用帧由 request_shared(style) 在同一后台工作线程生成并原子发布到 SharedCache/g1_<style>/；Lua 按每帧时间预算预热资源，确认引擎就绪后使用。发布包仅保留原裁切遮罩与顺序图。原生共享帧回归 test_shared.py 接受优化前通用 ZIP 作为 --reference，对照全部帧和 mip，并检查跨进程复用与损坏修复。原有三套原生回归为 `test_direct.py`、`test_surface.py` 和 `test_cutouts.py`。`test_direct.py --help` 给出运行实物夹具测试所需的参数。
 
-重建直接着色差量使用 Python 3.14、Windows 版 REasy 0.7.8 的 DXC 和 PySide6 环境。差量指令使用 Zstd 无损压缩，运行时还原相同的主材质。输入为本机提取的 `pl_default.mmtr.220427553`。顶点阶段传递模型绑定姿态的位置。三个 HLSL 文件在像素阶段读取材质范围，计算覆盖率和光边颜色。Forward 穿戴通道根据同一像素原底色与受光结果估算边缘亮度。Deferred 写入 RT1 的漫反射颜色，保留 RT0 的自发光和材质标识。构建脚本会编译相关渲染通道、检查主材质接口，并验证差量可还原完整着色器。原材质和目标材质的 SHA-256 在原生模块 DirectMaterial.cpp 中按模板记录。
+重建直接着色差量使用 Python 3.14、Windows 版 REasy 0.7.8 的 DXC 和 PySide6 环境。差量指令使用 Zstd 无损压缩，运行时还原相同的主材质。输入为本机提取的 `pl_default.mmtr.220427553`。顶点阶段传递模型绑定姿态的位置。三个 HLSL 文件在像素阶段读取材质范围，计算覆盖率和光边颜色。Forward 穿戴通道根据同一像素原底色与受光结果估算边缘亮度。Deferred 写入 RT1 的漫反射颜色，保留 RT0 的自发光和材质标识。构建脚本会编译相关渲染通道、检查主材质接口，并验证差量可还原完整着色器。原材质和目标材质的 SHA-256 在原生模块 DirectMaterial.cpp 中按模板记录。先分别生成两款模板的构建差量，再用 pack.py 按原版、Moon 顺序合并。只有合并包进入发布清单。
 
 ```powershell
 python tools/rise_material/build.py <原版主材质> <输出.avmdelta> --reasy-source <REasy源码目录> --runtime-dir <含dxcompiler.dll的运行库目录> --python-libs <PySide6所在目录>
+python tools/rise_material/pack.py <PL_Default构建差量> <Moon_MatCap构建差量> <输出DissolveMaterials.avmdelta>
 ```
 
 `dev` 与 `main` 都保存完整源码，不再将去注释产物反向覆盖到 `main`。发布脚本不会替你构建 DLL 或网页；原生或网页变化时，先提交对应的已构建产物。
@@ -191,6 +192,9 @@ lua tests/entrypoint.lua path/to/unpacked/reframework/autorun
 ```
 
 游戏内帮助由 `Documentation.lua` 独立维护，不从 README 自动生成。
+
+材质合并包的原生解码测试随 `BUILD_TESTING` 构建，可用 CTest 执行。
+`tools/rise_material/test_bundle_native.py --help` 给出对照旧通用 ZIP 与原版主材质的参数，检查两条原生指令流、实际还原结果与损坏输入。
 
 ## 部署与回退
 

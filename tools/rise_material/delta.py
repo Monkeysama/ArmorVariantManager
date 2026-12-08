@@ -7,6 +7,7 @@ from compression import zstd
 
 HEADER = struct.Struct("<8s32s32sIII")
 MAGIC = b"AVMSHD02"
+BUNDLE_MAGIC = b"AVMSHB01"
 WINDOW = 16
 
 
@@ -63,10 +64,13 @@ def encode(source, target):
 
 
 def decode(source, patch):
-    magic, before, after, size, target_size, op_size = HEADER.unpack_from(patch)
+    return apply(source, patch[:HEADER.size], zstd.decompress(patch[HEADER.size:]))
+
+
+def apply(source, header, ops):
+    magic, before, after, size, target_size, op_size = HEADER.unpack(header)
     if magic != MAGIC or size != len(source) or before != hashlib.sha256(source).digest():
         raise ValueError("Unexpected source material or delta format")
-    ops = zstd.decompress(patch[HEADER.size:])
     if len(ops) != op_size:
         raise ValueError("Unexpected decoded operations size")
     cursor = 0
@@ -90,6 +94,40 @@ def decode(source, patch):
     if len(target) != target_size or hashlib.sha256(target).digest() != after:
         raise ValueError("Material digest mismatch")
     return bytes(target)
+
+
+def pack(patches):
+    if len(patches) != 2:
+        raise ValueError("Expected stock and Moon material deltas")
+    parts = []
+    for patch in patches:
+        header = patch[:HEADER.size]
+        magic, _, _, _, _, op_size = HEADER.unpack(header)
+        ops = zstd.decompress(patch[HEADER.size:])
+        if magic != MAGIC or not op_size or len(ops) != op_size:
+            raise ValueError("Invalid material delta")
+        parts.append((header, ops))
+    bundle = BUNDLE_MAGIC + b"".join(header for header, _ in parts) + zstd.compress(
+        b"".join(ops for _, ops in parts), level=19)
+    if unpack(bundle) != parts:
+        raise ValueError("Combined material delta round trip failed")
+    return bundle
+
+
+def unpack(bundle):
+    if bundle[:8] != BUNDLE_MAGIC:
+        raise ValueError("Unexpected material bundle format")
+    headers = [bundle[8 + i*HEADER.size:8 + (i+1)*HEADER.size] for i in range(2)]
+    sizes = []
+    for header in headers:
+        magic, _, _, _, _, size = HEADER.unpack(header)
+        if magic != MAGIC or not 0 < size < 32*1024*1024:
+            raise ValueError("Invalid bundled material delta")
+        sizes.append(size)
+    ops = zstd.decompress(bundle[8 + 2*HEADER.size:])
+    if len(ops) != sum(sizes):
+        raise ValueError("Unexpected bundled operations size")
+    return [(headers[0], ops[:sizes[0]]), (headers[1], ops[sizes[0]:])]
 
 
 if __name__ == "__main__":

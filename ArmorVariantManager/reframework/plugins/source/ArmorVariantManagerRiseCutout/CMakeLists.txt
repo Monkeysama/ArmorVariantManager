@@ -16,9 +16,20 @@ FetchContent_Declare(zlib URL https://codeload.github.com/madler/zlib/zip/refs/t
     URL_HASH SHA256=50b24b47bf19e1f35d2a21ff36d2a366638cdf958219a66f30ce0861201760e6)
 FetchContent_MakeAvailable(bcdec zstd zlib)
 add_library(AVM_RiseCutout SHARED Cutout.cpp Pak.cpp SurfaceMesh.cpp SurfaceFrames.cpp TextureReady.cpp
-    DirectMaterial.cpp GeneratedAssets.cpp GeometryCache.cpp GeometryFallback.cpp SharedFrames.cpp)
+    DirectMaterial.cpp GeneratedAssets.cpp GeometryCache.cpp GeometryFallback.cpp SharedFrames.cpp ShaderDelta.cpp)
 target_compile_features(AVM_RiseCutout PRIVATE cxx_std_20)
 target_compile_definitions(AVM_RiseCutout PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(AVM_RiseCutout PRIVATE /utf-8)
 target_include_directories(AVM_RiseCutout PRIVATE ${bcdec_SOURCE_DIR} ${zstd_SOURCE_DIR}/lib ${zlib_SOURCE_DIR} ${zlib_BINARY_DIR})
 target_link_libraries(AVM_RiseCutout PRIVATE avm_lua zlibstatic libzstd_static bcrypt user32)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(avm_shader_delta_test tests/ShaderDeltaTest.cpp ShaderDelta.cpp)
+    target_compile_features(avm_shader_delta_test PRIVATE cxx_std_20)
+    target_compile_options(avm_shader_delta_test PRIVATE /utf-8)
+    target_include_directories(avm_shader_delta_test PRIVATE ${zstd_SOURCE_DIR}/lib)
+    target_link_libraries(avm_shader_delta_test PRIVATE libzstd_static)
+    add_test(NAME shader_delta_bundle COMMAND avm_shader_delta_test
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../autorun/ArmorVariantManager_Core/Games/Rise/bin/DissolveMaterials.avmdelta")
+endif()

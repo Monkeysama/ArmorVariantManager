@@ -2,14 +2,15 @@
 #include "GeneratedAssets.hpp"
 #include "GeometryCache.hpp"
 #include "SurfaceMesh.hpp"
+#include "ShaderDelta.hpp"
 #include <windows.h>
-#include <zstd.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string_view>
@@ -23,10 +24,10 @@ void check(bool ok, const char* message) {
     if (!ok)
         throw std::runtime_error(message);
 }
-void range(const Bytes& b, size_t at, size_t n) {
+void range(std::span<const uint8_t> b, size_t at, size_t n) {
     check(at <= b.size() && n <= b.size() - at, "invalid source byte range");
 }
-template <class T> T get(const Bytes& b, size_t at) {
+template <class T> T get(std::span<const uint8_t> b, size_t at) {
     range(b, at, sizeof(T));
     T v;
     std::memcpy(&v, b.data() + at, sizeof(T));
@@ -62,7 +63,7 @@ size_t append_name(Bytes& b, const Name& n) {
 void pad(Bytes& b, unsigned n) { b.resize((b.size() + n - 1) & ~size_t(n - 1)); }
 struct Template {
     const char* path;
-    const char* patch;
+    unsigned patchIndex;
     const char* sourceSHA;
     const char* targetSHA;
     const char* layoutSHA;
@@ -71,11 +72,11 @@ struct Template {
     uint32_t fields;
 };
 constexpr Template templates[]{
-    {"mastermaterial/master/obj/npc/pl_npc_mmtrv/pl_default.mmtr", "PL_Default.avmdelta",
+    {"mastermaterial/master/obj/npc/pl_npc_mmtrv/pl_default.mmtr", 0,
      "a3f1d8541ee795f3183b860e0ec2c90a7dd56c16667f7249b35f0efc64df95cc",
      "88d08a512c5c898dea6dc26fe5befd0626ac65c84f1dae7544f89663286005fe",
      "8bea8ff5df8df9fc4e02aeb48fa59c9b75538eed1467b1df75c5985e9c3e7f1e", 9984082, 160, 29},
-    {"player/mod/moon/moon_mmtrv/moon_matcap.mmtr", "Moon_MatCap.avmdelta",
+    {"player/mod/moon/moon_mmtrv/moon_matcap.mmtr", 1,
      "fd29f4c9550af0384c6e4db54f241ee5958c59ba835c8da7fd5486bb262c2a03",
      "63e4102d7dd41fead523175b65bbf79acee6b17987cf74d9bae4c4421cc7b6ad",
      "ca3d3c6a251c6b0497d08c7463060ced45b5cbaf5fd6f951f59111be398a9630", 10243582, 176, 30}};
@@ -125,18 +126,15 @@ void prune_previous_run(const Path& dir) {
         }
     }
 }
-Bytes reconstruct(const Bytes& patch, const Bytes& original, const Template& type) {
-    range(patch, 0, 84);
-    check(!std::memcmp(patch.data(), "AVMSHD02", 8), "invalid direct shader patch header");
-    const auto sourceSize = get<uint32_t>(patch, 72), targetSize = get<uint32_t>(patch, 76),
-               instructionSize = get<uint32_t>(patch, 80);
-    check(sourceSize == original.size() && targetSize == type.targetBytes && instructionSize > 0 &&
-              instructionSize < 32u * 1024 * 1024,
+Bytes reconstruct(const ShaderDeltaBundle& bundle, const Bytes& original, const Template& type) {
+    const auto& entry = bundle.entries[type.patchIndex];
+    const auto targetSize = entry.targetSize;
+    check(entry.sourceSize == original.size() && targetSize == type.targetBytes,
           "invalid direct shader patch dimensions");
     auto hash_matches = [&](size_t start, const char* wanted) {
         constexpr char hex[] = "0123456789abcdef";
         for (unsigned i = 0; i < 32; ++i) {
-            const uint8_t v = patch[start + i];
+            const uint8_t v = entry.header[start + i];
             if (hex[v >> 4] != wanted[2 * i] || hex[v & 15] != wanted[2 * i + 1])
                 return false;
         }
@@ -144,18 +142,13 @@ Bytes reconstruct(const Bytes& patch, const Bytes& original, const Template& typ
     };
     check(hash_matches(8, type.sourceSHA) && hash_matches(40, type.targetSHA),
           "unrecognized direct shader patch version");
-    Bytes ops(instructionSize);
-    const auto* input = patch.data() + 84;
-    const auto inputSize = patch.size() - 84;
-    check(ZSTD_findFrameCompressedSize(input, inputSize) == inputSize &&
-              ZSTD_decompress(ops.data(), ops.size(), input, inputSize) == ops.size(),
-          "invalid direct shader patch compression");
+    const auto ops = bundle.operations(type.patchIndex);
     Bytes result;
     result.reserve(targetSize);
     for (size_t i = 0; i < ops.size();) {
         const uint8_t op = ops[i++];
         check(op <= 1, "unknown shader patch operation");
-        const auto& input = op == 0 ? original : ops;
+        const auto input = op == 0 ? std::span<const uint8_t>(original) : ops;
         size_t offset = 0;
         if (op == 0) {
             offset = get<uint32_t>(ops, i);
@@ -175,7 +168,7 @@ Bytes reconstruct(const Bytes& patch, const Bytes& original, const Template& typ
           "reconstructed shader does not match supported target");
     return result;
 }
-std::string ensure_direct_master(const Path& root, const Template& type) {
+std::string ensure_direct_master(const Path& root, const Template& type, std::optional<ShaderDeltaBundle>& bundle) {
     const auto source = read_asset(root, std::string("natives/stm/") + type.path + ".220427553");
     if (sha(source) != type.sourceSHA)
         throw std::runtime_error(std::string("effective shader differs from supported original: ") +
@@ -183,9 +176,10 @@ std::string ensure_direct_master(const Path& root, const Template& type) {
     const std::string logical = std::string(cache) + "m1_" + type.targetSHA + ".mmtr";
     const auto dest = root / "natives/STM" / (logical + ".220427553");
     if (!on_disk(dest, type.targetSHA, type.targetBytes)) {
-        const auto patch =
-            read(root / "reframework/autorun/ArmorVariantManager_Core/Games/Rise/bin" / type.patch, 8u << 20);
-        publish(dest, reconstruct(patch, source, type));
+        if (!bundle)
+            bundle = decode_shader_bundle(read(
+                root / "reframework/autorun/ArmorVariantManager_Core/Games/Rise/bin/DissolveMaterials.avmdelta", 8u << 20));
+        publish(dest, reconstruct(*bundle, source, type));
     }
     return logical;
 }
@@ -292,13 +286,14 @@ std::string generate_direct(const std::filesystem::path& root, const std::string
         geometry = read_packed_asset(root, asset);
     const auto bounds = material_extents(geometry);
     std::map<const Template*, size_t> masters;
+    std::optional<ShaderDeltaBundle> bundle;
     std::string lastError = "no supported material slots matched active mesh geometry";
     for (const auto& type : templates) {
         if (std::none_of(slots.begin(), slots.end(),
                          [&](const Slot& s) { return s.type == &type && bounds.contains(s.material); }))
             continue;
         try {
-            const auto master = ensure_direct_master(root, type);
+            const auto master = ensure_direct_master(root, type, bundle);
             masters.emplace(&type, append_name(data, Name(master.begin(), master.end())));
         } catch (const std::runtime_error& error) {
             // A missing or edited optional master only affects its own slots.

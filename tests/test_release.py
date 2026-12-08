@@ -52,7 +52,6 @@ def release_inputs(root):
         "RISE_DISSOLVE_ASSETS": root / "source" / release.RISE_DISSOLVE_DIR,
         "RISE_CUTOUT_DLL": root / "source" / release.RISE_CUTOUT_PATH,
         "RISE_SHADER_PATCH": root / "source" / release.RISE_SHADER_PATCH_PATH,
-        "RISE_MATCAP_PATCH": root / "source" / release.RISE_MATCAP_PATCH_PATH,
         "RISE_CUTOUT_NOTICES": root / "source/cutout-notices.txt",
         "PORTRAIT_ASSETS": root / "source/natives/STM/ArmorVariantManager/Portrait",
         "LICENSE": root / "source/LICENSE",
@@ -60,7 +59,7 @@ def release_inputs(root):
         "NATIVE_LICENSES": root / "source/reframework/plugins/source/THIRD_PARTY_LICENSES.txt",
     }
     for key in ("PORTRAIT_DLL", "LICENSE", "CHANGELOG", "NATIVE_LICENSES", "RISE_CUTOUT_DLL", "RISE_SHADER_PATCH",
-                "RISE_MATCAP_PATCH", "RISE_CUTOUT_NOTICES"):
+                "RISE_CUTOUT_NOTICES"):
         paths[key].parent.mkdir(parents=True, exist_ok=True)
         paths[key].write_bytes(key.encode())
     paths["CHANGELOG"].write_text('# 更新日志\n\n## 未发布\n\nFuture\n\n## V1.2.3\n\n### 修复\n\n- Exact release.\n\n## V1.2.2\n\nOld\n', encoding="utf-8")
@@ -100,7 +99,6 @@ class ReleaseTests(unittest.TestCase):
         if game in ("universal", "rise"):
             expected.add(release.RISE_CUTOUT_PATH.as_posix())
             expected.add(release.RISE_SHADER_PATCH_PATH.as_posix())
-            expected.add(release.RISE_MATCAP_PATCH_PATH.as_posix())
             expected.update((release.RISE_DISSOLVE_DIR / name).as_posix() for name in release.RISE_DISSOLVE_FILES)
         actual = {path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_file()}
         self.assertEqual(actual, expected)
@@ -173,22 +171,20 @@ class ReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             with release_inputs(root):
-                deltas = [(release.RISE_SHADER_PATCH, release.RISE_SHADER_PATCH_PATH),
-                          (release.RISE_MATCAP_PATCH, release.RISE_MATCAP_PATCH_PATH)]
-                for delta, _ in deltas:
-                    delta.unlink()
-                    release.ensure_inputs("wilds")
-                    for game in ("rise", "universal"):
-                        with self.assertRaisesRegex(RuntimeError, delta.name):
-                            release.ensure_inputs(game)
-                    delta.write_bytes(b"shader delta")
+                delta = release.RISE_SHADER_PATCH
+                delta.unlink()
+                release.ensure_inputs("wilds")
+                for game in ("rise", "universal"):
+                    with self.assertRaisesRegex(RuntimeError, delta.name):
+                        release.ensure_inputs(game)
+                delta.write_bytes(b"shader delta")
                 release.main(["--game", "rise", "--output-dir", str(root / "out")])
                 directory, _ = release.release_paths(root / "out", "1.2.3", "rise")
-                for delta, relative in deltas:
-                    (directory / relative).write_bytes(b"truncated")
-                    with self.assertRaisesRegex(RuntimeError, delta.name):
-                        release.verify_release(directory, "rise")
-                    (directory / relative).write_bytes(delta.read_bytes())
+                packaged = directory / release.RISE_SHADER_PATCH_PATH
+                packaged.write_bytes(b"truncated")
+                with self.assertRaisesRegex(RuntimeError, delta.name):
+                    release.verify_release(directory, "rise")
+                packaged.write_bytes(delta.read_bytes())
                 self.assertFalse(any("/edge_" in name or "/dye_" in name or "/deposit_" in name
                                      for name in (path.relative_to(directory).as_posix()
                                                   for path in directory.rglob("*") if path.is_file())))

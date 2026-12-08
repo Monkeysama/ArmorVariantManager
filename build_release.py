@@ -25,10 +25,8 @@ RISE_DISSOLVE_DIR = Path("natives/STM/ArmorVariantManager/Rise/Dissolve")
 RISE_DISSOLVE_ASSETS = PROJECT / RISE_DISSOLVE_DIR
 RISE_CUTOUT_PATH = Path("reframework/autorun/ArmorVariantManager_Core/Games/Rise/bin/AVM_RiseCutout.dll")
 RISE_CUTOUT_DLL = PROJECT / RISE_CUTOUT_PATH
-RISE_SHADER_PATCH_PATH = RISE_CUTOUT_PATH.with_name("PL_Default.avmdelta")
+RISE_SHADER_PATCH_PATH = RISE_CUTOUT_PATH.with_name("DissolveMaterials.avmdelta")
 RISE_SHADER_PATCH = PROJECT / RISE_SHADER_PATCH_PATH
-RISE_MATCAP_PATCH_PATH = RISE_CUTOUT_PATH.with_name("Moon_MatCap.avmdelta")
-RISE_MATCAP_PATCH = PROJECT / RISE_MATCAP_PATCH_PATH
 RISE_CUTOUT_NOTICES = RISE_CUTOUT_DLL.with_name("THIRD_PARTY_NOTICES.txt")
 RISE_DISSOLVE_FILES = tuple(
     f"{style}/mask_{frame:02d}.tex.28"
@@ -197,7 +195,7 @@ def ensure_inputs(game: str = "universal") -> None:
                          *(PORTRAIT_ASSETS / name for name in PORTRAIT_FILES)])
     if game in ("universal", "rise"):
         required.extend([RISE_DISSOLVE_ASSETS / "LICENSE.txt", RISE_CUTOUT_DLL, RISE_SHADER_PATCH,
-                         RISE_MATCAP_PATCH, RISE_CUTOUT_NOTICES])
+                         RISE_CUTOUT_NOTICES])
         required.extend(RISE_DISSOLVE_ASSETS / name for name in RISE_DISSOLVE_FILES)
     missing = [str(path) for path in required if not path.exists()]
     if missing:
@@ -318,8 +316,7 @@ def verify_release(release_directory: Path, game: str = "universal") -> None:
         expected.add("reframework/plugins/" + PORTRAIT_DLL.name)
         expected.update("natives/STM/ArmorVariantManager/Portrait/" + name for name in PORTRAIT_FILES)
     if game in ("universal", "rise"):
-        for relative, source in ((RISE_CUTOUT_PATH, RISE_CUTOUT_DLL), (RISE_SHADER_PATCH_PATH, RISE_SHADER_PATCH),
-                                 (RISE_MATCAP_PATCH_PATH, RISE_MATCAP_PATCH)):
+        for relative, source in ((RISE_CUTOUT_PATH, RISE_CUTOUT_DLL), (RISE_SHADER_PATCH_PATH, RISE_SHADER_PATCH)):
             expected.add(relative.as_posix())
             native = release_directory / relative
             if not native.is_file() or native.read_bytes() != source.read_bytes():
@@ -371,7 +368,6 @@ def _build_release(output_root: Path, version: str, game: str) -> None:
             module.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(RISE_CUTOUT_DLL, module)
             shutil.copy2(RISE_SHADER_PATCH, staging_directory / RISE_SHADER_PATCH_PATH)
-            shutil.copy2(RISE_MATCAP_PATCH, staging_directory / RISE_MATCAP_PATCH_PATH)
             for name in RISE_DISSOLVE_FILES:
                 asset = staging_directory / RISE_DISSOLVE_DIR / name
                 asset.parent.mkdir(parents=True, exist_ok=True)

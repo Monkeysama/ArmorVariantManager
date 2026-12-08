@@ -19,7 +19,7 @@ MOON_SHA = "fd29f4c9550af0384c6e4db54f241ee5958c59ba835c8da7fd5486bb262c2a03"
 MOON_TARGET = "63e4102d7dd41fead523175b65bbf79acee6b17987cf74d9bae4c4421cc7b6ad"
 EXPECTED_V1_FOX = "d1_1e88e659371829cc12890c790b56b1abe3d9513e3f9d657b03a459332219e3a6.mdf2"
 CASES = [("player/mod/f/pl265/f_body265", 2), ("player/mod/f/pl279/f_helm279", 12)]
-PATCH = Path("reframework/autorun/ArmorVariantManager_Core/Games/Rise/bin/PL_Default.avmdelta")
+PATCH = Path("reframework/autorun/ArmorVariantManager_Core/Games/Rise/bin/DissolveMaterials.avmdelta")
 
 
 def sha(data):
@@ -85,7 +85,6 @@ def run(args, root):
     copy(Path("natives/STM")/(STOCK+".220427553"))
     copy(PATCH)
     copy(Path("natives/STM")/(MOON+".220427553"))
-    copy(PATCH.with_name("Moon_MatCap.avmdelta"))
     script = root/"direct.lua"
     script.write_text('''
 local api = assert(package.loadlib(arg[1],"luaopen_avm_rise_cutout"))()
@@ -227,10 +226,16 @@ print(s,p or "-",e or "-",#matched>0 and table.concat(matched,",") or "-")
     src_master.write_bytes(orig_master)
     # Malformed operation, trailing compressed input, and incorrect reconstructed content.
     patch = (root/PATCH).read_bytes()
+    instructions = zstd.decompress(patch[176:])
+    stock_size, = struct.unpack_from("<I", patch, 88)
+    def bad_operations(ops):
+        header = bytearray(patch[:176])
+        struct.pack_into("<I", header, 88, len(ops))
+        return header + zstd.compress(ops + instructions[stock_size:])
     master.unlink()
     for bad in (patch+b"x",
-                patch[:80]+struct.pack("<I",1)+zstd.compress(b"\x7f"),
-                patch[:80]+struct.pack("<I",9)+zstd.compress(struct.pack("<BII",0,0xffffffff,4))):
+                bad_operations(b"\x7f"),
+                bad_operations(struct.pack("<BII",0,0xffffffff,4))):
         (root/PATCH).write_bytes(bad)
         assert request(stock_part)[0]=="unavailable" and not master.exists()
     (root/PATCH).write_bytes(patch)

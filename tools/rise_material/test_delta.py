@@ -1,7 +1,8 @@
 """Exercise the shipping copy/literal encoding with the Zstd payload."""
 import unittest
 
-from delta import decode, encode
+from compression import zstd
+from delta import apply, decode, encode, pack, unpack
 
 
 class ShaderDeltaTest(unittest.TestCase):
@@ -18,8 +19,23 @@ class ShaderDeltaTest(unittest.TestCase):
     def test_truncated_payload(self):
         source = b"original material"
         patch, _ = encode(source, b"changed material")
-        with self.assertRaises(Exception):
+        with self.assertRaises(zstd.ZstdError):
             decode(source, patch[:-4])
+
+    def test_independent_materials_share_one_payload(self):
+        sources = [bytes(range(256)) * 8, b"optional Moon material" * 250]
+        targets = [source[64:] + b"shared dissolve code" * 200 for source in sources]
+        patches = [encode(source, target)[0] for source, target in zip(sources, targets)]
+        bundle = pack(patches)
+        parts = unpack(bundle)
+        for index, (header, ops) in enumerate(parts):
+            self.assertEqual(apply(sources[index], header, ops), targets[index])
+            with self.assertRaises(ValueError):
+                apply(sources[1-index], header, ops)
+        with self.assertRaises(zstd.ZstdError):
+            unpack(bundle[:-4])
+        with self.assertRaises(ValueError):
+            pack(patches[:1])
 
 
 if __name__ == "__main__":
