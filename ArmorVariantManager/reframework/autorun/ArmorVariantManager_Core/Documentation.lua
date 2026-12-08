@@ -214,7 +214,9 @@ return {
                     "《荒野》可导出 RE Mesh Editor 材质预设 JSON（v4 或 v5），也可将所选材质的参数写入松散 MDF。支持备份还原，并可在保存后移除本次已写入的预设覆盖。",
                     "《荒野》为使用溶解模板的防具提供显隐过渡。界面切换可设统一时长，条件规则可分别设置进入和退出时长。",
                     "《崛起》防具新增琥珀裂晶、银紫流光和墨染洇花三种溶解风格，首次使用默认银紫流光。预设切换、材质显隐及条件变换均可播放。",
-                    "《荒野》修复首次在普通场景打开全身预览时出现的模型模块加载失败。"
+                    "《荒野》修复首次在普通场景打开全身预览时出现的模型模块加载失败。",
+                    "《荒野》全身预览同步 JCNS 更新后的服装姿态，并随当前场景调整色调与曝光。减轻服装轮廓的背景白边。",
+                    "REFF 只在「部件材质」显示分组和预设，当前装备没有预设时才显示「自动查找预设」。修复部分按钮悬停时文字难以辨认的问题。"
                 }
             },
             {
@@ -417,7 +419,9 @@ return {
                         "In Wilds, export RE Mesh Editor material preset JSON (v4 or v5) or save selected material parameters to a loose MDF. Restore from backup or clear the preset overrides written by a successful save.",
                         "In Wilds, armor that uses a dissolve template can transition between visible and hidden states. Set one duration for manual switching and separate entry and exit durations for each condition rule.",
                         "In Rise, armor can use the new Amber Crystal, Silver Moon and Ink Bloom dissolve styles. Silver Moon is the initial default. The effect plays when switching presets, toggling materials or applying condition rules.",
-                        "Fixed a model module loading error when opening the full-body preview for the first time in a regular Wilds scene."
+                        "Fixed a model module loading error when opening the full-body preview for the first time in a regular Wilds scene.",
+                        "The Wilds full-body preview now syncs clothing poses after JCNS updates, follows the scene's color grading and exposure, and reduces bright background fringes around clothing.",
+                        "REFF shows groups and presets only in the part and material workspace. Auto Find Presets appears only when the current equipment has no presets. Fixed button text that was hard to read on hover."
                     }
                 },
                 {
