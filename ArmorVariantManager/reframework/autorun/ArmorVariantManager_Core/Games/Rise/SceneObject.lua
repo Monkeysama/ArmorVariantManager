@@ -23,6 +23,18 @@ function SceneObject.is_alive(obj)
     return false
 end
 
+local function call_live(obj, method, ...)
+    local ok, value = pcall(obj.call, obj, method, ...)
+    if ok then return value end
+    -- Only a destruction race is expected. Preserve unrelated errors for diagnosis.
+    if SceneObject.is_alive(obj) then error(value, 0) end
+end
+
+-- Apply initial visibility directly on a newly discovered equipment renderer.
+function SceneObject.call_immediate(obj, method, ...)
+    if SceneObject.is_alive(obj) then return call_live(obj, method, ...) end
+end
+
 function SceneObject.call(obj, method, ...)
     if not SceneObject.is_alive(obj) then return nil end
 
@@ -35,16 +47,11 @@ function SceneObject.call(obj, method, ...)
     elseif method=='setMaterialsEnable' and transition and (transition.enabled or next(transition.active)) then
         return transition:set_material_enabled(obj,...)
     end
-    local ok, value = pcall(obj.call, obj, method, ...)
-    if ok then
-        if method=='get_MaterialNum' and transition and transition.notice_mesh and type(value)=='number' then
-            transition:notice_mesh(obj,value)
-        end
-        return value
+    local value = call_live(obj, method, ...)
+    if method=='get_MaterialNum' and transition and transition.notice_mesh and type(value)=='number' then
+        transition:notice_mesh(obj,value)
     end
-    -- Only a destruction race is expected. Preserve unrelated errors for diagnosis.
-    if not SceneObject.is_alive(obj) then return nil end
-    error(value, 0)
+    return value
 end
 
 return SceneObject

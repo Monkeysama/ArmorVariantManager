@@ -8,7 +8,7 @@ function Materials.new(equipment, capture_mesh)
     local api = {}
     local function state(character)
         local key = tostring(character)
-        if not actors[key] then actors[key] = {} end
+        if not actors[key] then actors[key] = {initialized = setmetatable({}, {__mode = "k"})} end
         return actors[key]
     end
 
@@ -45,19 +45,31 @@ function Materials.new(equipment, capture_mesh)
     end
 
     -- 原值采样必须先于写入；同名材质所有索引由绑定模块处理。
-    local function apply_part(slot, index, part, preset, options)
+    local function apply_part(slot, initialized, index, part, preset, options)
         if not part or not SceneObject.is_alive(part) then return end
         local data = preset[tostring(index)]
-        if not data then return end
         local mesh = equipment.mesh(part)
-        if not mesh then slot.complete = false; return end
+        if not mesh then
+            if data then slot.complete = false end
+            return
+        end
+        if not data then
+            initialized[mesh] = options.body_id
+            return
+        end
         capture_mesh(options.body_id, tostring(index), mesh, data, SceneObject.call)
         slot.meshes[index] = mesh
         local operable = options.operable and function(name) return options.operable(index, name) end
         local visibility = options.hidden and function(name, enabled)
             return enabled and not options.hidden(index, name)
         end
-        if not Binding.apply(mesh, data, operable, visibility) then slot.complete = false end
+        -- 新装备的初始差分不能在骨架刚就绪时触发材质重绑定。
+        local initial = initialized[mesh] ~= options.body_id
+        if Binding.apply(mesh, data, operable, visibility, initial) then
+            initialized[mesh] = options.body_id
+        else
+            slot.complete = false
+        end
     end
 
     -- version=0 保留逐次检查；过场演员绕过版本快路径。
@@ -69,7 +81,7 @@ function Materials.new(equipment, capture_mesh)
         st.armor = new_slot(preset, options)
         local parts = equipment.parts(character)
         for index = 0, 4 do
-            apply_part(st.armor, index, parts and parts[index], preset, options)
+            apply_part(st.armor, st.initialized, index, parts and parts[index], preset, options)
         end
     end
 
@@ -80,9 +92,10 @@ function Materials.new(equipment, capture_mesh)
         if st and same(st.weapon, preset, options) then return end
         local slot = new_slot(preset, options)
         if st then st.weapon = slot end
+        local initialized = st and st.initialized or {}
         -- 武器表可缺少盾牌等首部件；不能用 ipairs 漏掉后面的攻击部件。
         for index = 1, 8 do
-            apply_part(slot, index - 1, parts[index], preset, options)
+            apply_part(slot, initialized, index - 1, parts[index], preset, options)
         end
     end
 

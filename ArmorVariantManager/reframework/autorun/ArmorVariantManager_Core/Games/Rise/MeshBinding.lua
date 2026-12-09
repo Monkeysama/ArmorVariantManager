@@ -28,9 +28,10 @@ function Binding.get(mesh)
     return entry
 end
 -- 先读后写，只对可操作材质应用调用方的可见性规则。
-function Binding.apply(mesh, data, operable, visibility)
+function Binding.apply(mesh, data, operable, visibility, initial)
     local entry=Binding.get(mesh)
-    if not entry then return false end
+    if not entry or entry.count==0 then return false end
+    local material_call=initial and SceneObject.call_immediate or SceneObject.call
     if data.mesh_enabled~=nil then
         local current=SceneObject.call(mesh,'get_Enabled')
         if current~=data.mesh_enabled then SceneObject.call(mesh,'set_Enabled',data.mesh_enabled) end
@@ -40,8 +41,8 @@ function Binding.apply(mesh, data, operable, visibility)
             local want=enabled
             if visibility then want=visibility(name,enabled) end
             for _,index in ipairs(entry.indices[name] or {}) do
-                if SceneObject.call(mesh,'getMaterialsEnable',index)~=want then
-                    SceneObject.call(mesh,'setMaterialsEnable',index,want)
+                if material_call(mesh,'getMaterialsEnable',index)~=want then
+                    material_call(mesh,'setMaterialsEnable',index,want)
                 end
             end
         end
