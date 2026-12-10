@@ -3,8 +3,8 @@ import { computed, shallowRef, watch } from 'vue';
 import { ElButton, ElInput } from '@reff/ui';
 import PaletteParameterRow from './PaletteParameterRow.vue';
 import MdfActions from './MdfActions.vue';
-import type { Translate } from './i18n';
-import type { MdfPlan, MdfSelection, MdfStatus, PaletteAction, PaletteParameter, PaletteParameters, PaletteSource, PaletteTarget, PaletteValue, PaletteValues } from './types';
+import { localized, type Translate } from './i18n';
+import type { MdfPlan, MdfSelection, MdfStatus, PaletteAction, PaletteParameter, PaletteParameters, PaletteProfileInfo, PaletteSource, PaletteTarget, PaletteValue, PaletteValues } from './types';
 
 const props = defineProps<{
   target: PaletteTarget;
@@ -19,17 +19,31 @@ const props = defineProps<{
   backupRevision: string;
   perform: (action: PaletteAction) => Promise<boolean>;
   t: Translate;
+  english?: boolean;
 }>();
 const emit = defineEmits<{ back: []; source: [source: PaletteSource] }>();
 const params = shallowRef<PaletteParameter[]>([]);
 const mdf = shallowRef<MdfStatus>();
+const profile = shallowRef<PaletteProfileInfo>();
+const profileTitle = computed(() => {
+  const titles = (Array.isArray(profile.value?.profiles) ? profile.value.profiles : [])
+    .map(item => localized(item.label, !!props.english) || item.id);
+  if (profile.value?.borrowed) titles.push(props.t('paletteBorrowed'));
+  return titles.join(' + ');
+});
+const profileErrors = computed(() => Array.isArray(profile.value?.errors) ? profile.value.errors : []);
 const mdfSelection = computed(() => ({ ...props.target, group: props.group, preset: props.preset }));
 const query = shallowRef('');
 const attempts = shallowRef(0);
 const loading = shallowRef(false);
 const error = shallowRef('');
 const filter = computed(() => query.value.trim().toLowerCase());
-function matches(param: PaletteParameter) { return param.name.toLowerCase().includes(filter.value); }
+// 搜索同时匹配参数名和映射写的含义。
+function matches(param: PaletteParameter) {
+  if (param.name.toLowerCase().includes(filter.value)) return true;
+  const meaning = param.meaning;
+  return !!meaning && [meaning.group, meaning.label].some(text => localized(text, !!props.english).toLowerCase().includes(filter.value));
+}
 const count = computed(() => params.value.filter(matches).length);
 
 watch([() => props.target, () => attempts.value, () => props.backupRevision], async ([target], [previousTarget], onCleanup) => {
@@ -37,6 +51,7 @@ watch([() => props.target, () => attempts.value, () => props.backupRevision], as
   onCleanup(() => { current = false; });
   if (target !== previousTarget || !params.value.length) {
     params.value = [];
+    profile.value = undefined;
     query.value = '';
     loading.value = true;
   }
@@ -46,6 +61,7 @@ watch([() => props.target, () => attempts.value, () => props.backupRevision], as
     if (current) {
       params.value = values.params;
       mdf.value = values.mdf;
+      profile.value = values.profile;
     }
   } catch (reason) {
     if (current) error.value = reason instanceof Error ? reason.message : String(reason);
@@ -84,6 +100,8 @@ async function undo() {
     </header>
     <MdfActions v-if="mdf && !loading" :selection="mdfSelection" :status="mdf" :edited="!!values && Object.keys(values).length > 0"
       :busy="busy" :plan="planMdf" :perform="perform" :t="t" @cleared="attempts++" />
+    <p v-if="!loading && profileTitle" class="palette-note">{{ t('paletteProfile') }}: {{ profileTitle }}</p>
+    <p v-if="!loading && profileErrors.length" class="palette-note" role="alert">{{ t('paletteProfileErrors') }}: {{ profileErrors.join(', ') }}</p>
     <p v-if="loading" class="palette-note" role="status">{{ t('paletteLoading') }}</p>
     <div v-else-if="error" class="palette-error" role="alert">
       <span>{{ error }}</span>
@@ -98,7 +116,7 @@ async function undo() {
       <div class="palette-scroll">
         <PaletteParameterRow v-for="param in params" v-show="matches(param)" :key="param.name" :param="param"
           :group="group" :preset="preset" :busy="busy" :override="values?.[param.name]"
-          :save="value => save(param.name, value)" :t="t" @source="emit('source', $event)" />
+          :save="value => save(param.name, value)" :t="t" :english="english" @source="emit('source', $event)" />
         <p v-if="!count" class="palette-note" role="status">{{ t('paletteNoMatches') }}</p>
       </div>
     </template>

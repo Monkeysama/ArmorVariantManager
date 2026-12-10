@@ -286,13 +286,16 @@ function applyCondition(request: ConditionAction) {
         ...(paletteSourceFixture && material === 'body_leather' ? {
           sources: Object.fromEntries(['x','y','z'].map(key => [key, { group: '身体颜色', preset: '黑 A' }])),
         } : {}) },
-      { name: 'Roughness', type: 'float', value: 0.3 },
+      { name: 'Roughness', type: 'float', value: 0.3, meaning: {
+        group: { zh: '表面', en: 'Surface' }, label: { zh: '粗糙度', en: 'Roughness' },
+        note: { zh: '粗糙度 = Roughness × NRRO.R。', en: 'Roughness = Roughness × NRRO.R.' }, min: 0, max: 1 } },
       { name: 'EmissiveIntensity', type: 'float', value: 1 },
     ] : null;
     const delay = slowPaletteRead ? 1200 : 80; slowPaletteRead = false;
     await wait(delay);
     entry.resolved = true; renderStatus();
     return { bodyId, part, material, params: parameters,
+      profile: { profiles: [{ id: 'wilds_common', label: { zh: '荒野通用参数', en: 'Wilds shared parameters' } }] },
       ...(mdfFixture && params.materialEditing === true ? { mdf: { status: 'ok', path: mdfPath } } : {}) };
   }
   if (!['monkeysama.avm.snapshot', 'monkeysama.avm.action', 'monkeysama.avm.documentation', 'monkeysama.avm.imports'].includes(method)) throw new Error(`Fixture: unknown method ${method}`);

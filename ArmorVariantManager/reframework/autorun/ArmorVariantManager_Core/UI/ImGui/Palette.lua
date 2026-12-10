@@ -33,6 +33,16 @@ function Editor.new(app)
         if changed then active.index, active.drafts, active.error = chosen, {}, nil end
         local param = active.params[active.index]
         if not param then return end
+        -- 材质映射写了含义时显示「分组 · 名称」，注释放在悬停提示里。
+        local meaning = param.meaning
+        if meaning then
+            local language = _G.__AVM_LANGUAGE == "en" and "en" or "zh"
+            local function pick(value) return value and (value[language] or value.en or value.zh) end
+            local group, label = pick(meaning.group), pick(meaning.label)
+            imgui.text_colored(group and label and group ~= label and (group .. " · " .. label) or label or group or "", 0xFFB0B0B0)
+            local note = pick(meaning.note) or pick(meaning.groupNote)
+            if note and imgui.is_item_hovered and imgui.set_tooltip and imgui.is_item_hovered() then imgui.set_tooltip(note) end
+        end
         local field = preset[Palette.FIELD]
         local part_values = type(field) == "table" and field[tostring(part)]
         local material_values = type(part_values) == "table" and part_values[material]
