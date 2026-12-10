@@ -62,22 +62,6 @@ function clash(a: string, b: string, key: string) {
   return !!x && !!y && ((x.on && y.off) || (x.off && y.on));
 }
 const groupIndex = computed(() => new Map((props.snapshot.groups ?? []).map((g, i) => [g.name, i])));
-// 组和组之间取值不同的重叠:below = 被下面的组覆盖,above = 覆盖上面的组
-const overlaps = computed(() => {
-  type Overlap = { name: string; label?: string; n: number };
-  const out: Record<string, { below: Overlap[]; above: Overlap[] }> = {};
-  const gs = props.snapshot.groups ?? [];
-  for (const [i, g] of gs.entries()) {
-    const below: Overlap[] = [], above: Overlap[] = [];
-    for (const [j, h] of gs.entries()) {
-      if (i === j) continue;
-      const n = Object.keys(writes.value[g.name] ?? {}).filter(k => clash(g.name, h.name, k)).length;
-      if (n) (j > i ? below : above).push({ name: h.name, label: h.label, n });
-    }
-    out[g.name] = { below, above };
-  }
-  return out;
-});
 // 这个选项在 key 上写的值,会被哪些更靠下的组写成相反的值
 function overriders(card: Card, values: Re4Values, key: string) {
   const v = values[key];
@@ -286,10 +270,6 @@ function nameTitle(card: Card, key: string) {
           <!-- 状态组的选项数、材质数不占标题栏(窄屏时挤掉名字),放在名字的悬停提示里 -->
           <span v-if="card.isBase" class="re4-muted re4-small">{{ t('baseCount', card.options.length) }}</span>
           <span v-if="card.fromState" class="re4-tag ok">{{ t('takenOverBy', stateName(card.fromState)) }}</span>
-          <template v-if="!card.isBase">
-            <span v-for="o in overlaps[card.name]?.below ?? []" :key="'b' + o.name" class="re4-tag bad" :title="t('overlapHint')">{{ t('overriddenBy', labelOf(o), o.n) }}</span>
-            <span v-for="o in overlaps[card.name]?.above ?? []" :key="'a' + o.name" class="re4-tag" :title="t('overlapHint')">{{ t('overrides', labelOf(o), o.n) }}</span>
-          </template>
         </span>
         <span class="re4-gacts">
           <!-- 选择方式:单选 / 复选(复选组各选项分别开关) -->
