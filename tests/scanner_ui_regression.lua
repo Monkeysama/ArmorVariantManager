@@ -107,6 +107,21 @@ scene.call = function() return { get_elements = function() return { object({ bad
 env.method_cache.Scene_findComponents = nil
 now = now + 1; assert(tick())
 assert(env.character_cache[tostring(valid_character)], "Dead app.Character must not prevent later valid entries")
+-- REFramework 的 get_elements() 允许按下标读取时才抛出原生包装异常。
+local function stale_first(valid)
+    return setmetatable({ [2] = valid }, {
+        __len = function() return 2 end,
+        __index = function(_, i) if i == 1 then error("sol_lua_push: not a managed object") end end
+    })
+end
+local live_app, live_preview = object(), object({ name = "SaveSelect_HunterXX" })
+env.preview_character_names[live_preview.name] = true
+scene.call = function() return { get_elements = function() return stale_first(live_app) end } end
+now = now + 1; assert(tick())
+assert(env.character_cache[tostring(live_app)], "A failed character lookup must not discard its siblings")
+batch(stale_first(live_preview)); assert(tick())
+assert(env.character_cache[tostring(live_preview)], "A stale transform index must not hide the next preview")
+assert(context_resets == 0 and not env.runtime_guard.suspended)
 batch({ good }); local old_reads = transform_reads
 scene_key = "scene-b"
 assert(not tick() and env.runtime_guard.suspended)

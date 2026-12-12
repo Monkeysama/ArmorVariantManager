@@ -122,8 +122,13 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         }
     end
 
-    -- 单个对象的生命周期不代表整个场景失效；异常由批次逐项捕获，继续扫描其他有效对象。
-    local function scan_transform_entry(transform)
+    -- get_elements() 的下标访问也可能因对象被销毁而抛错，必须在逐项 pcall 内取值。
+    local function scan_character_entry(characters, index)
+        update_cache_entry(characters[index])
+    end
+
+    local function scan_transform_entry(transforms, index)
+        local transform = transforms[index]
         if not transform or not sdk.is_managed_object(transform) then return false end
         local game_obj = safe_get_game_object(transform, "scanner_transform")
         if not game_obj then return false end
@@ -157,7 +162,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
                         local components = scene:call("findComponents(System.Type)", type_cache.app_character:get_runtime_type())
                         if components then
                             local list = components:get_elements()
-                            for _, char in ipairs(list) do pcall(update_cache_entry, char) end
+                            for i = 1, #list do pcall(scan_character_entry, list, i) end
                         end
                     end
                     -- 2. 开始 via.Transform 扫描 (分帧处理)
@@ -199,7 +204,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
             if limit > scanner.count then limit = scanner.count end
             local failures = 0
             for i = scanner.index, limit do
-                local ok, valid = pcall(scan_transform_entry, scanner.transforms[i])
+                local ok, valid = pcall(scan_transform_entry, scanner.transforms, i)
                 if not ok or not valid then
                     failures = failures + 1
                     if failures >= 8 then
