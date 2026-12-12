@@ -1,0 +1,3478 @@
+{
+ "format": 1,
+ "id": "wilds_common",
+ "dictionary": true,
+ "source": "tools/gen_wilds_common.py (Base_Equip / VFXwe shader traces and MMTR notes)",
+ "label": {
+  "zh": "荒野通用参数",
+  "en": "Wilds shared parameters"
+ },
+ "sections": [
+  {
+   "id": "base",
+   "label": {
+    "zh": "基础",
+    "en": "Base"
+   }
+  },
+  {
+   "id": "alpha",
+   "label": {
+    "zh": "透明",
+    "en": "Opacity"
+   }
+  },
+  {
+   "id": "light",
+   "label": {
+    "zh": "透光与遮蔽",
+    "en": "Translucency and occlusion"
+   }
+  },
+  {
+   "id": "emit",
+   "label": {
+    "zh": "自发光",
+    "en": "Emission"
+   }
+  },
+  {
+   "id": "detail",
+   "label": {
+    "zh": "细节层",
+    "en": "Detail layers"
+   }
+  },
+  {
+   "id": "colorlayer",
+   "label": {
+    "zh": "颜色层",
+    "en": "Colour layers"
+   }
+  },
+  {
+   "id": "fx",
+   "label": {
+    "zh": "薄膜、绒光与假折射",
+    "en": "Film, fuzz and fake refraction"
+   }
+  },
+  {
+   "id": "multiblend",
+   "label": {
+    "zh": "MultiBlend",
+    "en": "MultiBlend"
+   }
+  },
+  {
+   "id": "skin",
+   "label": {
+    "zh": "皮肤",
+    "en": "Skin"
+   }
+  },
+  {
+   "id": "hair",
+   "label": {
+    "zh": "头发",
+    "en": "Hair"
+   }
+  },
+  {
+   "id": "fur",
+   "label": {
+    "zh": "壳层毛皮",
+    "en": "Shell fur"
+   }
+  },
+  {
+   "id": "engine",
+   "label": {
+    "zh": "引擎与运行时",
+    "en": "Engine and runtime"
+   }
+  }
+ ],
+ "groups": [
+  {
+   "id": "base_surface",
+   "section": "base",
+   "label": {
+    "zh": "表面",
+    "en": "Surface"
+   },
+   "params": [
+    {
+     "param": "ColorParam",
+     "kind": "color",
+     "label": {
+      "zh": "底色乘数",
+      "en": "Base colour multiplier"
+     },
+     "note": {
+      "zh": "RGB 乘底色贴图；A 乘进透明度。",
+      "en": "RGB multiplies the base colour map; A multiplies opacity."
+     },
+     "channels": "rgba"
+    },
+    {
+     "param": "RoughnessParam",
+     "kind": "粗糙度 = RoughnessParam × NRRO.R。用 Null NRRO 时约为 RoughnessParam × 0.5。",
+     "label": {
+      "zh": "粗糙度",
+      "en": "Roughness"
+     },
+     "note": {
+      "zh": "Roughness = RoughnessParam × NRRO.R; about RoughnessParam × 0.5 with a null NRRO.",
+      "en": ""
+     }
+    },
+    {
+     "param": "MetalParam",
+     "kind": "金属度 = MetalParam × (1 − BaseDielectricMap.A)。A 越高越不像金属；为 0 时整个材质都不是金属。SkinEdit 不使用 MetalParam，它的 BaseDielectricMap.A 是 SkinMap 权重。",
+     "label": {
+      "zh": "金属度",
+      "en": "Metalness"
+     },
+     "note": {
+      "zh": "Metalness = MetalParam × (1 − BaseDielectricMap.A). Higher A is less metallic; 0 makes the whole material dielectric. SkinEdit ignores MetalParam; there BaseDielectricMap.A weights the SkinMap.",
+      "en": ""
+     }
+    },
+    {
+     "param": "ChangeUV",
+     "kind": "bool",
+     "label": {
+      "zh": "底色等改用第二套 UV",
+      "en": "Base maps on UV2"
+     },
+     "note": {
+      "zh": "大于 0 时底色、NRRO、ATOS 改用第二套 UV 采样。",
+      "en": "Above 0 the base colour, NRRO and ATOS maps sample the second UV set."
+     }
+    },
+    {
+     "param": "BackFaceFlipNormal",
+     "kind": "bool",
+     "label": {
+      "zh": "背面翻转法线",
+      "en": "Flip back-face normal"
+     },
+     "note": {
+      "zh": "背面的着色法线取反，双面材质的背面受光方向正确。只在有光照时可见。",
+      "en": "Negates the shading normal on back faces so two-sided materials light correctly from behind. Visible only under lighting."
+     }
+    }
+   ]
+  },
+  {
+   "id": "alpha",
+   "section": "alpha",
+   "label": {
+    "zh": "透明度",
+    "en": "Opacity"
+   },
+   "params": [
+    {
+     "param": "AlphaAdjust",
+     "kind": "透明度 = lerp(saturate(2R − 1), saturate(2R), AlphaAdjust) × ColorParam.a，R 为 ATOS.R。0.5 时等于原值；0 时 R 低于 0.5 处全透明；1 时 R 高于 0.5 处全不透明。",
+     "label": {
+      "zh": "透明度对比",
+      "en": "Opacity contrast"
+     },
+     "note": {
+      "zh": "Opacity = lerp(saturate(2R − 1), saturate(2R), AlphaAdjust) × ColorParam.a with R = ATOS.R. 0.5 keeps R; 0 clears everything below 0.5; 1 makes everything above 0.5 opaque.",
+      "en": ""
+     }
+    },
+    {
+     "param": "AlphaTest_Ref",
+     "kind": "透明度低于该值的像素被裁掉。",
+     "label": {
+      "zh": "裁剪阈值",
+      "en": "Alpha test threshold"
+     },
+     "note": {
+      "zh": "Pixels with opacity below this value are cut.",
+      "en": ""
+     }
+    },
+    {
+     "param": "UseTempDither",
+     "kind": "bool",
+     "label": {
+      "zh": "时域抖动透明",
+      "en": "Temporal dither opacity"
+     },
+     "note": {
+      "zh": "大于 0 时不按阈值裁剪，改为抖动：像素保留的概率约等于透明度，AlphaTest_Ref 不起作用。",
+      "en": "Above 0 opacity becomes dithering instead of a threshold: a pixel stays with a probability close to its opacity, and AlphaTest_Ref is ignored."
+     }
+    },
+    {
+     "param": "DitherShift",
+     "kind": "float",
+     "label": {
+      "zh": "抖动偏移",
+      "en": "Dither shift"
+     },
+     "note": {
+      "zh": "抖动图案的偏移，由引擎使用。",
+      "en": "Offset of the dither pattern, used by the engine."
+     },
+     "tier": "more"
+    }
+   ]
+  },
+  {
+   "id": "ao",
+   "section": "light",
+   "label": {
+    "zh": "AO",
+    "en": "Ambient occlusion"
+   },
+   "params": [
+    {
+     "param": "OcclusionParam",
+     "kind": "AO = 1 − OcclusionParam × (1 − min(NRRO.B, ATOS.B))。0 时不起作用，常见值 1；大于 1 时暗处可能全黑。AO 只压暗环境光。",
+     "label": {
+      "zh": "AO 强度",
+      "en": "AO strength"
+     },
+     "note": {
+      "zh": "AO = 1 − OcclusionParam × (1 − min(NRRO.B, ATOS.B)). 0 turns it off, 1 is usual; above 1 dark areas can go fully black. AO darkens ambient light only.",
+      "en": ""
+     }
+    },
+    {
+     "param": "UseAOSecondaryUV",
+     "kind": "bool",
+     "label": {
+      "zh": "AO 用第二套 UV",
+      "en": "AO on UV2"
+     },
+     "note": {
+      "zh": "1 时 NRRO.B 与 ATOS.B 的 AO 改用第二套 UV 采样。AO 画在第一套 UV 上时设为 0。",
+      "en": "1 samples the AO in NRRO.B and ATOS.B on the second UV set. Keep 0 when the AO is on the first UV set."
+     }
+    },
+    {
+     "param": "AO_to_Cavity",
+     "kind": "大于 0 时由 AO 另算一项遮蔽 smoothstep(0, AO_to_Cavity / 8, AO) 写入 GBuffer，用于压暗缝隙中的反射。",
+     "label": {
+      "zh": "AO 转缝隙遮蔽",
+      "en": "AO to cavity"
+     },
+     "note": {
+      "zh": "Above 0 a second occlusion smoothstep(0, AO_to_Cavity / 8, AO) goes to the GBuffer and darkens reflections in crevices.",
+      "en": ""
+     },
+     "tier": "more"
+    },
+    {
+     "param": "HorizonFade",
+     "kind": "按反射方向与几何表面的夹角压暗反射，减少法线贴图造成的穿出表面的反射。",
+     "label": {
+      "zh": "反射地平线衰减",
+      "en": "Horizon fade"
+     },
+     "note": {
+      "zh": "Darkens reflections that point below the geometric surface, which normal maps can cause.",
+      "en": ""
+     },
+     "tier": "more"
+    }
+   ]
+  },
+  {
+   "id": "translucent",
+   "section": "light",
+   "label": {
+    "zh": "透光与 SSS",
+    "en": "Translucency and SSS"
+   },
+   "params": [
+    {
+     "param": "TranslucentParam",
+     "kind": "float",
+     "label": {
+      "zh": "透光强度",
+      "en": "Translucency"
+     },
+     "note": {
+      "zh": "乘 ATOS.G。ATOS.G 为 0 处不透光。",
+      "en": "Multiplies ATOS.G; no translucency where ATOS.G is 0."
+     }
+    },
+    {
+     "param": "Use_RimTranslucent",
+     "kind": "bool",
+     "label": {
+      "zh": "边缘透光",
+      "en": "Rim translucency"
+     },
+     "note": {
+      "zh": "开启后透光量乘 (1 − |N·V|)^RimTrasnlucent_Power，只在边缘透光。",
+      "en": "Multiplies translucency by (1 − |N·V|)^RimTrasnlucent_Power so only the rim lets light through."
+     }
+    },
+    {
+     "param": "RimTrasnlucent_Power",
+     "kind": "float",
+     "label": {
+      "zh": "边缘透光指数",
+      "en": "Rim translucency power"
+     },
+     "note": {
+      "zh": "越大透光越集中在边缘。",
+      "en": "Higher values keep translucency closer to the rim."
+     }
+    },
+    {
+     "param": "RimTranslucent_NormalBlend",
+     "kind": "计算边缘时几何法线与着色法线的混合：0 用几何法线，1 用法线贴图后的法线。",
+     "label": {
+      "zh": "边缘透光法线混合",
+      "en": "Rim translucency normal blend"
+     },
+     "note": {
+      "zh": "Normal used for the rim: 0 geometry normal, 1 the normal-mapped normal.",
+      "en": ""
+     }
+    },
+    {
+     "param": "Use_AntiTranslucent_Diffuse",
+     "kind": "bool",
+     "label": {
+      "zh": "透光补偿底色",
+      "en": "Translucency diffuse compensation"
+     },
+     "note": {
+      "zh": "按透光量提亮底色（底色 / (0.78 − 0.23 × 粗糙度)），抵消透光造成的变暗。",
+      "en": "Brightens the base colour by the translucency amount (base / (0.78 − 0.23 × roughness)) to offset the darkening translucency causes."
+     }
+    },
+    {
+     "param": "SSSParam",
+     "kind": "float",
+     "label": {
+      "zh": "SSS 强度",
+      "en": "SSS strength"
+     },
+     "note": {
+      "zh": "乘 ATOS.A，抬亮暗面；为 0 时暗面更暗。",
+      "en": "Multiplies ATOS.A and lifts the shadowed side; 0 makes it darker."
+     }
+    },
+    {
+     "param": "SSSProfile",
+     "kind": "float",
+     "label": {
+      "zh": "SSS 配置",
+      "en": "SSS profile"
+     },
+     "note": {
+      "zh": "使用的次表面散射配置编号。",
+      "en": "Index of the subsurface scattering profile used."
+     },
+     "tier": "more"
+    }
+   ]
+  },
+  {
+   "id": "emit_main",
+   "section": "emit",
+   "label": {
+    "zh": "自发光",
+    "en": "Emission"
+   },
+   "params": [
+    {
+     "param": "Emissive_Color",
+     "kind": "color",
+     "label": {
+      "zh": "自发光颜色",
+      "en": "Emission colour"
+     },
+     "note": {
+      "zh": "乘 EmissiveMap，用来给自发光调色。A 小于 1 时作为底色转自发光的亮度阈值。",
+      "en": "Multiplies EmissiveMap to tint the emission. Below 1, A is the brightness threshold for base colour to emission."
+     },
+     "channels": "rgba"
+    },
+    {
+     "param": "Emissive_Intensity",
+     "kind": "自发光 = EmissiveMap × Emissive_Color × Emissive_Intensity × 2^Emissive_Power。",
+     "label": {
+      "zh": "自发光强度",
+      "en": "Emission intensity"
+     },
+     "note": {
+      "zh": "Emission = EmissiveMap × Emissive_Color × Emissive_Intensity × 2^Emissive_Power.",
+      "en": ""
+     }
+    },
+    {
+     "param": "Emissive_Power",
+     "kind": "以 2 为底的指数：1 为 ×2，7.5 约为 ×181。",
+     "label": {
+      "zh": "自发光指数",
+      "en": "Emission power"
+     },
+     "note": {
+      "zh": "Power of two: 1 is ×2, 7.5 is about ×181.",
+      "en": ""
+     }
+    },
+    {
+     "param": "UseCounterExposureEmit",
+     "kind": "bool",
+     "label": {
+      "zh": "抵消曝光",
+      "en": "Counter exposure"
+     },
+     "note": {
+      "zh": "0 时自发光随自动曝光变化，暗处显亮、亮处不显；1 时除以曝光，明暗场景中亮度基本不变。",
+      "en": "0 lets the emission follow auto exposure, bright in the dark and faint in daylight; 1 divides by exposure so it looks the same everywhere."
+     }
+    },
+    {
+     "param": "CounterExposureEmit_Blend",
+     "kind": "按 6 次方生效：1 完全抵消，0.75 只抵消约 18%。",
+     "label": {
+      "zh": "抵消曝光比例",
+      "en": "Counter exposure blend"
+     },
+     "note": {
+      "zh": "Applied to the 6th power: 1 cancels exposure fully, 0.75 only about 18%.",
+      "en": ""
+     }
+    }
+   ]
+  },
+  {
+   "id": "emit_anim",
+   "section": "emit",
+   "label": {
+    "zh": "呼吸与流动发光",
+    "en": "Pulsing and moving emission"
+   },
+   "params": [
+    {
+     "param": "AnimEmit_Min",
+     "kind": "亮度在 ×AnimEmit_Min 与 ×1 之间往复。1 关闭呼吸；0 时最暗处完全不发光。",
+     "label": {
+      "zh": "呼吸最暗倍率",
+      "en": "Pulse minimum"
+     },
+     "note": {
+      "zh": "Brightness cycles between ×AnimEmit_Min and ×1. 1 turns pulsing off; 0 goes fully dark at the low point.",
+      "en": ""
+     }
+    },
+    {
+     "param": "AnimEmit_Speed",
+     "kind": "float",
+     "label": {
+      "zh": "呼吸速度",
+      "en": "Pulse speed"
+     }
+    },
+    {
+     "param": "UseWaveEmit",
+     "kind": "bool",
+     "label": {
+      "zh": "呼吸带相位",
+      "en": "Pulse phase from FxMap"
+     },
+     "note": {
+      "zh": "1 时按 FxMap.B 给各处的呼吸加相位差（乘 AnimEmitWave），亮度像波一样移动。",
+      "en": "1 offsets the pulse phase by FxMap.B (times AnimEmitWave) so the brightness travels like a wave."
+     }
+    },
+    {
+     "param": "AnimEmitWave",
+     "kind": "float",
+     "label": {
+      "zh": "呼吸相位倍率",
+      "en": "Pulse phase scale"
+     }
+    },
+    {
+     "param": "Use_MoveEmit",
+     "kind": "bool",
+     "label": {
+      "zh": "移动发光",
+      "en": "Moving emission"
+     },
+     "note": {
+      "zh": "大于 0 时改用移动发光代替呼吸：按 FxMap.B 的分布显示一条亮带。",
+      "en": "Above 0 replaces pulsing with a moving band of light along the FxMap.B gradient."
+     }
+    },
+    {
+     "param": "MoveEmit",
+     "kind": "float",
+     "label": {
+      "zh": "亮带位置",
+      "en": "Band position"
+     },
+     "note": {
+      "zh": "0～1，亮带沿 FxMap.B 推进的位置。",
+      "en": "0–1, where the band sits along FxMap.B."
+     }
+    },
+    {
+     "param": "MoveEmit_Width",
+     "kind": "float",
+     "label": {
+      "zh": "亮带宽度",
+      "en": "Band width"
+     }
+    },
+    {
+     "param": "Use_WaveMove",
+     "kind": "bool",
+     "label": {
+      "zh": "亮带改为波形",
+      "en": "Wave band"
+     },
+     "note": {
+      "zh": "1 时亮带改为余弦波形 (0.5 + 0.5 cos((MoveEmit + FxMap.B) / 宽度))³，重复出现。",
+      "en": "1 makes the band a repeating cosine wave (0.5 + 0.5 cos((MoveEmit + FxMap.B) / width))³."
+     }
+    }
+   ]
+  },
+  {
+   "id": "emit_basecolor",
+   "section": "emit",
+   "label": {
+    "zh": "底色转自发光",
+    "en": "Base colour to emission"
+   },
+   "params": [
+    {
+     "param": "Use_Basecolor_to_Emissive",
+     "kind": "bool",
+     "label": {
+      "zh": "底色转自发光",
+      "en": "Base colour to emission"
+     },
+     "note": {
+      "zh": "开启后按 EmissiveMap × Emissive_Color 的最大分量 r，把底色 × r 作为自发光，底色相应变暗。",
+      "en": "Uses r, the largest component of EmissiveMap × Emissive_Color: the emission becomes base colour × r and the base colour darkens by the same amount."
+     }
+    },
+    {
+     "param": "Fix_BaseColor_to_Emissive",
+     "kind": "bool",
+     "label": {
+      "zh": "保留底色",
+      "en": "Keep base colour"
+     },
+     "note": {
+      "zh": "旧版模板（.240906211）中为 1 时底色不变暗；新版模板总是变暗，此项不起作用。",
+      "en": "In the older .240906211 masters 1 keeps the base colour; newer masters always darken it and ignore this."
+     },
+     "tier": "more"
+    },
+    {
+     "param": "Use_Basecolor_Mask",
+     "kind": "bool",
+     "label": {
+      "zh": "按底色亮度遮罩",
+      "en": "Base colour mask"
+     },
+     "note": {
+      "zh": "开启后转自发光的量再乘 smoothstep((底色最大分量 − Min) / (Max − Min))，只让亮的底色发光。",
+      "en": "Scales the converted amount by smoothstep((max base component − Min) / (Max − Min)) so only bright base colour glows."
+     }
+    },
+    {
+     "param": "Basecolor_Mask_Min",
+     "kind": "float",
+     "label": {
+      "zh": "亮度遮罩下限",
+      "en": "Mask minimum"
+     }
+    },
+    {
+     "param": "Basecolor_Mask_Max",
+     "kind": "float",
+     "label": {
+      "zh": "亮度遮罩上限",
+      "en": "Mask maximum"
+     }
+    }
+   ]
+  },
+  {
+   "id": "detail_global",
+   "section": "detail",
+   "label": {
+    "zh": "细节层总控",
+    "en": "Detail controls"
+   },
+   "params": [
+    {
+     "param": "UseDetail",
+     "kind": "bool",
+     "label": {
+      "zh": "细节层总开关",
+      "en": "Detail layers on"
+     },
+     "note": {
+      "zh": "细节层用 Detail_ALBD / Detail_NRRH 贴图在 DetailMaskMap 的 R、G、B、A 四个通道遮罩的区域上叠加细节底色、粗糙度、金属度与法线。",
+      "en": "Detail layers lay Detail_ALBD / Detail_NRRH maps over the areas masked by the R, G, B and A channels of DetailMaskMap: colour, roughness, metalness and normal."
+     }
+    },
+    {
+     "param": "ModulateColor",
+     "kind": "bool",
+     "label": {
+      "zh": "细节色调制底色",
+      "en": "Modulate base colour"
+     },
+     "note": {
+      "zh": "1 时 R、G、B 层的结果以 2 × 底色 × 细节 叠加（0.5 灰不改变底色）；0 时直接替换。A 层总是替换。",
+      "en": "1 applies the R, G and B layers as 2 × base × detail (mid grey keeps the base); 0 replaces. The A layer always replaces."
+     }
+    },
+    {
+     "param": "useOPM",
+     "kind": "bool",
+     "label": {
+      "zh": "遮罩参与阈值",
+      "en": "Mask in threshold"
+     },
+     "note": {
+      "zh": "1 时遮罩先乘进覆盖度再与 DetailAlphaRef 比较，边缘随遮罩变化；0 时比较后再乘遮罩。",
+      "en": "1 multiplies the mask into the coverage before the DetailAlphaRef test, so edges follow the mask; 0 applies the mask after the test."
+     }
+    },
+    {
+     "param": "Use_SecodaryUV_DetailMask",
+     "kind": "bool",
+     "label": {
+      "zh": "细节遮罩用第二套 UV",
+      "en": "Detail mask on UV2"
+     },
+     "note": {
+      "zh": "大于 0 时 DetailMaskMap 用第二套 UV 采样。",
+      "en": "Above 0 DetailMaskMap samples the second UV set."
+     }
+    }
+   ]
+  },
+  {
+   "id": "detail_R",
+   "section": "detail",
+   "label": {
+    "zh": "细节层 R",
+    "en": "Detail layer R"
+   },
+   "params": [
+    {
+     "param": "Use_R",
+     "kind": "bool",
+     "label": {
+      "zh": "开关",
+      "en": "On"
+     },
+     "note": {
+      "zh": "遮罩为 DetailMaskMap.R；不用细节层时设为 0。",
+      "en": "Masked by DetailMaskMap.R; set 0 when the layer is unused."
+     }
+    },
+    {
+     "param": "DetailTile_R",
+     "kind": "float",
+     "label": {
+      "zh": "平铺",
+      "en": "Tiling"
+     },
+     "note": {
+      "zh": "细节贴图的平铺次数（乘第一套 UV）。",
+      "en": "Tiling of the detail maps on the first UV set."
+     }
+    },
+    {
+     "param": "UseFlip_R",
+     "kind": "bool",
+     "label": {
+      "zh": "交换 UV",
+      "en": "Swap UV"
+     },
+     "note": {
+      "zh": "1 时交换 UV 的 X、Y，细节方向转 90°。",
+      "en": "1 swaps U and V, turning the detail 90°."
+     }
+    },
+    {
+     "param": "UseUV_ScaleOffset_R",
+     "kind": "bool",
+     "label": {
+      "zh": "使用 UV 缩放偏移",
+      "en": "Use UV scale offset"
+     },
+     "note": {
+      "zh": "开启后再乘 UV_ScaleOffset_R。",
+      "en": "Applies UV_ScaleOffset_R on top of the tiling."
+     }
+    },
+    {
+     "param": "UV_ScaleOffset_R",
+     "kind": "vec",
+     "label": {
+      "zh": "UV 缩放偏移",
+      "en": "UV scale offset"
+     },
+     "labels": {
+      "zh": [
+       "缩放 U",
+       "缩放 V",
+       "偏移 U",
+       "偏移 V"
+      ],
+      "en": [
+       "Scale U",
+       "Scale V",
+       "Offset U",
+       "Offset V"
+      ]
+     }
+    },
+    {
+     "param": "Detail_Color_R",
+     "kind": "color",
+     "label": {
+      "zh": "细节颜色",
+      "en": "Detail colour"
+     },
+     "note": {
+      "zh": "细节底色 = (2 × RGB × √Detail_ALBD)²，A 为对底色的混合量。",
+      "en": "Detail colour = (2 × RGB × √Detail_ALBD)²; A is how much it covers the base colour."
+     },
+     "channels": "rgba"
+    },
+    {
+     "param": "Detail_Roughness_R",
+     "kind": "float",
+     "label": {
+      "zh": "细节粗糙度",
+      "en": "Detail roughness"
+     },
+     "note": {
+      "zh": "细节粗糙度 = 2 × Detail_NRRH.R × 此值。",
+      "en": "Detail roughness = 2 × Detail_NRRH.R × this value."
+     }
+    },
+    {
+     "param": "Detail_Roughness_Blend_R",
+     "kind": "float",
+     "label": {
+      "zh": "粗糙度混合",
+      "en": "Roughness blend"
+     },
+     "note": {
+      "zh": "细节粗糙度对原粗糙度的混合量。",
+      "en": "How much the detail roughness replaces the base roughness."
+     }
+    },
+    {
+     "param": "Detail_Metal_R",
+     "kind": "float",
+     "label": {
+      "zh": "细节金属度",
+      "en": "Detail metalness"
+     },
+     "note": {
+      "zh": "细节金属度 = 2 × (1 − Detail_ALBD.A) × 此值。",
+      "en": "Detail metalness = 2 × (1 − Detail_ALBD.A) × this value."
+     }
+    },
+    {
+     "param": "DetailNormal_R",
+     "kind": "float",
+     "label": {
+      "zh": "细节法线强度",
+      "en": "Detail normal strength"
+     }
+    },
+    {
+     "param": "UseThrough_Normal_R",
+     "kind": "bool",
+     "label": {
+      "zh": "叠加法线",
+      "en": "Add to normal"
+     },
+     "note": {
+      "zh": "1 时细节法线叠在下层法线上；0 时替换下层法线。",
+      "en": "1 adds the detail normal to the normal below; 0 replaces it."
+     }
+    },
+    {
+     "param": "UseOpacity_R",
+     "kind": "bool",
+     "label": {
+      "zh": "按高度覆盖",
+      "en": "Height coverage"
+     },
+     "note": {
+      "zh": "1 时以 Detail_NRRH.B（高度 / 覆盖）作为该层的覆盖度。",
+      "en": "1 uses Detail_NRRH.B (height or coverage) as this layer's coverage."
+     }
+    },
+    {
+     "param": "PrevHeight_R",
+     "kind": "float",
+     "label": {
+      "zh": "与下层比高度",
+      "en": "Height against lower layers"
+     },
+     "note": {
+      "zh": "大于 0 时按下层累积的高度裁掉被盖住的部分，做出高度混合。",
+      "en": "Above 0 cuts this layer where the accumulated height of the layers below is higher, for height blending."
+     }
+    },
+    {
+     "param": "DetailAlphaRef_R",
+     "kind": "float",
+     "label": {
+      "zh": "覆盖阈值",
+      "en": "Coverage threshold"
+     },
+     "note": {
+      "zh": "覆盖度与此值比较决定该层出现的范围，越大覆盖越多。",
+      "en": "Coverage is compared with this value; higher shows more of the layer."
+     }
+    },
+    {
+     "param": "DetailAlphaWidth_R",
+     "kind": "float",
+     "label": {
+      "zh": "边缘柔和",
+      "en": "Edge softness"
+     },
+     "note": {
+      "zh": "阈值过渡的宽度，0 为硬边。",
+      "en": "Width of the threshold transition; 0 is a hard edge."
+     }
+    }
+   ]
+  },
+  {
+   "id": "detail_G",
+   "section": "detail",
+   "label": {
+    "zh": "细节层 G",
+    "en": "Detail layer G"
+   },
+   "params": [
+    {
+     "param": "Use_G",
+     "kind": "bool",
+     "label": {
+      "zh": "开关",
+      "en": "On"
+     },
+     "note": {
+      "zh": "遮罩为 DetailMaskMap.G；不用细节层时设为 0。",
+      "en": "Masked by DetailMaskMap.G; set 0 when the layer is unused."
+     }
+    },
+    {
+     "param": "DetailTile_G",
+     "kind": "float",
+     "label": {
+      "zh": "平铺",
+      "en": "Tiling"
+     },
+     "note": {
+      "zh": "细节贴图的平铺次数（乘第一套 UV）。",
+      "en": "Tiling of the detail maps on the first UV set."
+     }
+    },
+    {
+     "param": "UseFlip_G",
+     "kind": "bool",
+     "label": {
+      "zh": "交换 UV",
+      "en": "Swap UV"
+     },
+     "note": {
+      "zh": "1 时交换 UV 的 X、Y，细节方向转 90°。",
+      "en": "1 swaps U and V, turning the detail 90°."
+     }
+    },
+    {
+     "param": "UseUV_ScaleOffset_G",
+     "kind": "bool",
+     "label": {
+      "zh": "使用 UV 缩放偏移",
+      "en": "Use UV scale offset"
+     },
+     "note": {
+      "zh": "开启后再乘 UV_ScaleOffset_G。",
+      "en": "Applies UV_ScaleOffset_G on top of the tiling."
+     }
+    },
+    {
+     "param": "UV_ScaleOffset_G",
+     "kind": "vec",
+     "label": {
+      "zh": "UV 缩放偏移",
+      "en": "UV scale offset"
+     },
+     "labels": {
+      "zh": [
+       "缩放 U",
+       "缩放 V",
+       "偏移 U",
+       "偏移 V"
+      ],
+      "en": [
+       "Scale U",
+       "Scale V",
+       "Offset U",
+       "Offset V"
+      ]
+     }
+    },
+    {
+     "param": "Detail_Color_G",
+     "kind": "color",
+     "label": {
+      "zh": "细节颜色",
+      "en": "Detail colour"
+     },
+     "note": {
+      "zh": "细节底色 = (2 × RGB × √Detail_ALBD)²，A 为对底色的混合量。",
+      "en": "Detail colour = (2 × RGB × √Detail_ALBD)²; A is how much it covers the base colour."
+     },
+     "channels": "rgba"
+    },
+    {
+     "param": "Detail_Roughness_G",
+     "kind": "float",
+     "label": {
+      "zh": "细节粗糙度",
+      "en": "Detail roughness"
+     },
+     "note": {
+      "zh": "细节粗糙度 = 2 × Detail_NRRH.R × 此值。",
+      "en": "Detail roughness = 2 × Detail_NRRH.R × this value."
+     }
+    },
+    {
+     "param": "Detail_Roughness_Blend_G",
+     "kind": "float",
+     "label": {
+      "zh": "粗糙度混合",
+      "en": "Roughness blend"
+     },
+     "note": {
+      "zh": "细节粗糙度对原粗糙度的混合量。",
+      "en": "How much the detail roughness replaces the base roughness."
+     }
+    },
+    {
+     "param": "Detail_Metal_G",
+     "kind": "float",
+     "label": {
+      "zh": "细节金属度",
+      "en": "Detail metalness"
+     },
+     "note": {
+      "zh": "细节金属度 = 2 × (1 − Detail_ALBD.A) × 此值。",
+      "en": "Detail metalness = 2 × (1 − Detail_ALBD.A) × this value."
+     }
+    },
+    {
+     "param": "DetailNormal_G",
+     "kind": "float",
+     "label": {
+      "zh": "细节法线强度",
+      "en": "Detail normal strength"
+     }
+    },
+    {
+     "param": "UseThrough_Normal_G",
+     "kind": "bool",
+     "label": {
+      "zh": "叠加法线",
+      "en": "Add to normal"
+     },
+     "note": {
+      "zh": "1 时细节法线叠在下层法线上；0 时替换下层法线。",
+      "en": "1 adds the detail normal to the normal below; 0 replaces it."
+     }
+    },
+    {
+     "param": "UseOpacity_G",
+     "kind": "bool",
+     "label": {
+      "zh": "按高度覆盖",
+      "en": "Height coverage"
+     },
+     "note": {
+      "zh": "1 时以 Detail_NRRH.B（高度 / 覆盖）作为该层的覆盖度。",
+      "en": "1 uses Detail_NRRH.B (height or coverage) as this layer's coverage."
+     }
+    },
+    {
+     "param": "PrevHeight_G",
+     "kind": "float",
+     "label": {
+      "zh": "与下层比高度",
+      "en": "Height against lower layers"
+     },
+     "note": {
+      "zh": "大于 0 时按下层累积的高度裁掉被盖住的部分，做出高度混合。",
+      "en": "Above 0 cuts this layer where the accumulated height of the layers below is higher, for height blending."
+     }
+    },
+    {
+     "param": "DetailAlphaRef_G",
+     "kind": "float",
+     "label": {
+      "zh": "覆盖阈值",
+      "en": "Coverage threshold"
+     },
+     "note": {
+      "zh": "覆盖度与此值比较决定该层出现的范围，越大覆盖越多。",
+      "en": "Coverage is compared with this value; higher shows more of the layer."
+     }
+    },
+    {
+     "param": "DetailAlphaWidth_G",
+     "kind": "float",
+     "label": {
+      "zh": "边缘柔和",
+      "en": "Edge softness"
+     },
+     "note": {
+      "zh": "阈值过渡的宽度，0 为硬边。",
+      "en": "Width of the threshold transition; 0 is a hard edge."
+     }
+    }
+   ]
+  },
+  {
+   "id": "detail_B",
+   "section": "detail",
+   "label": {
+    "zh": "细节层 B",
+    "en": "Detail layer B"
+   },
+   "params": [
+    {
+     "param": "Use_B",
+     "kind": "bool",
+     "label": {
+      "zh": "开关",
+      "en": "On"
+     },
+     "note": {
+      "zh": "遮罩为 DetailMaskMap.B；不用细节层时设为 0。",
+      "en": "Masked by DetailMaskMap.B; set 0 when the layer is unused."
+     }
+    },
+    {
+     "param": "DetailTile_B",
+     "kind": "float",
+     "label": {
+      "zh": "平铺",
+      "en": "Tiling"
+     },
+     "note": {
+      "zh": "细节贴图的平铺次数（乘第一套 UV）。",
+      "en": "Tiling of the detail maps on the first UV set."
+     }
+    },
+    {
+     "param": "UseFlip_B",
+     "kind": "bool",
+     "label": {
+      "zh": "交换 UV",
+      "en": "Swap UV"
+     },
+     "note": {
+      "zh": "1 时交换 UV 的 X、Y，细节方向转 90°。",
+      "en": "1 swaps U and V, turning the detail 90°."
+     }
+    },
+    {
+     "param": "UseUV_ScaleOffset_B",
+     "kind": "bool",
+     "label": {
+      "zh": "使用 UV 缩放偏移",
+      "en": "Use UV scale offset"
+     },
+     "note": {
+      "zh": "开启后再乘 UV_ScaleOffset_B。",
+      "en": "Applies UV_ScaleOffset_B on top of the tiling."
+     }
+    },
+    {
+     "param": "UV_ScaleOffset_B",
+     "kind": "vec",
+     "label": {
+      "zh": "UV 缩放偏移",
+      "en": "UV scale offset"
+     },
+     "labels": {
+      "zh": [
+       "缩放 U",
+       "缩放 V",
+       "偏移 U",
+       "偏移 V"
+      ],
+      "en": [
+       "Scale U",
+       "Scale V",
+       "Offset U",
+       "Offset V"
+      ]
+     }
+    },
+    {
+     "param": "Detail_Color_B",
+     "kind": "color",
+     "label": {
+      "zh": "细节颜色",
+      "en": "Detail colour"
+     },
+     "note": {
+      "zh": "细节底色 = (2 × RGB × √Detail_ALBD)²，A 为对底色的混合量。",
+      "en": "Detail colour = (2 × RGB × √Detail_ALBD)²; A is how much it covers the base colour."
+     },
+     "channels": "rgba"
+    },
+    {
+     "param": "Detail_Roughness_B",
+     "kind": "float",
+     "label": {
+      "zh": "细节粗糙度",
+      "en": "Detail roughness"
+     },
+     "note": {
+      "zh": "细节粗糙度 = 2 × Detail_NRRH.R × 此值。",
+      "en": "Detail roughness = 2 × Detail_NRRH.R × this value."
+     }
+    },
+    {
+     "param": "Detail_Roughness_Blend_B",
+     "kind": "float",
+     "label": {
+      "zh": "粗糙度混合",
+      "en": "Roughness blend"
+     },
+     "note": {
+      "zh": "细节粗糙度对原粗糙度的混合量。",
+      "en": "How much the detail roughness replaces the base roughness."
+     }
+    },
+    {
+     "param": "Detail_Metal_B",
+     "kind": "float",
+     "label": {
+      "zh": "细节金属度",
+      "en": "Detail metalness"
+     },
+     "note": {
+      "zh": "细节金属度 = 2 × (1 − Detail_ALBD.A) × 此值。",
+      "en": "Detail metalness = 2 × (1 − Detail_ALBD.A) × this value."
+     }
+    },
+    {
+     "param": "DetailNormal_B",
+     "kind": "float",
+     "label": {
+      "zh": "细节法线强度",
+      "en": "Detail normal strength"
+     }
+    },
+    {
+     "param": "UseThrough_Normal_B",
+     "kind": "bool",
+     "label": {
+      "zh": "叠加法线",
+      "en": "Add to normal"
+     },
+     "note": {
+      "zh": "1 时细节法线叠在下层法线上；0 时替换下层法线。",
+      "en": "1 adds the detail normal to the normal below; 0 replaces it."
+     }
+    },
+    {
+     "param": "UseOpacity_B",
+     "kind": "bool",
+     "label": {
+      "zh": "按高度覆盖",
+      "en": "Height coverage"
+     },
+     "note": {
+      "zh": "1 时以 Detail_NRRH.B（高度 / 覆盖）作为该层的覆盖度。",
+      "en": "1 uses Detail_NRRH.B (height or coverage) as this layer's coverage."
+     }
+    },
+    {
+     "param": "PrevHeight_B",
+     "kind": "float",
+     "label": {
+      "zh": "与下层比高度",
+      "en": "Height against lower layers"
+     },
+     "note": {
+      "zh": "大于 0 时按下层累积的高度裁掉被盖住的部分，做出高度混合。",
+      "en": "Above 0 cuts this layer where the accumulated height of the layers below is higher, for height blending."
+     }
+    },
+    {
+     "param": "DetailAlphaRef_B",
+     "kind": "float",
+     "label": {
+      "zh": "覆盖阈值",
+      "en": "Coverage threshold"
+     },
+     "note": {
+      "zh": "覆盖度与此值比较决定该层出现的范围，越大覆盖越多。",
+      "en": "Coverage is compared with this value; higher shows more of the layer."
+     }
+    },
+    {
+     "param": "DetailAlphaWidth_B",
+     "kind": "float",
+     "label": {
+      "zh": "边缘柔和",
+      "en": "Edge softness"
+     },
+     "note": {
+      "zh": "阈值过渡的宽度，0 为硬边。",
+      "en": "Width of the threshold transition; 0 is a hard edge."
+     }
+    }
+   ]
+  },
+  {
+   "id": "detail_A",
+   "section": "detail",
+   "label": {
+    "zh": "细节层 A",
+    "en": "Detail layer A"
+   },
+   "params": [
+    {
+     "param": "Use_A",
+     "kind": "bool",
+     "label": {
+      "zh": "开关",
+      "en": "On"
+     },
+     "note": {
+      "zh": "遮罩为 DetailMaskMap.A；不用细节层时设为 0。",
+      "en": "Masked by DetailMaskMap.A; set 0 when the layer is unused."
+     }
+    },
+    {
+     "param": "DetailTile_A",
+     "kind": "float",
+     "label": {
+      "zh": "平铺",
+      "en": "Tiling"
+     },
+     "note": {
+      "zh": "细节贴图的平铺次数（乘第一套 UV）。",
+      "en": "Tiling of the detail maps on the first UV set."
+     }
+    },
+    {
+     "param": "UseFlip_A",
+     "kind": "bool",
+     "label": {
+      "zh": "交换 UV",
+      "en": "Swap UV"
+     },
+     "note": {
+      "zh": "1 时交换 UV 的 X、Y，细节方向转 90°。",
+      "en": "1 swaps U and V, turning the detail 90°."
+     }
+    },
+    {
+     "param": "UseUV_ScaleOffset_A",
+     "kind": "bool",
+     "label": {
+      "zh": "使用 UV 缩放偏移",
+      "en": "Use UV scale offset"
+     },
+     "note": {
+      "zh": "开启后再乘 UV_ScaleOffset_A。",
+      "en": "Applies UV_ScaleOffset_A on top of the tiling."
+     }
+    },
+    {
+     "param": "UV_ScaleOffset_A",
+     "kind": "vec",
+     "label": {
+      "zh": "UV 缩放偏移",
+      "en": "UV scale offset"
+     },
+     "labels": {
+      "zh": [
+       "缩放 U",
+       "缩放 V",
+       "偏移 U",
+       "偏移 V"
+      ],
+      "en": [
+       "Scale U",
+       "Scale V",
+       "Offset U",
+       "Offset V"
+      ]
+     }
+    },
+    {
+     "param": "Detail_Color_A",
+     "kind": "color",
+     "label": {
+      "zh": "细节颜色",
+      "en": "Detail colour"
+     },
+     "note": {
+      "zh": "细节底色 = (2 × RGB × √Detail_ALBD)²，A 为对底色的混合量。",
+      "en": "Detail colour = (2 × RGB × √Detail_ALBD)²; A is how much it covers the base colour."
+     },
+     "channels": "rgba"
+    },
+    {
+     "param": "Detail_Roughness_A",
+     "kind": "float",
+     "label": {
+      "zh": "细节粗糙度",
+      "en": "Detail roughness"
+     },
+     "note": {
+      "zh": "细节粗糙度 = 2 × Detail_NRRH.R × 此值。",
+      "en": "Detail roughness = 2 × Detail_NRRH.R × this value."
+     }
+    },
+    {
+     "param": "Detail_Roughness_Blend_A",
+     "kind": "float",
+     "label": {
+      "zh": "粗糙度混合",
+      "en": "Roughness blend"
+     },
+     "note": {
+      "zh": "细节粗糙度对原粗糙度的混合量。",
+      "en": "How much the detail roughness replaces the base roughness."
+     }
+    },
+    {
+     "param": "Detail_Metal_A",
+     "kind": "float",
+     "label": {
+      "zh": "细节金属度",
+      "en": "Detail metalness"
+     },
+     "note": {
+      "zh": "细节金属度 = 2 × (1 − Detail_ALBD.A) × 此值。",
+      "en": "Detail metalness = 2 × (1 − Detail_ALBD.A) × this value."
+     }
+    },
+    {
+     "param": "DetailNormal_A",
+     "kind": "float",
+     "label": {
+      "zh": "细节法线强度",
+      "en": "Detail normal strength"
+     }
+    },
+    {
+     "param": "UseThrough_Normal_A",
+     "kind": "bool",
+     "label": {
+      "zh": "叠加法线",
+      "en": "Add to normal"
+     },
+     "note": {
+      "zh": "1 时细节法线叠在下层法线上；0 时替换下层法线。",
+      "en": "1 adds the detail normal to the normal below; 0 replaces it."
+     }
+    },
+    {
+     "param": "UseOpacity_A",
+     "kind": "bool",
+     "label": {
+      "zh": "按高度覆盖",
+      "en": "Height coverage"
+     },
+     "note": {
+      "zh": "1 时以 Detail_NRRH.B（高度 / 覆盖）作为该层的覆盖度。",
+      "en": "1 uses Detail_NRRH.B (height or coverage) as this layer's coverage."
+     }
+    },
+    {
+     "param": "PrevHeight_A",
+     "kind": "float",
+     "label": {
+      "zh": "与下层比高度",
+      "en": "Height against lower layers"
+     },
+     "note": {
+      "zh": "大于 0 时按下层累积的高度裁掉被盖住的部分，做出高度混合。",
+      "en": "Above 0 cuts this layer where the accumulated height of the layers below is higher, for height blending."
+     }
+    },
+    {
+     "param": "DetailAlphaRef_A",
+     "kind": "float",
+     "label": {
+      "zh": "覆盖阈值",
+      "en": "Coverage threshold"
+     },
+     "note": {
+      "zh": "覆盖度与此值比较决定该层出现的范围，越大覆盖越多。",
+      "en": "Coverage is compared with this value; higher shows more of the layer."
+     }
+    },
+    {
+     "param": "DetailAlphaWidth_A",
+     "kind": "float",
+     "label": {
+      "zh": "边缘柔和",
+      "en": "Edge softness"
+     },
+     "note": {
+      "zh": "阈值过渡的宽度，0 为硬边。",
+      "en": "Width of the threshold transition; 0 is a hard edge."
+     }
+    }
+   ]
+  },
+  {
+   "id": "colorlayer",
+   "section": "colorlayer",
+   "label": {
+    "zh": "颜色层",
+    "en": "Colour layers"
+   },
+   "params": [
+    {
+     "param": "ColorLayer_R",
+     "kind": "color",
+     "label": {
+      "zh": "R 区颜色",
+      "en": "R area colour"
+     },
+     "note": {
+      "zh": "RGB 为该区的颜色，A 为混合量。",
+      "en": "RGB is the colour of the area, A how much it covers."
+     },
+     "channels": "rgba"
+    },
+    {
+     "param": "ColorLayer_G",
+     "kind": "color",
+     "label": {
+      "zh": "G 区颜色",
+      "en": "G area colour"
+     },
+     "channels": "rgba"
+    },
+    {
+     "param": "ColorLayer_B",
+     "kind": "color",
+     "label": {
+      "zh": "B 区颜色",
+      "en": "B area colour"
+     },
+     "channels": "rgba"
+    },
+    {
+     "param": "ColorLayer_A",
+     "kind": "color",
+     "label": {
+      "zh": "A 区颜色",
+      "en": "A area colour"
+     },
+     "channels": "rgba"
+    },
+    {
+     "param": "ColorLayer_Mask_Width",
+     "kind": "vec",
+     "label": {
+      "zh": "遮罩边缘宽度",
+      "en": "Mask edge width"
+     },
+     "note": {
+      "zh": "四个分量分别对应 R、G、B、A 区，控制遮罩过渡的宽度。",
+      "en": "One component per R, G, B, A area: width of the mask transition."
+     },
+     "labels": {
+      "zh": [
+       "R 区",
+       "G 区",
+       "B 区",
+       "A 区"
+      ],
+      "en": [
+       "R area",
+       "G area",
+       "B area",
+       "A area"
+      ]
+     }
+    },
+    {
+     "param": "ColorLayer_Mask_Fade",
+     "kind": "vec",
+     "label": {
+      "zh": "遮罩范围",
+      "en": "Mask range"
+     },
+     "note": {
+      "zh": "四个分量对应 R、G、B、A 区，越大该区覆盖越多。",
+      "en": "One component per area; higher covers more."
+     },
+     "labels": {
+      "zh": [
+       "R 区",
+       "G 区",
+       "B 区",
+       "A 区"
+      ],
+      "en": [
+       "R area",
+       "G area",
+       "B area",
+       "A area"
+      ]
+     }
+    },
+    {
+     "param": "ColorLayer_Roughness",
+     "kind": "vec",
+     "label": {
+      "zh": "各区粗糙度倍率",
+      "en": "Area roughness multiplier"
+     },
+     "note": {
+      "zh": "该区内粗糙度乘的倍率，按各区颜色的 A 混合。",
+      "en": "Roughness multiplier inside each area, blended by the area colour's A."
+     },
+     "labels": {
+      "zh": [
+       "R 区",
+       "G 区",
+       "B 区",
+       "A 区"
+      ],
+      "en": [
+       "R area",
+       "G area",
+       "B area",
+       "A area"
+      ]
+     }
+    },
+    {
+     "param": "UseOverRay_ColorLayer",
+     "kind": "bool",
+     "label": {
+      "zh": "叠加方式",
+      "en": "Overlay mode"
+     },
+     "note": {
+      "zh": "1 时颜色以 2 × 底色 × 颜色 叠加（0.5 灰不改变）；0 时直接替换底色。",
+      "en": "1 applies the colour as 2 × base × colour (mid grey keeps the base); 0 replaces the base colour."
+     }
+    },
+    {
+     "param": "UseSecondaryUV_ColorLayer_MaskMap",
+     "kind": "bool",
+     "label": {
+      "zh": "遮罩用第二套 UV",
+      "en": "Mask on UV2"
+     }
+    }
+   ],
+   "note": {
+    "zh": "ColorLayer_MaskMap 的 R、G、B、A 四个通道是四个区域，各自染上 ColorLayer_R / G / B / A 的颜色。",
+    "en": "The R, G, B and A channels of ColorLayer_MaskMap are four areas, each tinted with ColorLayer_R / G / B / A."
+   }
+  },
+  {
+   "id": "film",
+   "section": "fx",
+   "label": {
+    "zh": "薄膜（彩虹膜）",
+    "en": "Thin film"
+   },
+   "params": [
+    {
+     "param": "Film_Thickness",
+     "kind": "float",
+     "label": {
+      "zh": "薄膜厚度",
+      "en": "Film thickness"
+     },
+     "note": {
+      "zh": "乘 FxMap.R；为 0 时没有薄膜。",
+      "en": "Multiplies FxMap.R; 0 means no film."
+     }
+    },
+    {
+     "param": "Thickness_Scale",
+     "kind": "float",
+     "label": {
+      "zh": "厚度倍率",
+      "en": "Thickness scale"
+     },
+     "tier": "more"
+    },
+    {
+     "param": "Film_IOR",
+     "kind": "float",
+     "label": {
+      "zh": "薄膜折射率",
+      "en": "Film IOR"
+     },
+     "note": {
+      "zh": "决定干涉出的颜色。",
+      "en": "Sets the interference colours."
+     }
+    },
+    {
+     "param": "Film_Blend",
+     "kind": "float",
+     "label": {
+      "zh": "薄膜混合",
+      "en": "Film blend"
+     },
+     "note": {
+      "zh": "薄膜颜色对底色的混合量，乘 FxMap.R。",
+      "en": "How much the film colour covers the base colour, times FxMap.R."
+     }
+    },
+    {
+     "param": "UseBaseColorFilm",
+     "kind": "bool",
+     "label": {
+      "zh": "按底色生成薄膜",
+      "en": "Film from base colour"
+     },
+     "note": {
+      "zh": "1 时折射率按底色的色相与饱和度偏移，薄膜颜色跟随底色。",
+      "en": "1 shifts the IOR by the hue and saturation of the base colour so the film follows it."
+     }
+    },
+    {
+     "param": "FullFIlm",
+     "kind": "bool",
+     "label": {
+      "zh": "完全薄膜",
+      "en": "Full film"
+     },
+     "note": {
+      "zh": "1 时底色完全换成薄膜颜色。",
+      "en": "1 replaces the base colour with the film colour."
+     }
+    }
+   ]
+  },
+  {
+   "id": "fuzz",
+   "section": "fx",
+   "label": {
+    "zh": "绒光",
+    "en": "Fuzz"
+   },
+   "params": [
+    {
+     "param": "Fuzz_Blend",
+     "kind": "float",
+     "label": {
+      "zh": "绒光强度",
+      "en": "Fuzz strength"
+     },
+     "note": {
+      "zh": "视角边缘的绒面高光（类似布料 sheen），FxMap.A 为遮罩。",
+      "en": "Velvet-like rim sheen, masked by FxMap.A."
+     }
+    },
+    {
+     "param": "Fuzz_Roughness",
+     "kind": "float",
+     "label": {
+      "zh": "绒光粗糙度",
+      "en": "Fuzz roughness"
+     }
+    }
+   ]
+  },
+  {
+   "id": "fakerefraction",
+   "section": "fx",
+   "label": {
+    "zh": "假折射",
+    "en": "Fake refraction"
+   },
+   "params": [
+    {
+     "param": "FakeRefraction_Blend",
+     "kind": "底色 = lerp(底色, 2 × 底色 × PanoramaMap, FakeRefraction_Blend × FxMap.G)。PanoramaMap 按视线与法线采样，不沿网格 UV。",
+     "label": {
+      "zh": "假折射强度",
+      "en": "Fake refraction strength"
+     },
+     "note": {
+      "zh": "Base = lerp(base, 2 × base × PanoramaMap, FakeRefraction_Blend × FxMap.G). PanoramaMap is sampled by view and normal, not by mesh UV.",
+      "en": ""
+     }
+    },
+    {
+     "param": "Refraction_Index",
+     "kind": "float",
+     "label": {
+      "zh": "折射偏移",
+      "en": "Refraction offset"
+     },
+     "note": {
+      "zh": "采样 PanoramaMap 的方向 = 视线 − Refraction_Index × 法线。",
+      "en": "PanoramaMap direction = view − Refraction_Index × normal."
+     }
+    }
+   ]
+  },
+  {
+   "id": "multiblend",
+   "section": "multiblend",
+   "label": {
+    "zh": "MultiBlend",
+    "en": "MultiBlend"
+   },
+   "params": [
+    {
+     "param": "Blend_num",
+     "kind": "float",
+     "label": {
+      "zh": "层数",
+      "en": "Layer count"
+     },
+     "note": {
+      "zh": "使用的 MultiBlend 层数，最多 32。",
+      "en": "Number of MultiBlend layers used, up to 32."
+     }
+    },
+    {
+     "param": "Blend_A",
+     "kind": "vec",
+     "label": {
+      "zh": "第 1～4 层权重",
+      "en": "Layer 1–4 weights"
+     },
+     "note": {
+      "zh": "每个分量是一层的权重，层的范围来自材质绑定的 GPBF。原版几乎全为 0。",
+      "en": "One weight per layer; the layer rectangles come from the material's GPBF. Almost always 0 in vanilla."
+     }
+    },
+    {
+     "param": "Blend_B",
+     "kind": "vec",
+     "label": {
+      "zh": "第 5～8 层权重",
+      "en": "Layer 5–8 weights"
+     },
+     "note": {
+      "zh": "每个分量是一层的权重，层的范围来自材质绑定的 GPBF。原版几乎全为 0。",
+      "en": "One weight per layer; the layer rectangles come from the material's GPBF. Almost always 0 in vanilla."
+     }
+    },
+    {
+     "param": "Blend_C",
+     "kind": "vec",
+     "label": {
+      "zh": "第 9～12 层权重",
+      "en": "Layer 9–12 weights"
+     },
+     "note": {
+      "zh": "每个分量是一层的权重，层的范围来自材质绑定的 GPBF。原版几乎全为 0。",
+      "en": "One weight per layer; the layer rectangles come from the material's GPBF. Almost always 0 in vanilla."
+     }
+    },
+    {
+     "param": "Blend_D",
+     "kind": "vec",
+     "label": {
+      "zh": "第 13～16 层权重",
+      "en": "Layer 13–16 weights"
+     },
+     "note": {
+      "zh": "每个分量是一层的权重，层的范围来自材质绑定的 GPBF。原版几乎全为 0。",
+      "en": "One weight per layer; the layer rectangles come from the material's GPBF. Almost always 0 in vanilla."
+     }
+    },
+    {
+     "param": "Blend_E",
+     "kind": "vec",
+     "label": {
+      "zh": "第 17～20 层权重",
+      "en": "Layer 17–20 weights"
+     },
+     "note": {
+      "zh": "每个分量是一层的权重，层的范围来自材质绑定的 GPBF。原版几乎全为 0。",
+      "en": "One weight per layer; the layer rectangles come from the material's GPBF. Almost always 0 in vanilla."
+     }
+    },
+    {
+     "param": "Blend_F",
+     "kind": "vec",
+     "label": {
+      "zh": "第 21～24 层权重",
+      "en": "Layer 21–24 weights"
+     },
+     "note": {
+      "zh": "每个分量是一层的权重，层的范围来自材质绑定的 GPBF。原版几乎全为 0。",
+      "en": "One weight per layer; the layer rectangles come from the material's GPBF. Almost always 0 in vanilla."
+     }
+    },
+    {
+     "param": "Blend_G",
+     "kind": "vec",
+     "label": {
+      "zh": "第 25～28 层权重",
+      "en": "Layer 25–28 weights"
+     },
+     "note": {
+      "zh": "每个分量是一层的权重，层的范围来自材质绑定的 GPBF。原版几乎全为 0。",
+      "en": "One weight per layer; the layer rectangles come from the material's GPBF. Almost always 0 in vanilla."
+     }
+    },
+    {
+     "param": "Blend_H",
+     "kind": "vec",
+     "label": {
+      "zh": "第 29～32 层权重",
+      "en": "Layer 29–32 weights"
+     },
+     "note": {
+      "zh": "每个分量是一层的权重，层的范围来自材质绑定的 GPBF。原版几乎全为 0。",
+      "en": "One weight per layer; the layer rectangles come from the material's GPBF. Almost always 0 in vanilla."
+     }
+    },
+    {
+     "param": "use_overlay",
+     "kind": "bool",
+     "label": {
+      "zh": "叠加方式",
+      "en": "Overlay mode"
+     },
+     "note": {
+      "zh": "1 时以 2 × 底色 × 层颜色 叠加，法线叠加；0 时替换。",
+      "en": "1 multiplies (2 × base × layer) and adds normals; 0 replaces."
+     }
+    },
+    {
+     "param": "sRGB_Overlay",
+     "kind": "bool",
+     "label": {
+      "zh": "按 sRGB 叠加",
+      "en": "Overlay in sRGB"
+     },
+     "note": {
+      "zh": "1 时叠加前把颜色转到 gamma 空间（^0.45），叠加后再转回。",
+      "en": "1 blends the colours in gamma space (^0.45) and converts back."
+     }
+    },
+    {
+     "param": "Blend_Contrast",
+     "kind": "float",
+     "label": {
+      "zh": "层边缘对比",
+      "en": "Layer edge contrast"
+     },
+     "note": {
+      "zh": "层贴图的 A 除以此值后做平滑过渡。",
+      "en": "The layer map's alpha is divided by this before a smooth transition."
+     }
+    },
+    {
+     "param": "Blend_Alpha_Threshold",
+     "kind": "float",
+     "label": {
+      "zh": "层透明阈值",
+      "en": "Layer alpha threshold"
+     },
+     "note": {
+      "zh": "层贴图 A 高于此值处按层权重降低材质透明度。",
+      "en": "Where the layer alpha exceeds this, the material's opacity drops by the layer weight."
+     }
+    },
+    {
+     "param": "Use_MultiBlend_NRRO",
+     "kind": "bool",
+     "label": {
+      "zh": "层法线按 NRRO 解读",
+      "en": "Layer normal as NRRO"
+     },
+     "note": {
+      "zh": "非 0 时 MultiBlend_NRMMap 按 NRRO 格式读取（含粗糙度）；0 时按普通法线读取。",
+      "en": "Non-zero reads MultiBlend_NRMMap as NRRO (with roughness); 0 reads a plain normal map."
+     }
+    },
+    {
+     "param": "Use_EmitMask",
+     "kind": "bool",
+     "label": {
+      "zh": "层遮住自发光",
+      "en": "Layers mask emission"
+     },
+     "note": {
+      "zh": "开启后 MultiBlend 层覆盖处的自发光去掉。",
+      "en": "Removes emission where MultiBlend layers cover."
+     }
+    }
+   ],
+   "note": {
+    "zh": "MultiBlend 是按矩形区域叠加的图集贴图层。游戏在修复 AMD 显卡崩溃的更新中把原版材质大多换成了不带 MultiBlend 的模板。",
+    "en": "MultiBlend lays atlas layers over rectangles. A game update that fixed an AMD crash moved most vanilla materials to masters without MultiBlend."
+   }
+  },
+  {
+   "id": "skin",
+   "section": "skin",
+   "label": {
+    "zh": "皮肤",
+    "en": "Skin"
+   },
+   "params": [
+    {
+     "param": "AddColorUV",
+     "kind": "vec",
+     "label": {
+      "zh": "肤色取色坐标",
+      "en": "Skin colour UV"
+     },
+     "note": {
+      "zh": "SkinMap 不按网格 UV 采样，只在 AddColorUV.xy 这一个坐标上取色，作为整个材质的肤色乘数。取到 0.5 灰时底色不变；BaseDielectricMap.A 为 0 的地方不受影响。",
+      "en": "SkinMap is not sampled with the mesh UVs: one colour is read at AddColorUV.xy and multiplies the whole material. A 0.5 grey changes nothing; areas where BaseDielectricMap.A is 0 are unaffected."
+     }
+    },
+    {
+     "param": "NormalBlendParam",
+     "kind": "float",
+     "label": {
+      "zh": "混合法线强度",
+      "en": "Blend normal strength"
+     },
+     "note": {
+      "zh": "大于 0 读 BlendNormalMap 的 RG，小于 0 读 BA，为 0 不读取。偏移量 = 2 × |NormalBlendParam| × (通道 − 128/255)，加在基础法线 XY 上。",
+      "en": "Above 0 reads BlendNormalMap RG, below 0 reads BA, 0 reads nothing. Offset = 2 × |NormalBlendParam| × (channel − 128/255), added to the base normal XY."
+     }
+    }
+   ]
+  },
+  {
+   "id": "hair_specular",
+   "section": "hair",
+   "label": {
+    "zh": "头发高光",
+    "en": "Hair highlights"
+   },
+   "params": [
+    {
+     "param": "LightDirection",
+     "kind": "vec",
+     "label": {
+      "zh": "高光光向",
+      "en": "Highlight light direction"
+     },
+     "note": {
+      "zh": "固定的世界方向（Y 向上），不跟随场景光源。高光仍受引擎光照与阴影影响。",
+      "en": "A fixed world direction (Y up); it does not follow the scene lights. The highlights are still lit and shadowed by the engine."
+     }
+    },
+    {
+     "param": "UseFlowMap",
+     "kind": "bool",
+     "label": {
+      "zh": "使用发丝走向贴图",
+      "en": "Use flow map"
+     },
+     "note": {
+      "zh": "为 1 时发丝方向取 HairFlowMap 的 RGB（中心 127/255）；为 0 时取网格的副切线。",
+      "en": "At 1 the strand direction comes from HairFlowMap RGB (centre 127/255); at 0 from the mesh bitangent."
+     }
+    },
+    {
+     "param": "Primaly_Anisotropy",
+     "kind": "两层高光共用的起点：沿法线移动高光在发丝上的位置。",
+     "label": {
+      "zh": "高光沿发丝的偏移",
+      "en": "Highlight shift"
+     },
+     "note": {
+      "zh": "Shared starting point of both lobes: moves the highlight along the strand through the normal.",
+      "en": ""
+     }
+    },
+    {
+     "param": "Specular_ShiftOffset",
+     "kind": "主高光位置 = Primaly_Anisotropy − Specular_ShiftOffset × (2 × HSS.B − 254/255)，按 HSS 贴图的 B 通道逐根错开。",
+     "label": {
+      "zh": "主高光抖动",
+      "en": "Primary shift jitter"
+     },
+     "note": {
+      "zh": "Primary position = Primaly_Anisotropy − Specular_ShiftOffset × (2 × HSS.B − 254/255), staggered per strand by the HSS map B channel.",
+      "en": ""
+     }
+    },
+    {
+     "param": "Secondary_ShiftOffset",
+     "kind": "副高光的同一公式，用 Secondary_ShiftOffset。",
+     "label": {
+      "zh": "副高光抖动",
+      "en": "Secondary shift jitter"
+     },
+     "note": {
+      "zh": "The same formula for the secondary lobe, with Secondary_ShiftOffset.",
+      "en": ""
+     }
+    },
+    {
+     "param": "PrimalySpec_Sharpness",
+     "kind": "float",
+     "label": {
+      "zh": "主高光锐度",
+      "en": "Primary sharpness"
+     },
+     "note": {
+      "zh": "越大高光越窄。",
+      "en": "Higher is narrower."
+     }
+    },
+    {
+     "param": "SecondarySpec_Sharpness",
+     "kind": "float",
+     "label": {
+      "zh": "副高光锐度",
+      "en": "Secondary sharpness"
+     },
+     "note": {
+      "zh": "越大高光越窄。",
+      "en": "Higher is narrower."
+     }
+    },
+    {
+     "param": "PrimalySpecularColor",
+     "kind": "color",
+     "label": {
+      "zh": "主高光颜色",
+      "en": "Primary highlight colour"
+     },
+     "note": {
+      "zh": "RGB 是主高光颜色。A 控制 AO 对高光的压暗：高光遮罩 = HSS.G × (2AO + (1 − 2AO) × A)，A 为 1 时不受 AO 影响。",
+      "en": "RGB is the primary highlight colour. A sets how much AO dims the highlights: mask = HSS.G × (2AO + (1 − 2AO) × A); at 1 AO has no effect."
+     },
+     "channels": "rgba"
+    },
+    {
+     "param": "Secondary_Specular_Intensity",
+     "kind": "副高光的颜色取自底色，乘以此强度。",
+     "label": {
+      "zh": "副高光强度",
+      "en": "Secondary intensity"
+     },
+     "note": {
+      "zh": "The secondary lobe takes the base colour, multiplied by this intensity.",
+      "en": ""
+     }
+    },
+    {
+     "param": "Basecolor_Fade",
+     "kind": "输出 = 底色 × Basecolor_Fade + 高光 × 遮罩。小于 1 时底色变暗，高光更突出。",
+     "label": {
+      "zh": "底色保留",
+      "en": "Base colour keep"
+     },
+     "note": {
+      "zh": "Output = base × Basecolor_Fade + highlights × mask. Below 1 the base darkens and the highlights stand out.",
+      "en": ""
+     }
+    },
+    {
+     "param": "UseVertexColor_mask",
+     "kind": "bool",
+     "label": {
+      "zh": "顶点色 A 作高光遮罩",
+      "en": "Vertex alpha mask"
+     },
+     "note": {
+      "zh": "大于 0 时高光再乘以顶点色的 A。",
+      "en": "Above 0 the highlights are also multiplied by the vertex colour alpha."
+     }
+    },
+    {
+     "param": "Use_DefaultSpecular",
+     "kind": "bool",
+     "label": {
+      "zh": "叠加普通高光",
+      "en": "Add default specular"
+     },
+     "note": {
+      "zh": "大于 0 时在发丝高光之外再加一层普通 PBR 高光。",
+      "en": "Above 0 a regular PBR specular layer is added on top of the hair highlights."
+     }
+    }
+   ]
+  },
+  {
+   "id": "hair_shade",
+   "section": "hair",
+   "label": {
+    "zh": "头发阴影与边缘",
+    "en": "Hair shadow and edges"
+   },
+   "params": [
+    {
+     "param": "DeepShadowColor",
+     "kind": "color",
+     "label": {
+      "zh": "深层阴影颜色",
+      "en": "Deep shadow colour"
+     },
+     "note": {
+      "zh": "AO 暗处的底色 = 底色 × lerp(RGB, 1, AO)，按 A 混入。A 同时把写给光照的 AO 抬向 1，避免重复压暗。",
+      "en": "Occluded base colour = base × lerp(RGB, 1, AO), mixed in by A. A also lifts the AO given to lighting towards 1 so it is not darkened twice."
+     },
+     "channels": "rgba"
+    },
+    {
+     "param": "Use_DefaultAlpha",
+     "kind": "bool",
+     "label": {
+      "zh": "使用普通透明度",
+      "en": "Default alpha"
+     },
+     "note": {
+      "zh": "为 0 时透明度经过下面的边缘淡出与 AO 淡出；大于 0 时只用普通透明度。",
+      "en": "At 0 opacity goes through the edge and AO fades below; above 0 only the plain opacity is used."
+     }
+    },
+    {
+     "param": "EdgeFade",
+     "kind": "按 |N·V| 淡出侧面的发片，只影响透明裁剪，不影响高光。",
+     "label": {
+      "zh": "边缘淡出",
+      "en": "Edge fade"
+     },
+     "note": {
+      "zh": "Fades strands seen edge-on by |N·V|; affects clipping only, not highlights.",
+      "en": ""
+     }
+    },
+    {
+     "param": "EdgeWidth",
+     "kind": "float",
+     "label": {
+      "zh": "边缘淡出宽度",
+      "en": "Edge fade width"
+     },
+     "note": {
+      "zh": "EdgeFade 的过渡宽度，0 按极小值处理。",
+      "en": "Transition width of EdgeFade; 0 is treated as a tiny value."
+     }
+    },
+    {
+     "param": "AO_Fade_Alpha",
+     "kind": "AO 暗的地方改变透明度的过渡曲线：a + (1 − AO) × AO_Fade_Alpha × (3·sat(2a) − a − 2·sat(2a − 1))。",
+     "label": {
+      "zh": "AO 淡出透明度",
+      "en": "AO alpha fade"
+     },
+     "note": {
+      "zh": "Reshapes opacity where AO is dark: a + (1 − AO) × AO_Fade_Alpha × (3·sat(2a) − a − 2·sat(2a − 1)).",
+      "en": ""
+     }
+    },
+    {
+     "param": "Hair_Height_Depth",
+     "kind": "float",
+     "label": {
+      "zh": "高度深度（PDO）",
+      "en": "Height depth (PDO)"
+     },
+     "note": {
+      "zh": "Hair_NoPDO 不读取此参数。",
+      "en": "Not read by Hair_NoPDO."
+     }
+    },
+    {
+     "param": "UseAO_Height",
+     "kind": "bool",
+     "label": {
+      "zh": "AO 用高度（PDO）",
+      "en": "AO from height (PDO)"
+     },
+     "note": {
+      "zh": "Hair_NoPDO 不读取此参数。",
+      "en": "Not read by Hair_NoPDO."
+     }
+    }
+   ]
+  },
+  {
+   "id": "fur",
+   "section": "fur",
+   "label": {
+    "zh": "壳层毛皮",
+    "en": "Shell fur"
+   },
+   "params": [
+    {
+     "param": "Fur_Density",
+     "kind": "噪声 UV = UV0 × Fur_Density，决定毛丝粗细。按每 UV 单位的世界长度换算：原版 022 fur02 每 UV 单位约 1.45 m 时为 35。",
+     "label": {
+      "zh": "毛丝密度",
+      "en": "Fur density"
+     },
+     "note": {
+      "zh": "Noise UV = UV0 × Fur_Density; sets how fine the strands are. Scale it by the world length per UV unit: vanilla 022 fur02 uses 35 at about 1.45 m per UV unit.",
+      "en": ""
+     },
+     "min": -8,
+     "max": 35
+    },
+    {
+     "param": "Fur_Push",
+     "kind": "壳层沿 (1 + Fur_Stand) × 法线 − 梳毛方向 外推 FurFlowMap.B × 高度 × Fur_Push。与 sfur 的 ShellHeight 叠加，过大时毛变长变厚。",
+     "label": {
+      "zh": "壳层外推",
+      "en": "Shell push"
+     },
+     "note": {
+      "zh": "Shells are pushed along (1 + Fur_Stand) × normal − comb direction by FurFlowMap.B × height × Fur_Push. Adds to the sfur ShellHeight; too much makes the fur long and thick.",
+      "en": ""
+     },
+     "min": 0,
+     "max": 0.03
+    },
+    {
+     "param": "Fur_Stand",
+     "kind": "外推方向里法线的权重。为 0 时毛贴在表面，像磨砂；短绒约 0.04。",
+     "label": {
+      "zh": "毛竖立",
+      "en": "Fur stand"
+     },
+     "note": {
+      "zh": "Weight of the normal in the push direction. At 0 the fur lies flat and looks frosted; short fluff uses about 0.04.",
+      "en": ""
+     },
+     "min": 0,
+     "max": 1
+    },
+    {
+     "param": "FurKink",
+     "kind": "噪声 UV 随壳层高度偏转，毛丝沿高度扭转，有梳理感。短绒约 0.07。",
+     "label": {
+      "zh": "毛丝扭转",
+      "en": "Fur kink"
+     },
+     "note": {
+      "zh": "The noise UV turns with the shell height, so strands twist upwards and look combed. Short fluff uses about 0.07.",
+      "en": ""
+     },
+     "min": 0,
+     "max": 0.55
+    },
+    {
+     "param": "FurNoise_Blend",
+     "kind": "FurNoiseMap.B 对颜色的调制，让明暗不匀。原版 0.5～0.56。",
+     "label": {
+      "zh": "噪声调色",
+      "en": "Noise colour blend"
+     },
+     "note": {
+      "zh": "How much FurNoiseMap.B modulates the colour, for uneven shading. Vanilla uses 0.5–0.56.",
+      "en": ""
+     },
+     "min": 0.5,
+     "max": 0.56
+    },
+    {
+     "param": "FurNormal_Blend",
+     "kind": "FurNoiseMap.RG 对法线的扰动，强度 = FurFlowMap.B × FurNormal_Blend × 10。",
+     "label": {
+      "zh": "噪声法线扰动",
+      "en": "Noise normal jitter"
+     },
+     "note": {
+      "zh": "FurNoiseMap.RG jitters the normal with strength FurFlowMap.B × FurNormal_Blend × 10.",
+      "en": ""
+     },
+     "min": 0.01,
+     "max": 1
+    },
+    {
+     "param": "FurAlpha_Fade",
+     "kind": "改变毛丝遮罩随壳层高度 h 的变化：用 h + 4 × FurAlpha_Fade × (h³ − h) 代替 h 与 FurNoiseMap.B 比较。",
+     "label": {
+      "zh": "毛丝随高度变化",
+      "en": "Strand fade with height"
+     },
+     "note": {
+      "zh": "Changes how the strand mask follows the shell height h: h + 4 × FurAlpha_Fade × (h³ − h) replaces h in the comparison with FurNoiseMap.B.",
+      "en": ""
+     },
+     "min": 0,
+     "max": 1
+    },
+    {
+     "param": "FurAlpha_Contrast",
+     "kind": "毛丝遮罩除以 (1 − FurAlpha_Contrast)，越接近 1 边缘越硬。原版常用 1。",
+     "label": {
+      "zh": "毛丝边缘硬度",
+      "en": "Strand edge hardness"
+     },
+     "note": {
+      "zh": "The strand mask is divided by (1 − FurAlpha_Contrast); closer to 1 gives harder edges. Vanilla usually uses 1.",
+      "en": ""
+     },
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "id": "hairover",
+   "section": "hair",
+   "label": {
+    "zh": "头发叠色",
+    "en": "Hair over colour"
+   },
+   "params": [
+    {
+     "param": "UseHairOverMap",
+     "kind": "bool",
+     "label": {
+      "zh": "使用叠色贴图",
+      "en": "Use over map"
+     },
+     "note": {
+      "zh": "大于 0 时才采样 HairOverMap：RGB 乘底色，A 混合 HairOverColorA 与 B。为 0 时底色等于贴图原色。",
+      "en": "HairOverMap is sampled only above 0: RGB multiplies the base colour, A blends HairOverColorA and B. At 0 the base colour is the map as is."
+     }
+    },
+    {
+     "param": "HairOverColorA",
+     "kind": "color",
+     "label": {
+      "zh": "叠色 A",
+      "en": "Over colour A"
+     }
+    },
+    {
+     "param": "HairOverColorB",
+     "kind": "color",
+     "label": {
+      "zh": "叠色 B",
+      "en": "Over colour B"
+     }
+    },
+    {
+     "param": "HairOverColorA_B_Contrast",
+     "kind": "float",
+     "label": {
+      "zh": "A / B 过渡对比",
+      "en": "A / B contrast"
+     }
+    },
+    {
+     "param": "HairOverColorA_B_Shift",
+     "kind": "float",
+     "label": {
+      "zh": "A / B 过渡偏移",
+      "en": "A / B shift"
+     }
+    },
+    {
+     "param": "PrimaryUV_OverMap",
+     "kind": "bool",
+     "label": {
+      "zh": "叠色贴图用第一套 UV",
+      "en": "Over map on UV1"
+     },
+     "note": {
+      "zh": "大于 0 时 HairOverMap 用第一套 UV，否则用第二套。",
+      "en": "Above 0 HairOverMap uses the first UV set, otherwise the second."
+     }
+    }
+   ]
+  },
+  {
+   "id": "engine",
+   "section": "engine",
+   "label": {
+    "zh": "引擎与运行时",
+    "en": "Engine and runtime"
+   },
+   "params": [
+    {
+     "param": "BB_Min",
+     "kind": "vec",
+     "label": {
+      "zh": "包围盒最小值",
+      "en": "Bounding box min"
+     },
+     "note": {
+      "zh": "由引擎使用，不要改。",
+      "en": "Used by the engine; leave unchanged."
+     }
+    },
+    {
+     "param": "BB_Max",
+     "kind": "vec",
+     "label": {
+      "zh": "包围盒最大值",
+      "en": "Bounding box max"
+     },
+     "note": {
+      "zh": "由引擎使用，不要改。",
+      "en": "Used by the engine; leave unchanged."
+     }
+    },
+    {
+     "param": "ObjectOffset",
+     "kind": "vec",
+     "label": {
+      "zh": "物体偏移",
+      "en": "Object offset"
+     },
+     "note": {
+      "zh": "由引擎使用，不要改。",
+      "en": "Used by the engine; leave unchanged."
+     }
+    },
+    {
+     "param": "Use_InstanceID",
+     "kind": "bool",
+     "label": {
+      "zh": "按实例编号",
+      "en": "Use instance ID"
+     },
+     "note": {
+      "zh": "由引擎使用。",
+      "en": "Used by the engine."
+     }
+    },
+    {
+     "param": "Wind_Effect_Scale",
+     "kind": "float",
+     "label": {
+      "zh": "风效果尺度",
+      "en": "Wind effect scale"
+     },
+     "note": {
+      "zh": "场景风场的顶点摆动，运行时生效。",
+      "en": "Vertex sway from the scene wind, applied at runtime."
+     }
+    },
+    {
+     "param": "Wind_Effect_Speed",
+     "kind": "float",
+     "label": {
+      "zh": "风效果速度",
+      "en": "Wind effect speed"
+     }
+    },
+    {
+     "param": "Wind_Effect_Power",
+     "kind": "float",
+     "label": {
+      "zh": "风效果强度",
+      "en": "Wind effect power"
+     }
+    },
+    {
+     "param": "GpuWind_Intensity",
+     "kind": "float",
+     "label": {
+      "zh": "GPU 风强度",
+      "en": "GPU wind intensity"
+     }
+    },
+    {
+     "param": "WetBlend",
+     "kind": "float",
+     "label": {
+      "zh": "淋湿混合",
+      "en": "Wet blend"
+     },
+     "note": {
+      "zh": "下雨、涉水时由游戏写入。",
+      "en": "Written by the game in rain or water."
+     }
+    },
+    {
+     "param": "Wet_Roughness",
+     "kind": "float",
+     "label": {
+      "zh": "淋湿粗糙度",
+      "en": "Wet roughness"
+     }
+    },
+    {
+     "param": "Wet_Basecolor_Blend",
+     "kind": "float",
+     "label": {
+      "zh": "淋湿底色变暗",
+      "en": "Wet base colour"
+     }
+    },
+    {
+     "param": "WetHeightMask_Width",
+     "kind": "float",
+     "label": {
+      "zh": "淋湿高度过渡",
+      "en": "Wet height width"
+     }
+    },
+    {
+     "param": "SandBlend",
+     "kind": "float",
+     "label": {
+      "zh": "沙尘混合",
+      "en": "Sand blend"
+     },
+     "note": {
+      "zh": "沾上沙尘时由游戏写入。",
+      "en": "Written by the game when covered in sand."
+     }
+    },
+    {
+     "param": "Sand_Weight",
+     "kind": "float",
+     "label": {
+      "zh": "沙尘权重",
+      "en": "Sand weight"
+     }
+    },
+    {
+     "param": "Stain_ID",
+     "kind": "float",
+     "label": {
+      "zh": "污渍编号",
+      "en": "Stain ID"
+     },
+     "note": {
+      "zh": "运行时的污渍效果。",
+      "en": "Runtime stain effect."
+     }
+    },
+    {
+     "param": "DynamicMat_Weight",
+     "kind": "float",
+     "label": {
+      "zh": "动态材质权重",
+      "en": "Dynamic material weight"
+     },
+     "note": {
+      "zh": "运行时的动态材质效果。",
+      "en": "Runtime dynamic material effect."
+     }
+    },
+    {
+     "param": "DynamicMat_Tex_Tile",
+     "kind": "float",
+     "label": {
+      "zh": "动态材质平铺",
+      "en": "Dynamic material tiling"
+     }
+    },
+    {
+     "param": "Use_VertexColor_Offset",
+     "kind": "bool",
+     "label": {
+      "zh": "顶点色偏移",
+      "en": "Vertex colour offset"
+     },
+     "note": {
+      "zh": "顶点色 RGB 存放位置数据，由运行时使用。",
+      "en": "Vertex colour RGB holds packed positions used at runtime."
+     }
+    },
+    {
+     "param": "CAPCOM_MATERIAL_RESERVE",
+     "kind": "float",
+     "label": {
+      "zh": "保留",
+      "en": "Reserved"
+     }
+    },
+    {
+     "param": "CAPCOM_MATERIAL_RESERVE0",
+     "kind": "float",
+     "label": {
+      "zh": "保留",
+      "en": "Reserved"
+     }
+    },
+    {
+     "param": "CAPCOM_MATERIAL_RESERVE1",
+     "kind": "float",
+     "label": {
+      "zh": "保留",
+      "en": "Reserved"
+     }
+    },
+    {
+     "param": "CAPCOM_MATERIAL_RESERVE2",
+     "kind": "float",
+     "label": {
+      "zh": "保留",
+      "en": "Reserved"
+     }
+    }
+   ],
+   "tier": "more"
+  }
+ ],
+ "textures": [
+  {
+   "texture": "BaseDielectricMap",
+   "label": {
+    "zh": "底色",
+    "en": "Base colour"
+   },
+   "channels": [
+    {
+     "channel": "RGB",
+     "label": {
+      "zh": "底色",
+      "en": "Base colour"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "介电权重：A 越高越不像金属。SkinEdit 中是 SkinMap 权重",
+      "en": "Dielectric weight: higher A is less metallic. In SkinEdit it weights the SkinMap"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "BaseAlphaMap",
+   "label": {
+    "zh": "底色与透明度",
+    "en": "Base colour and alpha"
+   },
+   "channels": [
+    {
+     "channel": "RGB",
+     "label": {
+      "zh": "底色",
+      "en": "Base colour"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "透明度输入（头发等模板）",
+      "en": "Opacity input (hair and similar masters)"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "NormalRoughnessOcclusionMap",
+   "label": {
+    "zh": "NRRO：法线、粗糙度、AO",
+    "en": "NRRO: normal, roughness, AO"
+   },
+   "channels": [
+    {
+     "channel": "R",
+     "label": {
+      "zh": "粗糙度，乘 RoughnessParam",
+      "en": "Roughness, times RoughnessParam"
+     }
+    },
+    {
+     "channel": "G",
+     "label": {
+      "zh": "法线（半八面体编码，与 A 一起）",
+      "en": "Normal (hemi-octahedral, with A)"
+     }
+    },
+    {
+     "channel": "B",
+     "label": {
+      "zh": "AO",
+      "en": "AO"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "法线（与 G 一起）",
+      "en": "Normal (with G)"
+     }
+    }
+   ],
+   "note": {
+    "zh": "普通法线贴图的 RG 不能直接放进 G / A，需要转换成半八面体编码。",
+    "en": "A regular normal map's RG cannot go into G / A as is; convert it to the hemi-octahedral encoding."
+   }
+  },
+  {
+   "texture": "AlphaTranslucentOcclusionSSSMap",
+   "label": {
+    "zh": "ATOS：透明度、透光、AO、SSS",
+    "en": "ATOS: alpha, translucency, AO, SSS"
+   },
+   "channels": [
+    {
+     "channel": "R",
+     "label": {
+      "zh": "透明度输入（依模板与渲染阶段，头发不读）",
+      "en": "Opacity input (depends on master and pass; hair does not read it)"
+     }
+    },
+    {
+     "channel": "G",
+     "label": {
+      "zh": "透光，乘 TranslucentParam",
+      "en": "Translucency, times TranslucentParam"
+     }
+    },
+    {
+     "channel": "B",
+     "label": {
+      "zh": "AO",
+      "en": "AO"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "SSS，乘 SSSParam",
+      "en": "SSS, times SSSParam"
+     }
+    }
+   ],
+   "note": {
+    "zh": "AO 取 NRRO.B 与 ATOS.B 中较小的一个。",
+    "en": "AO uses the smaller of NRRO.B and ATOS.B."
+   }
+  },
+  {
+   "texture": "EmissiveMap",
+   "label": {
+    "zh": "自发光",
+    "en": "Emission"
+   },
+   "channels": [
+    {
+     "channel": "RGB",
+     "label": {
+      "zh": "发光颜色，乘 Emissive_Color 与强度",
+      "en": "Emission colour, times Emissive_Color and intensity"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "不读取",
+      "en": "Not read"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "FxMap",
+   "label": {
+    "zh": "特效遮罩",
+    "en": "Effect masks"
+   },
+   "channels": [
+    {
+     "channel": "R",
+     "label": {
+      "zh": "薄膜厚度",
+      "en": "Thin film thickness"
+     }
+    },
+    {
+     "channel": "G",
+     "label": {
+      "zh": "假折射混合（PanoramaMap）",
+      "en": "Fake refraction blend (PanoramaMap)"
+     }
+    },
+    {
+     "channel": "B",
+     "label": {
+      "zh": "移动发光的分布",
+      "en": "Moving emission layout"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "Fuzz 绒光遮罩",
+      "en": "Fuzz mask"
+     }
+    }
+   ],
+   "note": {
+    "zh": "不是 AO 贴图。",
+    "en": "Not an AO map."
+   }
+  },
+  {
+   "texture": "PanoramaMap",
+   "label": {
+    "zh": "假折射全景图",
+    "en": "Fake refraction panorama"
+   },
+   "note": {
+    "zh": "按视角与法线取球面坐标采样，不沿网格 UV；由 FxMap.G 与 FakeRefraction_Blend 控制。",
+    "en": "Sampled with spherical coordinates from the view and normal, not the mesh UVs; weighted by FxMap.G and FakeRefraction_Blend."
+   }
+  },
+  {
+   "texture": "DetailMaskMap",
+   "label": {
+    "zh": "细节层遮罩",
+    "en": "Detail masks"
+   },
+   "channels": [
+    {
+     "channel": "R",
+     "label": {
+      "zh": "细节层 R 的区域（Use_R）",
+      "en": "Detail layer R area (Use_R)"
+     }
+    },
+    {
+     "channel": "G",
+     "label": {
+      "zh": "细节层 G 的区域（Use_G）",
+      "en": "Detail layer G area (Use_G)"
+     }
+    },
+    {
+     "channel": "B",
+     "label": {
+      "zh": "细节层 B 的区域（Use_B）",
+      "en": "Detail layer B area (Use_B)"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "细节层 A 的区域（Use_A）",
+      "en": "Detail layer A area (Use_A)"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "Detail_ALBD_R",
+   "label": {
+    "zh": "细节层 R 底色",
+    "en": "Detail R albedo"
+   },
+   "channels": [
+    {
+     "channel": "RGB",
+     "label": {
+      "zh": "细节底色，乘 Detail_Color_R",
+      "en": "Detail colour, times Detail_Color_R"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "介电权重：细节金属度 = 2 × (1 − A) × Detail_Metal_R",
+      "en": "Dielectric weight: detail metalness = 2 × (1 − A) × Detail_Metal_R"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "Detail_NRRH_R",
+   "label": {
+    "zh": "细节层 R 法线粗糙度高度",
+    "en": "Detail R normal, roughness, height"
+   },
+   "channels": [
+    {
+     "channel": "R",
+     "label": {
+      "zh": "粗糙度",
+      "en": "Roughness"
+     }
+    },
+    {
+     "channel": "G",
+     "label": {
+      "zh": "法线（半八面体编码，与 A 一起）",
+      "en": "Normal (hemi-octahedral, with A)"
+     }
+    },
+    {
+     "channel": "B",
+     "label": {
+      "zh": "高度或覆盖，不是 AO",
+      "en": "Height or coverage, not AO"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "法线（与 G 一起）",
+      "en": "Normal (with G)"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "Detail_ALBD_G",
+   "label": {
+    "zh": "细节层 G 底色",
+    "en": "Detail G albedo"
+   },
+   "channels": [
+    {
+     "channel": "RGB",
+     "label": {
+      "zh": "细节底色，乘 Detail_Color_G",
+      "en": "Detail colour, times Detail_Color_G"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "介电权重：细节金属度 = 2 × (1 − A) × Detail_Metal_G",
+      "en": "Dielectric weight: detail metalness = 2 × (1 − A) × Detail_Metal_G"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "Detail_NRRH_G",
+   "label": {
+    "zh": "细节层 G 法线粗糙度高度",
+    "en": "Detail G normal, roughness, height"
+   },
+   "channels": [
+    {
+     "channel": "R",
+     "label": {
+      "zh": "粗糙度",
+      "en": "Roughness"
+     }
+    },
+    {
+     "channel": "G",
+     "label": {
+      "zh": "法线（半八面体编码，与 A 一起）",
+      "en": "Normal (hemi-octahedral, with A)"
+     }
+    },
+    {
+     "channel": "B",
+     "label": {
+      "zh": "高度或覆盖，不是 AO",
+      "en": "Height or coverage, not AO"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "法线（与 G 一起）",
+      "en": "Normal (with G)"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "Detail_ALBD_B",
+   "label": {
+    "zh": "细节层 B 底色",
+    "en": "Detail B albedo"
+   },
+   "channels": [
+    {
+     "channel": "RGB",
+     "label": {
+      "zh": "细节底色，乘 Detail_Color_B",
+      "en": "Detail colour, times Detail_Color_B"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "介电权重：细节金属度 = 2 × (1 − A) × Detail_Metal_B",
+      "en": "Dielectric weight: detail metalness = 2 × (1 − A) × Detail_Metal_B"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "Detail_NRRH_B",
+   "label": {
+    "zh": "细节层 B 法线粗糙度高度",
+    "en": "Detail B normal, roughness, height"
+   },
+   "channels": [
+    {
+     "channel": "R",
+     "label": {
+      "zh": "粗糙度",
+      "en": "Roughness"
+     }
+    },
+    {
+     "channel": "G",
+     "label": {
+      "zh": "法线（半八面体编码，与 A 一起）",
+      "en": "Normal (hemi-octahedral, with A)"
+     }
+    },
+    {
+     "channel": "B",
+     "label": {
+      "zh": "高度或覆盖，不是 AO",
+      "en": "Height or coverage, not AO"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "法线（与 G 一起）",
+      "en": "Normal (with G)"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "Detail_ALBD_A",
+   "label": {
+    "zh": "细节层 A 底色",
+    "en": "Detail A albedo"
+   },
+   "channels": [
+    {
+     "channel": "RGB",
+     "label": {
+      "zh": "细节底色，乘 Detail_Color_A",
+      "en": "Detail colour, times Detail_Color_A"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "介电权重：细节金属度 = 2 × (1 − A) × Detail_Metal_A",
+      "en": "Dielectric weight: detail metalness = 2 × (1 − A) × Detail_Metal_A"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "Detail_NRRH_A",
+   "label": {
+    "zh": "细节层 A 法线粗糙度高度",
+    "en": "Detail A normal, roughness, height"
+   },
+   "channels": [
+    {
+     "channel": "R",
+     "label": {
+      "zh": "粗糙度",
+      "en": "Roughness"
+     }
+    },
+    {
+     "channel": "G",
+     "label": {
+      "zh": "法线（半八面体编码，与 A 一起）",
+      "en": "Normal (hemi-octahedral, with A)"
+     }
+    },
+    {
+     "channel": "B",
+     "label": {
+      "zh": "高度或覆盖，不是 AO",
+      "en": "Height or coverage, not AO"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "法线（与 G 一起）",
+      "en": "Normal (with G)"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "ColorLayer_MaskMap",
+   "label": {
+    "zh": "颜色层遮罩",
+    "en": "Colour layer masks"
+   },
+   "channels": [
+    {
+     "channel": "R",
+     "label": {
+      "zh": "ColorLayer_R 的区域",
+      "en": "ColorLayer_R area"
+     }
+    },
+    {
+     "channel": "G",
+     "label": {
+      "zh": "ColorLayer_G 的区域",
+      "en": "ColorLayer_G area"
+     }
+    },
+    {
+     "channel": "B",
+     "label": {
+      "zh": "ColorLayer_B 的区域",
+      "en": "ColorLayer_B area"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "ColorLayer_A 的区域",
+      "en": "ColorLayer_A area"
+     }
+    }
+   ],
+   "note": {
+    "zh": "各通道经 ColorLayer_Mask_Width、ColorLayer_Mask_Fade 处理后给底色染色。",
+    "en": "Each channel goes through ColorLayer_Mask_Width and ColorLayer_Mask_Fade, then tints the base colour."
+   }
+  },
+  {
+   "texture": "MultiBlend_ALBDMap",
+   "label": {
+    "zh": "MultiBlend 底色",
+    "en": "MultiBlend albedo"
+   },
+   "note": {
+    "zh": "MultiBlend 层的底色图集，区域由 MultiBlend_BAB 的 GPBF 决定。新做的材质建议用不带 MultiBlend 的模板。",
+    "en": "Albedo atlas of the MultiBlend layer; its rectangles come from the MultiBlend_BAB GPBF. New materials are better on masters without MultiBlend."
+   }
+  },
+  {
+   "texture": "MultiBlend_NRMMap",
+   "label": {
+    "zh": "MultiBlend 法线",
+    "en": "MultiBlend normal"
+   },
+   "note": {
+    "zh": "Use_MultiBlend_NRRO 非 0 时按 NRRO 读取（R 粗糙度、G / A 法线），为 0 时按普通 RGB 法线读取。",
+    "en": "Read as NRRO (R roughness, G / A normal) when Use_MultiBlend_NRRO is not 0, as a regular RGB normal map at 0."
+   }
+  },
+  {
+   "texture": "SkinMap",
+   "label": {
+    "zh": "肤色",
+    "en": "Skin colour"
+   },
+   "channels": [
+    {
+     "channel": "RGB",
+     "label": {
+      "zh": "肤色乘数，只在 AddColorUV.xy 一点取色；0.5 灰不改变底色",
+      "en": "Skin multiplier, read at the single point AddColorUV.xy; 0.5 grey changes nothing"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "不读取",
+      "en": "Not read"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "BlendNormalMap",
+   "label": {
+    "zh": "混合法线",
+    "en": "Blend normal"
+   },
+   "channels": [
+    {
+     "channel": "R",
+     "label": {
+      "zh": "正向偏移 X",
+      "en": "Positive offset X"
+     }
+    },
+    {
+     "channel": "G",
+     "label": {
+      "zh": "正向偏移 Y",
+      "en": "Positive offset Y"
+     }
+    },
+    {
+     "channel": "B",
+     "label": {
+      "zh": "负向偏移 X",
+      "en": "Negative offset X"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "负向偏移 Y",
+      "en": "Negative offset Y"
+     }
+    }
+   ],
+   "note": {
+    "zh": "NormalBlendParam 为正读 RG，为负读 BA，为 0 不读；中心 128/255。",
+    "en": "NormalBlendParam above 0 reads RG, below 0 reads BA, 0 reads nothing; centre 128/255."
+   }
+  },
+  {
+   "texture": "Hair_Height_SpecMask_Shift_Map",
+   "label": {
+    "zh": "HSS：头发高光遮罩与偏移",
+    "en": "HSS: hair highlight mask and shift"
+   },
+   "channels": [
+    {
+     "channel": "R",
+     "label": {
+      "zh": "不读取",
+      "en": "Not read"
+     }
+    },
+    {
+     "channel": "G",
+     "label": {
+      "zh": "高光遮罩",
+      "en": "Highlight mask"
+     }
+    },
+    {
+     "channel": "B",
+     "label": {
+      "zh": "主高光偏移，零点 127/255",
+      "en": "Primary highlight shift, zero at 127/255"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "不读取",
+      "en": "Not read"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "HairFlowMap",
+   "label": {
+    "zh": "发丝走向",
+    "en": "Hair flow"
+   },
+   "channels": [
+    {
+     "channel": "RGB",
+     "label": {
+      "zh": "切线空间的发丝方向，中心 127/255；UseFlowMap 为 1 时使用",
+      "en": "Tangent-space strand direction, centre 127/255; used when UseFlowMap is 1"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "不读取",
+      "en": "Not read"
+     }
+    }
+   ],
+   "note": {
+    "zh": "和法线贴图是不同的数据，不能互换。",
+    "en": "Not the same data as a normal map; they cannot be swapped."
+   }
+  },
+  {
+   "texture": "HairOverMap",
+   "label": {
+    "zh": "头发叠色",
+    "en": "Hair over colour"
+   },
+   "channels": [
+    {
+     "channel": "RGB",
+     "label": {
+      "zh": "叠色，乘底色",
+      "en": "Over colour, multiplies the base"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "混合 HairOverColorA 与 B",
+      "en": "Blends HairOverColorA and B"
+     }
+    }
+   ],
+   "note": {
+    "zh": "UseHairOverMap 大于 0 时才采样。",
+    "en": "Sampled only when UseHairOverMap is above 0."
+   }
+  },
+  {
+   "texture": "FurFlowMap",
+   "label": {
+    "zh": "梳毛方向",
+    "en": "Fur flow"
+   },
+   "channels": [
+    {
+     "channel": "R",
+     "label": {
+      "zh": "梳毛方向 X，0.5 为中性",
+      "en": "Comb direction X, 0.5 is neutral"
+     }
+    },
+    {
+     "channel": "G",
+     "label": {
+      "zh": "梳毛方向 Y",
+      "en": "Comb direction Y"
+     }
+    },
+    {
+     "channel": "B",
+     "label": {
+      "zh": "毛长、外推、噪声强度的权重",
+      "en": "Weight of fur length, push and noise"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "不读取",
+      "en": "Not read"
+     }
+    }
+   ]
+  },
+  {
+   "texture": "FurNoiseMap",
+   "label": {
+    "zh": "毛丝噪声",
+    "en": "Fur noise"
+   },
+   "channels": [
+    {
+     "channel": "R",
+     "label": {
+      "zh": "法线扰动 X",
+      "en": "Normal jitter X"
+     }
+    },
+    {
+     "channel": "G",
+     "label": {
+      "zh": "法线扰动 Y",
+      "en": "Normal jitter Y"
+     }
+    },
+    {
+     "channel": "B",
+     "label": {
+      "zh": "毛丝分布，与壳层高度比较得出毛丝",
+      "en": "Strand layout, compared with the shell height"
+     }
+    },
+    {
+     "channel": "A",
+     "label": {
+      "zh": "不读取",
+      "en": "Not read"
+     }
+    }
+   ],
+   "note": {
+    "zh": "原版用 MasterMaterial/Textures/FurNoise/FurPattern_*。",
+    "en": "Vanilla uses MasterMaterial/Textures/FurNoise/FurPattern_*."
+   }
+  },
+  {
+   "texture": "MP_noise",
+   "label": {
+    "zh": "引擎噪声",
+    "en": "Engine noise"
+   },
+   "note": {
+    "zh": "引擎与特效使用的贴图，保持原版路径。",
+    "en": "Used by the engine and effects; keep the vanilla path."
+   }
+  },
+  {
+   "texture": "noisemap",
+   "label": {
+    "zh": "引擎噪声",
+    "en": "Engine noise"
+   },
+   "note": {
+    "zh": "引擎与特效使用的贴图，保持原版路径。",
+    "en": "Used by the engine and effects; keep the vanilla path."
+   }
+  },
+  {
+   "texture": "VFX_Texture2D",
+   "label": {
+    "zh": "特效贴图",
+    "en": "Effect texture"
+   },
+   "note": {
+    "zh": "引擎与特效使用的贴图，保持原版路径。",
+    "en": "Used by the engine and effects; keep the vanilla path."
+   }
+  },
+  {
+   "texture": "VFX_Texture3D",
+   "label": {
+    "zh": "特效体积贴图",
+    "en": "Effect volume texture"
+   },
+   "note": {
+    "zh": "引擎与特效使用的贴图，保持原版路径。",
+    "en": "Used by the engine and effects; keep the vanilla path."
+   }
+  },
+  {
+   "texture": "Wind_Effect_VolumeMap",
+   "label": {
+    "zh": "风场体积贴图",
+    "en": "Wind volume"
+   },
+   "note": {
+    "zh": "引擎与特效使用的贴图，保持原版路径。",
+    "en": "Used by the engine and effects; keep the vanilla path."
+   }
+  }
+ ]
+}

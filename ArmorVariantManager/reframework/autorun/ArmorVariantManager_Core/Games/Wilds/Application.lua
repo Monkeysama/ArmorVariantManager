@@ -1,5 +1,8 @@
 local Processor = require("ArmorVariantManager_Core.Runtime.Processor")
 local PresetPalette = require("ArmorVariantManager_Core.Presets.Palette")
+local MaterialProfiles = require("ArmorVariantManager_Core.Runtime.MaterialProfiles")
+-- 内置映射必须在脚本加载时 require：REFramework 只在加载 autorun 期间把 autorun 目录放进 package.path。
+local BuiltinProfiles = require("ArmorVariantManager_Core.Games.Wilds.MaterialProfiles")
 local Application = {}
 
 -- 连接配置会话、外观与运行服务，界面只负责选择和显示。
@@ -137,6 +140,30 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         local context, _, objects = slot_context(character, slot)
         local part_data = context and context.overrides and context.overrides[part]
         return app.palette.inspect(character, slot, objects, part, material, part_data, mesh_order)
+    end
+
+    -- 材质映射：内置（MaterialProfiles.lua）+ data/ArmorVariantManager/material_profiles/*.json，同 id 的文件替换内置。
+    -- 第一次用到时读一次；读不了或格式不对的文件名一并返回，界面列出。
+    local profiles, profile_errors
+    function app.material_profiles()
+        if profiles then return profiles, profile_errors end
+        local extras, errors = {}, {}
+        -- glob 遍历 data 目录时可能因文件名编码抛错，包 pcall。
+        local ok, found = false, nil
+        if fs and fs.glob then ok, found = pcall(fs.glob, "ArmorVariantManager[/\\\\]material_profiles[/\\\\][^/\\\\]*\\.json") end
+        if ok and type(found) == "table" then
+            table.sort(found)
+            for _, raw in ipairs(found) do
+                local file = tostring(raw):match("([^/\\]+%.json)$")
+                local loaded, data = false, nil
+                if file and json and json.load_file then loaded, data = pcall(json.load_file, "ArmorVariantManager/material_profiles/" .. file) end
+                if loaded and MaterialProfiles.clean(data) then extras[#extras + 1] = data
+                else errors[#errors + 1] = file or tostring(raw) end
+            end
+        end
+        profiles = MaterialProfiles.load(BuiltinProfiles, extras)
+        profile_errors = errors
+        return profiles, profile_errors
     end
 
     function app.material_sources(part, material, weapon)

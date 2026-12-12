@@ -2,6 +2,7 @@ local Palette = require("ArmorVariantManager_Core.Presets.Palette")
 local PresetGroups = require("ArmorVariantManager_Core.Presets.Groups")
 local PresetEditor = require("ArmorVariantManager_Core.Presets.Editor")
 local ShapeKeys = require("ArmorVariantManager_Core.Presets.ShapeKeys")
+local MaterialProfiles = require("ArmorVariantManager_Core.Runtime.MaterialProfiles")
 local App = {}
 
 function App.new(options)
@@ -203,10 +204,19 @@ function App.new(options)
     end
 
     -- 本地猎人当前装备某个部位、某个材质的 float / float4 参数（名称、类型、当前值、被覆盖时的原值）。
+    -- 游戏提供材质映射时，每个参数另带 meaning（含义），第三个返回值是识别出的映射与读不了的映射文件。
     function app.material_params(part, material, mesh_order)
         if not backend.material_params then return nil, "此游戏暂不支持调色" end
         if type(material) ~= "string" or material == "" then return {} end
-        return backend.material_params(tostring(part), material, state.weapon == true, mesh_order)
+        local params, reason = backend.material_params(tostring(part), material, state.weapon == true, mesh_order)
+        if type(params) ~= "table" or not backend.material_profiles then return params, reason end
+        local profiles, errors = backend.material_profiles()
+        local names = {}
+        for i, param in ipairs(params) do names[i] = param.name end
+        local described = MaterialProfiles.describe(profiles, names)
+        for _, param in ipairs(params) do param.meaning = described.params[param.name] end
+        return params, reason, {profiles=described.profiles, borrowed=described.borrowed or nil,
+            errors=errors and #errors > 0 and errors or nil}
     end
 
     -- 将备份写回主配置文件，成功后同步工作区。
