@@ -16,8 +16,10 @@ local function is_tbl(value) return type(value) == "table" end
 -- { zh, en } 或字符串；其他值丢掉。
 local function text(value)
     if type(value) == "string" and value ~= "" then return { zh = value, en = value } end
-    if is_tbl(value) and (type(value.zh) == "string" or type(value.en) == "string") then
-        return { zh = type(value.zh) == "string" and value.zh or nil, en = type(value.en) == "string" and value.en or nil }
+    if is_tbl(value) then
+        local zh = type(value.zh) == "string" and value.zh ~= "" and value.zh or nil
+        local en = type(value.en) == "string" and value.en ~= "" and value.en or nil
+        if zh or en then return { zh = zh, en = en } end
     end
     return nil
 end
@@ -132,6 +134,14 @@ local function meaning(entries)
         else
             if label then labels[#labels + 1] = label end
             if note then notes[#notes + 1] = note end
+            -- RE Mesh Editor 的向量也可在一条记录中按语言列出四个分量。
+            if is_tbl(item.labels) then
+                local zh, en = item.labels.zh, item.labels.en
+                for i, key in ipairs({ "x", "y", "z", "w" }) do
+                    local part = text({ zh = is_tbl(zh) and zh[i], en = is_tbl(en) and en[i] })
+                    if part then components[#components + 1] = { component = key, label = part } end
+                end
+            end
             if type(item.min) == "number" then result.min = item.min end
             if type(item.max) == "number" then result.max = item.max end
             local list = is_tbl(item.options) and item.options

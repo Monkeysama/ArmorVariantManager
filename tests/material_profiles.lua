@@ -73,11 +73,25 @@ assert(next(unknown.params) == nil and #unknown.profiles == 0 and unknown.borrow
 
 -- 内置的荒野映射：字典按参数名覆盖所有荒野材质。
 local wilds = Profiles.load(require("ArmorVariantManager_Core.Games.Wilds.MaterialProfiles"))
-local common = Profiles.describe(wilds, {"ColorParam", "Fur_Density", "LightDirection", "VFX_Param1"})
+local common = Profiles.describe(wilds, {"ColorParam", "Fur_Density", "LightDirection", "VFX_Param1", "RoughnessParam", "UV_ScaleOffset_R"})
 assert(common.profiles[1].id == "wilds_common")
 S.equal(common.params.ColorParam.label, {zh="底色乘数", en="Base colour multiplier"})
 S.equal(common.params.ColorParam.group, {zh="表面", en="Surface"})
 assert(common.params.Fur_Density and common.params.LightDirection and common.params.VFX_Param1 == nil)
+for _, entry in ipairs(wilds[1].groups) do
+    for _, item in ipairs(entry.params) do
+        assert(item.kind:match("^%a+$"), "invalid kind: " .. item.param)
+        if item.note then
+            assert(item.note.zh ~= "" and item.note.en ~= "", "empty translation: " .. item.param)
+        end
+    end
+end
+assert(common.params.RoughnessParam.note.zh:find("粗糙度", 1, true))
+assert(common.params.RoughnessParam.note.en:find("Roughness =", 1, true))
+S.equal(common.params.UV_ScaleOffset_R.components, {
+    {component="x", label={zh="缩放 U", en="Scale U"}}, {component="y", label={zh="缩放 V", en="Scale V"}},
+    {component="z", label={zh="偏移 U", en="Offset U"}}, {component="w", label={zh="偏移 V", en="Offset V"}},
+})
 
 -- 业务接口：后端提供映射时参数带含义，第三个返回值是识别出的映射与读不了的文件。
 local backend = {palette={},

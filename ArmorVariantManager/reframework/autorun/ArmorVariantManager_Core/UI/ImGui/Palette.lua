@@ -36,7 +36,7 @@ function Editor.new(app)
         -- 材质映射写了含义时显示「分组 · 名称」，注释放在悬停提示里。
         local meaning = param.meaning
         if meaning then
-            local language = _G.__AVM_LANGUAGE == "en" and "en" or "zh"
+            local language = app.global_config.language == "en" and "en" or "zh"
             local function pick(value) return value and (value[language] or value.en or value.zh) end
             local group, label = pick(meaning.group), pick(meaning.label)
             imgui.text_colored(group and label and group ~= label and (group .. " · " .. label) or label or group or "", 0xFFB0B0B0)

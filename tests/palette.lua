@@ -454,14 +454,16 @@ do
         material_params=function(part, material)
             assert(part=="0" and material=="cloth")
             reads=reads+1
-            return {{name="Tint",type="float4",value={0.1,0.2,0.3,1}}}
+            return {{name="Tint",type="float4",value={0.1,0.2,0.3,1},
+                meaning={label={zh="着色", en="Tint"},note={zh="说明", en="Note"}}}}
         end,
     }})
     app.workspace.config = {presets={Selected=preset, Other={}}}
     local state = app.workspace.state
     state.presets, state.body_id = {"Selected", "Other"}, "armor"
     local editor = require("ArmorVariantManager_Core.UI.ImGui.Palette").new(app)
-    local action, input, field, failure
+    local action, input, field, failure, tooltip
+    app.global_config.language = "en"
     _G.imgui = setmetatable({
         button=function(label) return action == label end,
         input_text=function(label, value)
@@ -469,12 +471,18 @@ do
             return false, value
         end,
         text_colored=function(message) failure=message end,
+        is_item_hovered=function() return true end,
+        set_tooltip=function(message) tooltip=message end,
     },{__index=function() return function() end end})
     function imgui.combo(_, index) return false, index end
     editor("armor",0,"cloth",0)
     assert(reads==0)
     action="palette_edit##palette_0_0"; editor("armor",0,"cloth",0)
     assert(reads==1 and tonumber(field)==0.2)
+    assert(failure=="Tint" and tooltip=="Note")
+    app.global_config.language = "zh"
+    action=nil; editor("armor",0,"cloth",0)
+    assert(failure=="着色" and tooltip=="说明")
     action="palette_save##palette_0_0y"; input="0.75"; fail=true
     editor("armor",0,"cloth",0)
     assert(failure=="disk full" and preset.palette==nil)
