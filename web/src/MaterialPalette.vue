@@ -3,8 +3,8 @@ import { computed, shallowRef, watch } from 'vue';
 import { ElButton, ElInput } from '@reff/ui';
 import PaletteParameterRow from './PaletteParameterRow.vue';
 import MdfActions from './MdfActions.vue';
-import type { Translate } from './i18n';
-import type { MdfPlan, MdfSelection, MdfStatus, PaletteAction, PaletteParameter, PaletteParameters, PaletteSource, PaletteTarget, PaletteValue, PaletteValues } from './types';
+import { localized, type Translate } from './i18n';
+import type { LocalizedText, MdfPlan, MdfSelection, MdfStatus, PaletteAction, PaletteMeaning, PaletteParameter, PaletteParameters, PaletteProfileInfo, PaletteSource, PaletteTarget, PaletteValue, PaletteValues } from './types';
 
 const props = defineProps<{
   target: PaletteTarget;
@@ -19,24 +19,59 @@ const props = defineProps<{
   backupRevision: string;
   perform: (action: PaletteAction) => Promise<boolean>;
   t: Translate;
+  english?: boolean;
 }>();
 const emit = defineEmits<{ back: []; source: [source: PaletteSource] }>();
 const params = shallowRef<PaletteParameter[]>([]);
 const mdf = shallowRef<MdfStatus>();
+const profile = shallowRef<PaletteProfileInfo>();
+const profileTitle = computed(() => {
+  const titles = (Array.isArray(profile.value?.profiles) ? profile.value.profiles : [])
+    .map(item => localized(item.label, !!props.english) || item.id);
+  if (profile.value?.borrowed) titles.push(props.t('paletteBorrowed'));
+  return titles.join(' + ');
+});
+const profileErrors = computed(() => Array.isArray(profile.value?.errors) ? profile.value.errors : []);
 const mdfSelection = computed(() => ({ ...props.target, group: props.group, preset: props.preset }));
 const query = shallowRef('');
 const attempts = shallowRef(0);
 const loading = shallowRef(false);
 const error = shallowRef('');
 const filter = computed(() => query.value.trim().toLowerCase());
-function matches(param: PaletteParameter) { return param.name.toLowerCase().includes(filter.value); }
-const count = computed(() => params.value.filter(matches).length);
+// 材质映射写的含义：行内显示「分组 · 名称」，注释、范围、选项和分量放在可展开的说明里。
+function formatMeaning(value?: PaletteMeaning) {
+  if (!value) return undefined;
+  const text = (item?: LocalizedText) => localized(item, !!props.english);
+  const group = text(value.group), label = text(value.label);
+  const details: string[] = [];
+  for (const note of [text(value.groupNote), text(value.note)]) if (note) details.push(note);
+  if (value.min !== undefined || value.max !== undefined) {
+    details.push(props.t('paletteRange') + ' ' + (value.min ?? '') + ' – ' + (value.max ?? ''));
+  }
+  const options = Array.isArray(value.options) ? value.options : [];
+  if (options.length) details.push(props.t('paletteOptions') + ': ' + options.map(option => option.value + ' = ' + text(option.label)).join(', '));
+  const parts = Array.isArray(value.components) ? value.components : [];
+  for (const part of parts) {
+    const note = text(part.note);
+    details.push(part.component.toUpperCase() + ': ' + text(part.label) + (note ? ' — ' + note : ''));
+  }
+  return { summary: group && label && group !== label ? group + ' · ' + label : label || group, details };
+}
+
+// 搜索和展开使用相同语言、相同文本。保留各行组件，过滤时不丢失编辑草稿。
+const rows = computed(() => params.value.map(param => {
+  const meaning = formatMeaning(param.meaning);
+  const search = meaning ? [param.name, meaning.summary, ...meaning.details].join('\n') : param.name;
+  return { param, meaning, search: search.toLowerCase() };
+}));
+const count = computed(() => rows.value.filter(row => row.search.includes(filter.value)).length);
 
 watch([() => props.target, () => attempts.value, () => props.backupRevision], async ([target], [previousTarget], onCleanup) => {
   let current = true;
   onCleanup(() => { current = false; });
   if (target !== previousTarget || !params.value.length) {
     params.value = [];
+    profile.value = undefined;
     query.value = '';
     loading.value = true;
   }
@@ -46,6 +81,7 @@ watch([() => props.target, () => attempts.value, () => props.backupRevision], as
     if (current) {
       params.value = values.params;
       mdf.value = values.mdf;
+      profile.value = values.profile;
     }
   } catch (reason) {
     if (current) error.value = reason instanceof Error ? reason.message : String(reason);
@@ -84,6 +120,8 @@ async function undo() {
     </header>
     <MdfActions v-if="mdf && !loading" :selection="mdfSelection" :status="mdf" :edited="!!values && Object.keys(values).length > 0"
       :busy="busy" :plan="planMdf" :perform="perform" :t="t" @cleared="attempts++" />
+    <p v-if="!loading && profileTitle" class="palette-note">{{ t('paletteProfile') }}: {{ profileTitle }}</p>
+    <p v-if="!loading && profileErrors.length" class="palette-note" role="alert">{{ t('paletteProfileErrors') }}: {{ profileErrors.join(', ') }}</p>
     <p v-if="loading" class="palette-note" role="status">{{ t('paletteLoading') }}</p>
     <div v-else-if="error" class="palette-error" role="alert">
       <span>{{ error }}</span>
@@ -96,7 +134,8 @@ async function undo() {
         <span class="count">{{ filter ? count + ' / ' : '' }}{{ params.length }}</span>
       </div>
       <div class="palette-scroll">
-        <PaletteParameterRow v-for="param in params" v-show="matches(param)" :key="param.name" :param="param"
+        <PaletteParameterRow v-for="{ param, meaning, search } in rows" v-show="search.includes(filter)"
+          :key="param.name" :param="param" :meaning="meaning"
           :group="group" :preset="preset" :busy="busy" :override="values?.[param.name]"
           :save="value => save(param.name, value)" :t="t" @source="emit('source', $event)" />
         <p v-if="!count" class="palette-note" role="status">{{ t('paletteNoMatches') }}</p>

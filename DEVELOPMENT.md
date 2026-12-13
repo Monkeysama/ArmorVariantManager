@@ -135,6 +135,13 @@ Copy-Item release/build/portrait/Release/ArmorVariantManager_Portrait.dll ArmorV
 - 全身预览在原生姿态同步确认网格和材质布局有效后，从对应猎人网格复制调色参数的实际值。取消覆盖后同步一次还原值，然后停止读取该参数。
 - `monkeysama.avm.snapshot` 返回 `palette`，请求的 `materialEditing` 为 true 时返回材质编辑态数据。`monkeysama.avm.action` 处理 `material-param`、`material-params` 和 `material-undo`（`UI/Reff/Palette.lua`）。
 
+材质映射（参数含义）：
+
+- `Runtime/MaterialProfiles.lua`：映射的清洗（`clean`）、合并（`load`，同 id 替换）与按参数名识别（`describe`），不依赖游戏。格式与 RE Mesh Editor 的 `modules/mdf/param_profiles` 相同；`match.master` 按母材质路径匹配，没有母材质路径时不命中。
+- `Games/Wilds/MaterialProfiles.lua`：内置映射，由 `tools/wilds/gen_material_profiles.py` 从 `tools/wilds/material_profiles/*.json` 生成，不要手改。从 RE Mesh Editor 的 `tools/gen_wilds_common.py` 更新 `wilds_common.json` 时，检查 `kind` 和 `note.zh/en` 的字段位置，重新生成后运行 `tests/material_profiles.lua`。
+- 只有已加载的映射含 `match.master` 时，荒野适配层才读取提供参数的网格所用的松散 MDF。通过 `Mdf2.master_path` 只解析材质头，将母材质路径传给 `describe`。无路径时保留按名称匹配和同名借用。
+- `Games/Wilds/Application.lua` 的 `material_profiles` 读内置映射与 `data/ArmorVariantManager/material_profiles/*.json`，第一次用到时读一次。`App.material_params` 给每个参数加 `meaning`，第三个返回值 `{ profiles, borrowed, errors }` 由 REFF 作为 `material_params` 结果的 `profile` 字段传给页面。
+
 《崛起》接入时：后端提供 `palette`（含 `reset`）与 `material_params(part, material, weapon)`，在材质应用之后对每个角色、槽位调用写入器；外观上下文需要同时保存 `groups` 与 `targets`。
 
 《荒野》MDF 导出、保存和备份还原由 `Runtime/MaterialFiles.lua` 和 `Runtime/Mdf2.lua` 处理。现行写入版本为 v45。原生文件接口只替换已存在的松散 MDF，在现有数据备份目录保留首次原件并比对调用方刚解析的文件内容。保存沿用游戏的加载流程。还原通过网格的 float / float4 接口同时恢复变化的运行值，文件落盘失败会回滚本次运行值变更。

@@ -18,14 +18,19 @@ function Editor.new(app)
         imgui.same_line()
         if imgui.button(T(opened and "palette_close" or "palette_edit") .. id) then
             if opened then active = nil; return end
-            local params = app.material_params(part, material) or {}
+            local params, _, profile = app.material_params(part, material)
+            params = params or {}
             local names = {}
             for i, param in ipairs(params) do names[i] = param.name end
             active = {body_id=body_id, weapon=state.weapon, group=state.group, preset=preset,
-                part=part, material=material, params=params, names=names, index=1, drafts={}}
+                part=part, material=material, params=params, names=names, index=1, drafts={},
+                profile_errors=profile and profile.errors}
             opened = true
         end
         if not opened then return end
+        if active.profile_errors then
+            imgui.text_colored(T("palette_profile_errors") .. table.concat(active.profile_errors, ", "), 0xFF4080FF)
+        end
         if #active.params == 0 then imgui.text(T("palette_no_params")); return end
 
         imgui.text(preset_name .. " · " .. material)
@@ -33,6 +38,16 @@ function Editor.new(app)
         if changed then active.index, active.drafts, active.error = chosen, {}, nil end
         local param = active.params[active.index]
         if not param then return end
+        -- 材质映射写了含义时显示「分组 · 名称」，注释放在悬停提示里。
+        local meaning = param.meaning
+        if meaning then
+            local language = app.global_config.language == "en" and "en" or "zh"
+            local function pick(value) return value and (value[language] or value.en or value.zh) end
+            local group, label = pick(meaning.group), pick(meaning.label)
+            imgui.text_colored(group and label and group ~= label and (group .. " · " .. label) or label or group or "", 0xFFB0B0B0)
+            local note = pick(meaning.note) or pick(meaning.groupNote)
+            if note and imgui.is_item_hovered and imgui.set_tooltip and imgui.is_item_hovered() then imgui.set_tooltip(note) end
+        end
         local field = preset[Palette.FIELD]
         local part_values = type(field) == "table" and field[tostring(part)]
         local material_values = type(part_values) == "table" and part_values[material]

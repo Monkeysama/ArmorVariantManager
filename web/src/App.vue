@@ -200,7 +200,7 @@ async function restoreMdf() {
           <MaterialPalette v-if="paletteTarget" :target="paletteTarget" :part-label="palettePart?.label" :group="snapshot.group"
             :preset="snapshot.selectedPreset" :values="paletteValues" :undo-count="snapshot.palette?.undoCount ?? 0"
             :busy="busy" :load="loadPalette" :perform="performPalette" :plan-mdf="planMdf" :backup-revision="backupRevision" :t="t"
-            @back="setPaletteMode(false)" @source="editPaletteSource" />
+            :english="english" @back="setPaletteMode(false)" @source="editPaletteSource" />
         </div>
       </template>
       </div>

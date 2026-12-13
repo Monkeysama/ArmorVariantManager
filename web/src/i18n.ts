@@ -1,5 +1,5 @@
 import { computed, type Ref } from 'vue';
-import type { Snapshot } from './types';
+import type { LocalizedText, Snapshot } from './types';
 
 const zh = {
   preview: '全身预览', previewLive: '预览就绪', previewWaiting: '等待角色与预览相机…', previewWaitingForHost: '等待 REFF 绘制预览…', previewUnavailable: '更新 REFF 与预览插件后可使用网页预览。', previewSdr: '当前输出模式不支持预览，请切换为 SDR。',
@@ -35,6 +35,8 @@ const zh = {
   paletteBack: '返回分组', paletteHistory: '修改步数', paletteUndo: '撤销一步', paletteRetryEdit: '重试修改', paletteChoosePreset: '选择一个已保存的预设后即可编辑材质。',
   paletteNoMatches: '没有匹配的参数。', paletteColor: '选择颜色',
   paletteLiveSource: '当前生效',
+  paletteProfile: '参数含义', paletteBorrowed: '其他映射的同名参数', paletteProfileErrors: '无法读取的映射文件',
+  paletteDetails: '参数说明', paletteRange: '常用范围', paletteOptions: '选项',
   mdfExport: '导出 JSON', mdfExportName: '导出文件名', mdfSave: '保存到 MDF', mdfRestore: '还原 MDF',
   mdfExportFormat: 'JSON 预设格式', mdfFormatV4: 'v4（兼容旧版）', mdfFormatV5: 'v5（保留新版字段）',
   mdfConfirmSave: '将当前预设改过的参数写入材质默认值，影响使用同一 MDF 的预设。原文件会备份。',
@@ -83,6 +85,9 @@ const en: Record<Key, string> = {
   paletteBack: 'Back to groups', paletteHistory: 'Edit steps', paletteUndo: 'Undo step', paletteRetryEdit: 'Retry edit', paletteChoosePreset: 'Select a saved preset to edit materials.',
   paletteNoMatches: 'No matching parameters.', paletteColor: 'Choose color',
   paletteLiveSource: 'Applied by',
+  paletteProfile: 'Parameter meanings', paletteBorrowed: 'same-named parameters from other profiles',
+  paletteProfileErrors: 'Unreadable profile files', paletteDetails: 'Parameter details', paletteRange: 'Usual range',
+  paletteOptions: 'Options',
   mdfExport: 'Export JSON', mdfExportName: 'Export filename', mdfSave: 'Save to MDF', mdfRestore: 'Restore MDF',
   mdfExportFormat: 'JSON preset format', mdfFormatV4: 'v4 (older editors)', mdfFormatV5: 'v5 (newer fields)',
   mdfConfirmSave: 'Save this preset’s changes as the material defaults. This affects presets using the same MDF. The original is backed up.',
@@ -97,6 +102,10 @@ const en: Record<Key, string> = {
   sksOptions: 'Options', sksBinding: 'Binding to', sksChoosePreset: 'Select a saved armor preset first.',
 };
 export type Translate = (key: Key) => string;
+// 材质映射里的 { zh, en } 文本：取当前语言，缺少时用另一种。
+export function localized(text: LocalizedText | undefined, english: boolean) {
+  return (english ? text?.en ?? text?.zh : text?.zh ?? text?.en) ?? '';
+}
 export function useText(snapshot: Ref<Snapshot | null>) {
   const english = computed(() => snapshot.value?.language.toLowerCase().startsWith('en') ?? false);
   const t: Translate = key => (english.value ? en : zh)[key];

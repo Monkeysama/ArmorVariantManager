@@ -12,9 +12,11 @@ const props = defineProps<{
   override?: PaletteValue;
   save: (value?: PaletteValue) => Promise<boolean>;
   t: Translate;
+  meaning?: { summary: string; details: string[] };
 }>();
 const emit = defineEmits<{ source: [source: PaletteSource] }>();
 const id = useId();
+const showDetails = shallowRef(false);
 const rgbComponents = ['x', 'y', 'z'] as const;
 const components = [...rgbComponents, 'w'] as const;
 const otherSources = computed(() => {
@@ -134,6 +136,9 @@ async function remove() {
   <form class="palette-parameter" :class="{ 'has-color': param.type === 'float4' }" :aria-labelledby="id + '-name'" @submit.prevent="submit(true)">
     <div class="parameter-name">
       <strong :id="id + '-name'">{{ param.name }}</strong>
+      <span v-if="meaning?.summary" class="parameter-meaning">{{ meaning.summary }}</span>
+      <button v-if="meaning?.details.length" type="button" class="parameter-info" :aria-expanded="showDetails"
+        :aria-label="t('paletteDetails') + ' · ' + param.name" :title="t('paletteDetails')" @click="showDetails = !showDetails">i</button>
     </div>
     <div class="parameter-values" :class="{ 'parameter-vector': param.type === 'float4' }">
       <div v-if="param.type === 'float4'" class="parameter-color">
@@ -167,6 +172,9 @@ async function remove() {
         {{ item.source.group || t('main') }} / {{ item.source.preset }}
       </button>
     </div>
+    <div v-if="showDetails && meaning?.details.length" class="parameter-details">
+      <p v-for="(line, index) in meaning.details" :key="index">{{ line }}</p>
+    </div>
     <p v-if="invalid" class="parameter-error" role="alert">{{ t('validNumber') }}</p>
     <div v-else-if="failed" class="parameter-error"><ElButton text @click="submit(true)">{{ t('paletteRetryEdit') }}</ElButton></div>
   </form>
@@ -179,6 +187,12 @@ async function remove() {
   align-items: center; padding: 5px 0; gap: 6px 12px; border-bottom: 1px solid var(--avm-line); }
 .parameter-name { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; min-width: 0; overflow-wrap: anywhere; }
 .parameter-name strong { font-weight: 500; }
+.parameter-meaning { color: var(--avm-muted); font-size: var(--reff-font-size-xs, 12px); }
+.parameter-info { width: 1.4em; height: 1.4em; padding: 0; border: 1px solid var(--avm-line); border-radius: 50%;
+  background: transparent; color: var(--avm-muted); font-size: var(--reff-font-size-xs, 12px); line-height: 1; }
+.parameter-info[aria-expanded="true"] { color: var(--avm-ink); border-color: var(--avm-muted); }
+.parameter-details { grid-column: 1 / -1; color: var(--avm-muted); font-size: var(--reff-font-size-xs, 12px); overflow-wrap: anywhere; }
+.parameter-details p { margin: 0 0 2px; white-space: pre-line; }
 .parameter-values { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 5px; }
 .parameter-vector { position: relative; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .parameter-value { display: flex; min-width: 0; align-items: center; gap: 4px; color: var(--avm-muted); font-variant-numeric: tabular-nums; }

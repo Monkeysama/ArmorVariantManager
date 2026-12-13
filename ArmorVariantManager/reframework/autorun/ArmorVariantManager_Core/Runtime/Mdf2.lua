@@ -65,13 +65,29 @@ local function u(data, fmt, offset)
     return a
 end
 
--- data：整个文件内容；version：扩展名里的版本号。返回 { version, materials = { 材质... } }，格式不对时报错
-function Mdf2.parse(data, version)
+local function header(data, version)
     if type(data) ~= "string" or #data < 16 then error("not an mdf2 file") end
     if u(data, "<I4", 0) ~= Mdf2.MAGIC then error("not an mdf2 file") end
     local o = layout(version)
     local count = u(data, "<I2", 6)
     if 16 + count * o.size > #data then error("truncated mdf2 header") end
+    return o, count
+end
+
+-- 识别映射只需要材质头，不解析无关的参数、贴图和 GPU 缓冲表。
+function Mdf2.master_path(data, version, material)
+    local o, count = header(data, version)
+    for m = 0, count - 1 do
+        local b = 16 + m * o.size
+        if utf16(data, u(data, "<I8", b)) == material then
+            return utf16(data, u(data, "<I8", b + o.mmtr))
+        end
+    end
+end
+
+-- data：整个文件内容；version：扩展名里的版本号。返回 { version, materials = { 材质... } }，格式不对时报错
+function Mdf2.parse(data, version)
+    local o, count = header(data, version)
     local out = { version = version, materials = {} }
     local function block(offset, elements, stride)
         if elements < 0 or offset < 0 or offset > #data or elements > (#data - offset) // stride then

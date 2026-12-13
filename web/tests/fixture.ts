@@ -283,16 +283,24 @@ function applyCondition(request: ConditionAction) {
     const { bodyId, part, material } = params;
     const parameters = state.bodyId === bodyId && material !== 'body_lining' ? [
       { name: 'BaseColor', type: 'float4', value: [mdfBakedX ?? 0.4, 0.5, 0.6, 1],
+        meaning: { label: { zh: '底色', en: 'Base colour' }, components: [
+          { component: 'w', label: { zh: '不透明度', en: 'Opacity' }, note: { zh: '乘以透明遮罩', en: 'Multiplies the alpha mask' } },
+        ] },
         ...(paletteSourceFixture && material === 'body_leather' ? {
           sources: Object.fromEntries(['x','y','z'].map(key => [key, { group: '身体颜色', preset: '黑 A' }])),
         } : {}) },
-      { name: 'Roughness', type: 'float', value: 0.3 },
-      { name: 'EmissiveIntensity', type: 'float', value: 1 },
+      { name: 'Roughness', type: 'float', value: 0.3, meaning: {
+        group: { zh: '表面', en: 'Surface' }, label: { zh: '粗糙度', en: 'Roughness' },
+        note: { zh: '粗糙度 = Roughness × NRRO.R。', en: 'Roughness = Roughness × NRRO.R.' }, min: 0, max: 1 } },
+      { name: 'EmissiveIntensity', type: 'float', value: 1, meaning: {
+        label: { zh: '自发光强度', en: 'Emission strength' }, groupNote: { zh: '亮度倍率', en: 'Brightness multiplier' },
+        options: [{ value: 0, label: { zh: '关闭发光', en: 'Disable glow' } }] } },
     ] : null;
     const delay = slowPaletteRead ? 1200 : 80; slowPaletteRead = false;
     await wait(delay);
     entry.resolved = true; renderStatus();
     return { bodyId, part, material, params: parameters,
+      profile: { profiles: [{ id: 'wilds_common', label: { zh: '荒野通用参数', en: 'Wilds shared parameters' } }] },
       ...(mdfFixture && params.materialEditing === true ? { mdf: { status: 'ok', path: mdfPath } } : {}) };
   }
   if (!['monkeysama.avm.snapshot', 'monkeysama.avm.action', 'monkeysama.avm.documentation', 'monkeysama.avm.imports'].includes(method)) throw new Error(`Fixture: unknown method ${method}`);

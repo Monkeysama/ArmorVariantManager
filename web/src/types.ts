@@ -39,14 +39,23 @@ export type PaletteComponent = 'x' | 'y' | 'z' | 'w';
 export type PaletteValue = number | Partial<Record<PaletteComponent, number>>;
 export type PaletteValues = Record<string, PaletteValue>;
 export interface PaletteSource { group: string; preset: string }
+export interface LocalizedText { zh?: string; en?: string }
+export interface PaletteMeaning {
+  label?: LocalizedText; group?: LocalizedText; section?: LocalizedText; note?: LocalizedText; groupNote?: LocalizedText;
+  tier?: string; min?: number; max?: number;
+  components?: { component: string; label?: LocalizedText; note?: LocalizedText }[];
+  options?: { value: number | string; label?: LocalizedText }[];
+}
+export interface PaletteProfileInfo { profiles?: { id: string; label?: LocalizedText }[]; borrowed?: boolean; errors?: string[] }
 export interface PaletteParameter {
   name: string; type: 'float' | 'float4'; value?: number | number[]; original?: number | number[];
   restored?: true | Partial<Record<PaletteComponent, number>>;
   sources?: Partial<Record<'scalar' | PaletteComponent, PaletteSource>>;
+  meaning?: PaletteMeaning;
 }
 export interface PaletteTarget { bodyId: string; part: number; material: string }
 export interface PaletteParameters extends PaletteTarget {
-  params: PaletteParameter[]; reason?: string; mdf?: MdfStatus;
+  params: PaletteParameter[]; reason?: string; mdf?: MdfStatus; profile?: PaletteProfileInfo;
 }
 export interface MdfStatus { status: 'ok' | 'none' | 'plugin' | 'packed'; path?: string; reason?: string }
 export interface MdfPlan { path: string; keys: string[] }
