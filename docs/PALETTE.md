@@ -19,9 +19,10 @@
 MOD 作者可以为自己的母材质写映射，放在 `reframework/data/ArmorVariantManager/material_profiles/`，每份一个 `.json`，重启游戏后生效。格式与 RE Mesh Editor 的参数映射相同（`format: 1`），同一份文件两边都能用：
 
 - `match` 决定映射用于哪些材质：`all` 中的参数必须全有，`any` 至少有一个，`none` 一个都不能有。几份都命中时取 `priority` 最高的一份。
+- `match.master` 可填写母材质路径列表，例如 `["MaterialShader/Variation/Base_Equip.mmtr"]`。路径和参数条件需同时满足。仅当原生插件可以读取当前网格的松散 MDF 时才能识别母材质，只有游戏包内资源时仍可按参数名识别。
 - `addon: true` 的映射只要命中就接在主映射后面；`dictionary: true` 的映射只补其他映射没写的参数。
 - 与内置映射的 `id` 相同时替换内置映射。
-- 读不了或格式不对的文件会在材质参数上方列出。
+- 文件无法读取、匹配条件格式错误或没有有效参数时，编辑器会列出文件名，保留原有映射。
 
 ## 字段
 

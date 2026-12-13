@@ -139,7 +139,14 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         local slot = weapon and "weapon" or "armor"
         local context, _, objects = slot_context(character, slot)
         local part_data = context and context.overrides and context.overrides[part]
-        return app.palette.inspect(character, slot, objects, part, material, part_data, mesh_order)
+        local params, mesh = app.palette.inspect(character, slot, objects, part, material, part_data, mesh_order)
+        if mesh then
+            local profiles = app.material_profiles()
+            for _, profile in ipairs(profiles) do
+                if #profile.match.master > 0 then return params, nil, files.master_path(mesh, material) end
+            end
+        end
+        return params
     end
 
     -- 材质映射：内置（MaterialProfiles.lua）+ data/ArmorVariantManager/material_profiles/*.json，同 id 的文件替换内置。

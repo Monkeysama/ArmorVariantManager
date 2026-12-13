@@ -86,6 +86,45 @@ local files = Files.new({version=45,bridge=function() return native end,save_jso
     return true
 end})
 assert(files.status(mesh).status == "ok" and not files.has_backups())
+-- 在同一网格上读取参数和母材质。没有 master 条件时不读 MDF，读取失败仍可调色。
+do
+    local Application = require("ArmorVariantManager_Core.Games.Wilds.Application")
+    local Fixture = dofile("tests/app_fixture.lua")
+    local runtime = {
+        actors={local_player=function() return "hunter" end}, equipment={body_id=function() return "armor" end},
+        meshes={part_meshes=function() return {mesh} end}, materials={},
+    }
+    local backend = Application.new(runtime, {}, {load=function() end}, {}, function() return false end)
+    local app = Fixture.new("Wilds", {backend=backend})
+    local profiles = require(prefix .. "MaterialProfiles").load({
+        {format=1, id="generic", dictionary=true, groups={{params={{param="Rough",label="Generic"}}}}},
+        {format=1, id="specific", match={master={"@X.mmtr.1"}}, groups={{params={{param="Rough",label="Specific"}}}}},
+    })
+    local reads, data = 0, original
+    avm_portrait = {read_game_file=function(p)
+        assert(p == path)
+        reads = reads + 1
+        return data
+    end}
+    backend.material_profiles = function() return {profiles[1]}, {} end
+    local function check(expected)
+        local params, reason, info = app.material_params(0, "cloth", true)
+        assert(not reason and params[1].name=="Rough" and params[1].value==mesh.values[1])
+        assert(params[1].meaning.label.en==expected, params[1].meaning.label.en)
+        assert(info.profiles[1].id==expected:lower())
+    end
+    check("Generic")
+    assert(reads==0)
+    backend.material_profiles = function() return profiles, {} end
+    check("Specific")
+    assert(reads==1)
+    data = original:gsub("x\0%.\0m\0m\0t\0r\0", "y\0.\0m\0m\0t\0r\0")
+    check("Generic")
+    data = "truncated"
+    check("Generic")
+    avm_portrait = nil
+    check("Generic")
+end
 assert(files.export(mesh,"cloth","Tint").exact)
 assert(json["Property List"][1]["Value"]==0.875)
 S.equal(json["Property List"][2]["Value"], {0.75,0.5,0.875,0.25})

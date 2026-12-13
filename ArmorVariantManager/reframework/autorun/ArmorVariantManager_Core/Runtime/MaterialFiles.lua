@@ -89,6 +89,13 @@ function Files.new(deps)
         return native.read_game_file(rel)
     end
 
+    -- 打包资源、缺少原生插件或 MDF 不可解析时，界面仍可按参数名识别。
+    function self.master_path(mesh, material)
+        local path = self.file_of(mesh)
+        local data = path and try(read, path)
+        if data then return try(Mdf2.master_path, data, version, material) end
+    end
+
     function self.has_backups()
         local native = bridge()
         return native.mdf_has_backups and native.mdf_has_backups()

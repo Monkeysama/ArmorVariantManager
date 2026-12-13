@@ -52,7 +52,7 @@ function Adapter.new(deps)
         if not (part_data and next(part_data.materials or {})) then part_data = {materials={[material]=true}} end
         for _, mesh in ipairs(meshes_of(character, slot, objects, part, part_data)) do
             local params = writer.inspect(actor, mesh, material, mesh_order)
-            if #params > 0 then return params end
+            if #params > 0 then return params, mesh end
         end
         return {}
     end

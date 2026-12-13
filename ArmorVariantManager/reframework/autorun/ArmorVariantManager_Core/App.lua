@@ -208,12 +208,12 @@ function App.new(options)
     function app.material_params(part, material, mesh_order)
         if not backend.material_params then return nil, "此游戏暂不支持调色" end
         if type(material) ~= "string" or material == "" then return {} end
-        local params, reason = backend.material_params(tostring(part), material, state.weapon == true, mesh_order)
+        local params, reason, master = backend.material_params(tostring(part), material, state.weapon == true, mesh_order)
         if type(params) ~= "table" or not backend.material_profiles then return params, reason end
         local profiles, errors = backend.material_profiles()
         local names = {}
         for i, param in ipairs(params) do names[i] = param.name end
-        local described = MaterialProfiles.describe(profiles, names)
+        local described = MaterialProfiles.describe(profiles, names, master)
         for _, param in ipairs(params) do param.meaning = described.params[param.name] end
         return params, reason, {profiles=described.profiles, borrowed=described.borrowed or nil,
             errors=errors and #errors > 0 and errors or nil}
