@@ -39,6 +39,35 @@ async function enterBody(page, mode) {
   return editor;
 }
 
+test('searches localized summaries and collapsed details without changing material values', async t => {
+  const { page, mode } = await open(t, 1280);
+  await enterBody(page, mode);
+  const editor = page.locator('.palette-panel');
+  const filter = editor.locator('.palette-filter input');
+  const names = editor.locator('.palette-parameter:visible strong');
+  const search = async (query, name) => {
+    await filter.fill(query);
+    assert.deepEqual(await names.allTextContents(), [name], query);
+  };
+  await search('表面', 'Roughness');
+  await search('粗糙度', 'Roughness');
+  await search('nrro.r', 'Roughness');
+  await editor.getByRole('button', { name: '参数说明 · Roughness' }).click();
+  await editor.getByText('粗糙度 = Roughness × NRRO.R。', { exact: true }).waitFor();
+  await search('常用范围 0 – 1', 'Roughness');
+  await search('不透明度', 'BaseColor');
+  await search('透明遮罩', 'BaseColor');
+  await search('亮度倍率', 'EmissiveIntensity');
+  await search('关闭发光', 'EmissiveIntensity');
+  await page.getByRole('button', { name: 'English only' }).click();
+  await editor.getByText('No matching parameters.', { exact: true }).waitFor();
+  await search('ALPHA MASK', 'BaseColor');
+  await search('disable glow', 'EmissiveIntensity');
+  await search('roughness', 'Roughness');
+  await editor.getByText('Roughness = Roughness × NRRO.R.', { exact: true }).waitFor();
+  assert.deepEqual((await fixtureStatus(page)).calls, []);
+});
+
 test('shows the winning parameter components and edits their source without applying another preset', async t => {
   const { page, mode } = await open(t, 390, false, true);
   const editor = await enterBody(page, mode);

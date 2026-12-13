@@ -4,7 +4,7 @@ import { ElButton, ElInput } from '@reff/ui';
 import PaletteParameterRow from './PaletteParameterRow.vue';
 import MdfActions from './MdfActions.vue';
 import { localized, type Translate } from './i18n';
-import type { MdfPlan, MdfSelection, MdfStatus, PaletteAction, PaletteParameter, PaletteParameters, PaletteProfileInfo, PaletteSource, PaletteTarget, PaletteValue, PaletteValues } from './types';
+import type { LocalizedText, MdfPlan, MdfSelection, MdfStatus, PaletteAction, PaletteMeaning, PaletteParameter, PaletteParameters, PaletteProfileInfo, PaletteSource, PaletteTarget, PaletteValue, PaletteValues } from './types';
 
 const props = defineProps<{
   target: PaletteTarget;
@@ -38,13 +38,33 @@ const attempts = shallowRef(0);
 const loading = shallowRef(false);
 const error = shallowRef('');
 const filter = computed(() => query.value.trim().toLowerCase());
-// 搜索同时匹配参数名和映射写的含义。
-function matches(param: PaletteParameter) {
-  if (param.name.toLowerCase().includes(filter.value)) return true;
-  const meaning = param.meaning;
-  return !!meaning && [meaning.group, meaning.label].some(text => localized(text, !!props.english).toLowerCase().includes(filter.value));
+// 材质映射写的含义：行内显示「分组 · 名称」，注释、范围、选项和分量放在可展开的说明里。
+function formatMeaning(value?: PaletteMeaning) {
+  if (!value) return undefined;
+  const text = (item?: LocalizedText) => localized(item, !!props.english);
+  const group = text(value.group), label = text(value.label);
+  const details: string[] = [];
+  for (const note of [text(value.groupNote), text(value.note)]) if (note) details.push(note);
+  if (value.min !== undefined || value.max !== undefined) {
+    details.push(props.t('paletteRange') + ' ' + (value.min ?? '') + ' – ' + (value.max ?? ''));
+  }
+  const options = Array.isArray(value.options) ? value.options : [];
+  if (options.length) details.push(props.t('paletteOptions') + ': ' + options.map(option => option.value + ' = ' + text(option.label)).join(', '));
+  const parts = Array.isArray(value.components) ? value.components : [];
+  for (const part of parts) {
+    const note = text(part.note);
+    details.push(part.component.toUpperCase() + ': ' + text(part.label) + (note ? ' — ' + note : ''));
+  }
+  return { summary: group && label && group !== label ? group + ' · ' + label : label || group, details };
 }
-const count = computed(() => params.value.filter(matches).length);
+
+// 搜索和展开使用相同语言、相同文本。保留各行组件，过滤时不丢失编辑草稿。
+const rows = computed(() => params.value.map(param => {
+  const meaning = formatMeaning(param.meaning);
+  const search = meaning ? [param.name, meaning.summary, ...meaning.details].join('\n') : param.name;
+  return { param, meaning, search: search.toLowerCase() };
+}));
+const count = computed(() => rows.value.filter(row => row.search.includes(filter.value)).length);
 
 watch([() => props.target, () => attempts.value, () => props.backupRevision], async ([target], [previousTarget], onCleanup) => {
   let current = true;
@@ -114,9 +134,10 @@ async function undo() {
         <span class="count">{{ filter ? count + ' / ' : '' }}{{ params.length }}</span>
       </div>
       <div class="palette-scroll">
-        <PaletteParameterRow v-for="param in params" v-show="matches(param)" :key="param.name" :param="param"
+        <PaletteParameterRow v-for="{ param, meaning, search } in rows" v-show="search.includes(filter)"
+          :key="param.name" :param="param" :meaning="meaning"
           :group="group" :preset="preset" :busy="busy" :override="values?.[param.name]"
-          :save="value => save(param.name, value)" :t="t" :english="english" @source="emit('source', $event)" />
+          :save="value => save(param.name, value)" :t="t" @source="emit('source', $event)" />
         <p v-if="!count" class="palette-note" role="status">{{ t('paletteNoMatches') }}</p>
       </div>
     </template>

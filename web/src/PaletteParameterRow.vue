@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, shallowRef, useId } from 'vue';
 import { ElButton, ElColorPicker } from '@reff/ui';
-import { localized, type Translate } from './i18n';
+import type { Translate } from './i18n';
 import type { PaletteComponent, PaletteParameter, PaletteSource, PaletteValue } from './types';
 
 const props = defineProps<{
@@ -12,30 +12,10 @@ const props = defineProps<{
   override?: PaletteValue;
   save: (value?: PaletteValue) => Promise<boolean>;
   t: Translate;
-  english?: boolean;
+  meaning?: { summary: string; details: string[] };
 }>();
 const emit = defineEmits<{ source: [source: PaletteSource] }>();
 const id = useId();
-// 材质映射写的含义：行内显示「分组 · 名称」，注释、范围、选项和分量放在可展开的说明里。
-const meaning = computed(() => {
-  const value = props.param.meaning;
-  if (!value) return undefined;
-  const text = (item?: Parameters<typeof localized>[0]) => localized(item, !!props.english);
-  const group = text(value.group), label = text(value.label);
-  const details: string[] = [];
-  for (const note of [text(value.groupNote), text(value.note)]) if (note) details.push(note);
-  if (value.min !== undefined || value.max !== undefined) {
-    details.push(props.t('paletteRange') + ' ' + (value.min ?? '') + ' – ' + (value.max ?? ''));
-  }
-  const options = Array.isArray(value.options) ? value.options : [];
-  if (options.length) details.push(props.t('paletteOptions') + ': ' + options.map(option => option.value + ' = ' + text(option.label)).join(', '));
-  const parts = Array.isArray(value.components) ? value.components : [];
-  for (const part of parts) {
-    const note = text(part.note);
-    details.push(part.component.toUpperCase() + ': ' + text(part.label) + (note ? ' — ' + note : ''));
-  }
-  return { summary: group && label && group !== label ? group + ' · ' + label : label || group, details };
-});
 const showDetails = shallowRef(false);
 const rgbComponents = ['x', 'y', 'z'] as const;
 const components = [...rgbComponents, 'w'] as const;
