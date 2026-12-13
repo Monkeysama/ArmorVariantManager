@@ -454,15 +454,20 @@ do
         material_params=function(part, material)
             assert(part=="0" and material=="cloth")
             reads=reads+1
-            return {{name="Tint",type="float4",value={0.1,0.2,0.3,1},
-                meaning={label={zh="着色", en="Tint"},note={zh="说明", en="Note"}}}}
+            return {{name="Tint",type="float4",value={0.1,0.2,0.3,1}}}
+        end,
+        material_profiles=function()
+            local item = {param="Tint",label={zh="着色", en="Tint"},note={zh="说明", en="Note"}}
+            return require("ArmorVariantManager_Core.Runtime.MaterialProfiles").load({
+                {format=1,id="custom",groups={{params={item}}}}
+            }), {"bad.json"}
         end,
     }})
     app.workspace.config = {presets={Selected=preset, Other={}}}
     local state = app.workspace.state
     state.presets, state.body_id = {"Selected", "Other"}, "armor"
     local editor = require("ArmorVariantManager_Core.UI.ImGui.Palette").new(app)
-    local action, input, field, failure, tooltip
+    local action, input, field, failure, tooltip, profile_error
     app.global_config.language = "en"
     _G.imgui = setmetatable({
         button=function(label) return action == label end,
@@ -470,7 +475,9 @@ do
             if label=="y##palette_0_0" then field=value; return input~=nil, input or value end
             return false, value
         end,
-        text_colored=function(message) failure=message end,
+        text_colored=function(message)
+            if message:find("bad.json", 1, true) then profile_error=message else failure=message end
+        end,
         is_item_hovered=function() return true end,
         set_tooltip=function(message) tooltip=message end,
     },{__index=function() return function() end end})
@@ -480,6 +487,7 @@ do
     action="palette_edit##palette_0_0"; editor("armor",0,"cloth",0)
     assert(reads==1 and tonumber(field)==0.2)
     assert(failure=="Tint" and tooltip=="Note")
+    assert(profile_error)
     app.global_config.language = "zh"
     action=nil; editor("armor",0,"cloth",0)
     assert(failure=="着色" and tooltip=="说明")

@@ -149,9 +149,11 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
         if profiles then return profiles, profile_errors end
         local extras, errors = {}, {}
         -- glob 遍历 data 目录时可能因文件名编码抛错，包 pcall。
-        local ok, found = false, nil
+        local ok, found = false, "fs.glob missing"
         if fs and fs.glob then ok, found = pcall(fs.glob, "ArmorVariantManager[/\\\\]material_profiles[/\\\\][^/\\\\]*\\.json") end
-        if ok and type(found) == "table" then
+        if not ok then
+            errors[1] = "material_profiles: " .. tostring(found)
+        elseif type(found) == "table" then
             table.sort(found)
             for _, raw in ipairs(found) do
                 local file = tostring(raw):match("([^/\\]+%.json)$")

@@ -6,7 +6,7 @@ local Profiles = require("ArmorVariantManager_Core.Runtime.MaterialProfiles")
 local ReffPalette = require("ArmorVariantManager_Core.UI.Reff.Palette")
 
 local function profile(fields)
-    local result = {format=1, id="p", label={zh="映射", en="Profile"}, groups={}}
+    local result = {format=1, id="p", label={zh="映射", en="Profile"}, groups={{params={{param="A", label="A"}}}}}
     for key, value in pairs(fields) do result[key] = value end
     return result
 end
@@ -18,6 +18,8 @@ end
 
 -- 格式不对的映射和项被丢掉；同 id 的外部映射替换内置，新的排在后面。
 assert(Profiles.clean({format=2, id="x"}) == nil and Profiles.clean({format=1}) == nil and Profiles.clean("x") == nil)
+assert(Profiles.clean(profile({match={master="x.mmtr"}})) == nil)
+assert(Profiles.clean(profile({match={all={"A", false}}})) == nil)
 local cleaned = Profiles.clean(profile({groups={group("G", {{param="A"}, {label="no name"}, "B"}), group("Empty", {})}}))
 assert(#cleaned.groups == 1 and #cleaned.groups[1].params == 1)
 local loaded = Profiles.load({profile({id="a"}), profile({id="b"})}, {profile({id="b", priority=5}), profile({id="c"}), {format=9}})
@@ -118,7 +120,7 @@ local Application = require("ArmorVariantManager_Core.Games.Wilds.Application")
 local files = {
     ["ArmorVariantManager/material_profiles/wilds_common.json"] = profile({id="wilds_common", dictionary=true,
         groups={group("Mine", {{param="ColorParam", label={zh="我的", en="Mine"}}})}}),
-    ["ArmorVariantManager/material_profiles/extra.json"] = profile({id="extra", groups={}}),
+    ["ArmorVariantManager/material_profiles/extra.json"] = profile({id="extra"}),
 }
 local globbed = 0
 fs = {glob=function(pattern)
@@ -130,13 +132,28 @@ fs = {glob=function(pattern)
 end}
 json = {load_file=function(path) return files[path] end}
 sdk = {is_managed_object=function() return true end}
-local wilds_app = Application.new({actors={}, equipment={}, materials={}}, {}, {load=function() end}, {}, function() return false end)
+local function new_app()
+    return Application.new({actors={}, equipment={}, materials={}}, {}, {load=function() end}, {}, function() return false end)
+end
+local wilds_app = new_app()
 local loaded_profiles, errors = wilds_app.material_profiles()
 S.equal(errors, {"broken.json"})
 local mine = Profiles.describe(loaded_profiles, {"ColorParam"})
 S.equal(mine.params.ColorParam.label, {zh="我的", en="Mine"})
 wilds_app.material_profiles()
 assert(globbed == 1, "profiles are read once")
+
+-- 同名文件没有任何有效参数时，必须保留内置映射并报告文件名。
+for _, invalid in ipairs({"bad", {}, {params={{param="ColorParam"}}}, {{params={{param=""}}}}}) do
+    files["ArmorVariantManager/material_profiles/wilds_common.json"] = profile({id="wilds_common", groups=invalid})
+    local retained, rejected = new_app().material_profiles()
+    S.equal(rejected, {"broken.json", "wilds_common.json"})
+    assert(Profiles.describe(retained, {"ColorParam"}).params.ColorParam.label.zh == "底色乘数")
+end
+fs.glob = function() error("cannot list directory") end
+local fallback, failure = new_app().material_profiles()
+assert(failure[1]:find("cannot list directory", 1, true))
+assert(Profiles.describe(fallback, {"ColorParam"}).params.ColorParam.label.zh == "底色乘数")
 fs, json = nil, nil
 
 print("PASS material profiles: matching, meanings, Wilds built-ins, data directory and REFF payload")

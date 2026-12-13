@@ -18,14 +18,19 @@ function Editor.new(app)
         imgui.same_line()
         if imgui.button(T(opened and "palette_close" or "palette_edit") .. id) then
             if opened then active = nil; return end
-            local params = app.material_params(part, material) or {}
+            local params, _, profile = app.material_params(part, material)
+            params = params or {}
             local names = {}
             for i, param in ipairs(params) do names[i] = param.name end
             active = {body_id=body_id, weapon=state.weapon, group=state.group, preset=preset,
-                part=part, material=material, params=params, names=names, index=1, drafts={}}
+                part=part, material=material, params=params, names=names, index=1, drafts={},
+                profile_errors=profile and profile.errors}
             opened = true
         end
         if not opened then return end
+        if active.profile_errors then
+            imgui.text_colored(T("palette_profile_errors") .. table.concat(active.profile_errors, ", "), 0xFF4080FF)
+        end
         if #active.params == 0 then imgui.text(T("palette_no_params")); return end
 
         imgui.text(preset_name .. " · " .. material)

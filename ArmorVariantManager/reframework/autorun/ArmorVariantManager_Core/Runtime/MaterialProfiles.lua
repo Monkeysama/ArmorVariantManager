@@ -25,9 +25,12 @@ local function text(value)
 end
 
 local function names(list)
+    if list == nil then return {} end
+    if not is_tbl(list) or (next(list) and #list == 0) then return nil end
     local result = {}
-    for _, name in ipairs(is_tbl(list) and list or {}) do
-        if type(name) == "string" and name ~= "" then result[#result + 1] = name end
+    for _, name in ipairs(list) do
+        if type(name) ~= "string" or name == "" then return nil end
+        result[#result + 1] = name
     end
     return result
 end
@@ -54,11 +57,17 @@ function Profiles.clean(profile)
             end
         end
     end
-    local match = is_tbl(profile.match) and profile.match or {}
+    -- 空映射不能覆盖同 id 的内置说明，错误的筛选条件也不能退化成全匹配。
+    if #groups == 0 or (profile.match ~= nil and not is_tbl(profile.match)) then return nil end
+    local match = {}
+    for _, key in ipairs({"all", "any", "none", "master"}) do
+        match[key] = names(profile.match and profile.match[key])
+        if not match[key] then return nil end
+    end
     return {
         id = profile.id, label = text(profile.label), priority = tonumber(profile.priority) or 0,
         addon = profile.addon == true, dictionary = profile.dictionary == true,
-        match = { all = names(match.all), any = names(match.any), none = names(match.none), master = names(match.master) },
+        match = match,
         enums = is_tbl(profile.enums) and profile.enums or {}, groups = groups,
     }
 end
