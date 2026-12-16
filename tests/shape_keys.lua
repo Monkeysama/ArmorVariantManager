@@ -378,4 +378,20 @@ assert(#writes == 1)
 assert(not pcall(controller.action, {kind="shape-key", bodyId="other", preset="C", group="G", keyGroup="Coat"}))
 assert(#writes == 1, "stale equipment requests are rejected")
 
+do
+    local base = {sks_values={Thin=0.1, Belt=0.3, Unknown="future"}}
+    local override = {sks_values={Thin=0, Coat=0.8}}
+    local cfg = {presets={A=base},default_preset="A",groups={G={presets={B=override},default_preset="B"}}}
+    local _, values = ShapeKeys.resolve(cfg, {}, nil, nil, {preset=base,name="Thin",value=0.7})
+    S.equal(values,{Thin=0,Belt=0.3,Coat=0.8})
+    local copy = ShapeKeys.carry(base, {})
+    assert(ShapeKeys.adjust(copy,"Thin",nil))
+    assert(copy.sks_values.Unknown=="future" and base.sks_values.Thin==0.1)
+    assert(not ShapeKeys.adjust(copy,"Thin",0/0))
+    assert(not ShapeKeys.adjust(copy,"Thin",1.001))
+    local rows = ShapeKeys.channels({},copy)
+    assert(#rows==1 and rows[1].name=="Belt" and rows[1].problem=="missing")
+    local compose = require("ArmorVariantManager_Core.Presets.Compose")
+    S.equal(compose.merge({},base),{})
+end
 print("PASS shape_keys")

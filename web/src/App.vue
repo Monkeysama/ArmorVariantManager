@@ -14,7 +14,7 @@ import { useText } from './i18n';
 
 const tab = shallowRef<'parts' | 'conditions' | 'settings' | 'help'>('parts');
 const paletteMode = shallowRef(false);
-const { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation, loadImports, loadPalette, performPalette, planMdf } = useAvm(computed(() => tab.value === 'help'), paletteMode);
+const { client, previewShape, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation, loadImports, loadPalette, performPalette, planMdf } = useAvm(computed(() => tab.value === 'help'), paletteMode);
 const { t, english } = useText(snapshot);
 const showApplying = shallowRef(false);
 watch(busy, (applying, _, onCleanup) => {
@@ -191,7 +191,7 @@ async function restoreMdf() {
           </Teleport>
           <div class="detail-column"><nav class="footer-tabs" :aria-label="t('title')">
           <button v-for="item in (['parts', 'conditions', 'settings', 'help'] as const)" :key="item" :aria-current="tab === item ? 'page' : undefined" @click="tab = item">{{ t(item) }}</button>
-        </nav><MaterialsPane v-show="tab === 'parts'" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t"
+        </nav><MaterialsPane :preview-shape="previewShape" v-show="tab === 'parts'" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t"
           :palette-mode="paletteMode" :can-tune="paletteMode && paletteReady" :tuning="paletteTarget" @tune="tuneMaterial" />
         <ConditionsPane v-show="tab === 'conditions'" :key="snapshot.bodyId" :world-theme="worldTheme" :conditions="snapshot.conditions" :busy="busy" :perform="perform" :t="t" />
         <SettingsPane v-show="tab === 'settings'" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />

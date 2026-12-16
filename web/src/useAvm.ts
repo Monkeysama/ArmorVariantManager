@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch, type Ref } from 'vue';
 import { REFF_UI_VERSION } from '@reff/ui';
 import { createEmbeddedTransport, createReffClient, installInputFocusReporter } from '@reff-sdk/index';
-import type { Action, Documentation, Imports, MdfPlan, MdfSelection, PaletteAction, PaletteParameters, PaletteTarget, Perform, Snapshot } from './types';
+import type { Action, Documentation, Imports, MdfPlan, MdfSelection, PaletteAction, PaletteParameters, PaletteTarget, Perform, ShapePreview, Snapshot } from './types';
 import { useText } from './i18n';
 import { normalizeDocumentation, normalizeImports, normalizePaletteParameters, normalizeSnapshot, withDissolveStyle } from './snapshot';
 
@@ -100,6 +100,15 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>, materialEditing: Readon
     return result.bodyId === target.bodyId && result.part === target.part && result.material === target.material
       ? result : { ...target, params: [] };
   }
+  // 滑动只发临时值。最终写入等待在途预览，避免较晚返回的请求盖过归还。
+  let pendingPreview: Promise<void> | undefined;
+  const previewShape: ShapePreview = async params => {
+    if (pendingPreview || busy.value || !ready || disposed) return;
+    pendingPreview = client.call('monkeysama.avm.action', { ...params, kind: 'shape-preview' })
+      .then(() => undefined).catch(reason => { error.value = String(reason); })
+      .finally(() => { pendingPreview = undefined; });
+    await pendingPreview;
+  };
   async function connect() {
     loading.value = true;
     error.value = '';
@@ -125,6 +134,7 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>, materialEditing: Readon
     notice.value = '';
     try {
       await documentationRead;
+      await pendingPreview;
       // The picker displays list-read errors; they must not block unrelated writes.
       await importsRead?.catch(() => undefined);
       const params = {
@@ -184,5 +194,5 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>, materialEditing: Readon
     document.removeEventListener('visibilitychange', visible);
     stopInput(); client.dispose();
   });
-  return { client, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation: () => loadDocumentation(true), loadImports, loadPalette, performPalette, planMdf };
+  return { client, previewShape, snapshot, busy, loading, error, notice, perform, connect, documentation, documentationLoading, documentationError, retryDocumentation: () => loadDocumentation(true), loadImports, loadPalette, performPalette, planMdf };
 }

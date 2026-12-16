@@ -27,6 +27,12 @@ function ReffShapeKeys.new(deps)
             if next(values) then result.presets[name] = values end
         end
         result.rows = armor and ShapeKeys.editor_rows(view.groups, result.presets[context.selected] or {}) or {}
+        if deps.adjust and armor and not context.selecting then
+            local preset = owner and owner.presets and owner.presets[context.selected]
+            local channels = ShapeKeys.channels(view, preset)
+            result.hasChannels = channels ~= nil
+            result.channels, result.channelError = channels, view.channelError
+        end
         return result
     end
 
@@ -35,6 +41,12 @@ function ReffShapeKeys.new(deps)
         if context.weapon then return false, "键组联动只用于防具" end
         if request.group ~= context.group then return false, "分组已变化，请重新操作" end
         if type(request.preset) ~= "string" or request.preset == "" then return false, "预设名称无效" end
+        if request.kind == "shape-value" or request.kind == "shape-preview" then
+            if not deps.adjust or context.selecting or context.selected ~= request.preset then
+                return false, "预设已变化，请重新操作"
+            end
+            return deps.adjust(request.preset, request.name, request.value, context.id, request.kind == "shape-preview")
+        end
         if not ShapeKeys.valid_group(request.keyGroup) then return false, "键组名称无效" end
         local option = request.option
         if option ~= nil and not ShapeKeys.valid_option(option) then return false, "键组选项无效" end

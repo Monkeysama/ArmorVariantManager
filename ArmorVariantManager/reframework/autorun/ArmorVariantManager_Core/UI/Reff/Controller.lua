@@ -104,10 +104,12 @@ function Controller.new(deps)
             assert(context.id and not context.suspended, "角色不可用或正在切换装备")
             assert(request.bodyId == context.id, "装备已变化，请重新操作")
             local operation = kind == "condition" and deps.conditions and deps.conditions.action
-                or kind == "shape-key" and deps.shape_keys and deps.shape_keys.action or deps.operations[kind]
+                or (kind == "shape-key" or kind == "shape-value" or kind == "shape-preview")
+                    and deps.shape_keys and deps.shape_keys.action or deps.operations[kind]
             assert(operation, "未知操作: " .. tostring(kind))
             local success, reason = operation(request, context)
             assert(success, reason or "操作未保存，请重试")
+            if kind == "shape-preview" then return {preview=true} end
             if kind == "material-mdf-plan" then return success end
             if kind == "material-export" or kind == "material-mdf-save" or kind == "material-mdf-restore" then
                 local snapshot = controller.snapshot(request)

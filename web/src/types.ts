@@ -68,7 +68,12 @@ export interface PaletteSnapshot {
 export interface Preview { available: boolean; enabled: boolean; status: string; error?: string }
 export type ShapeKeyOption = string | 0;
 export interface ShapeKeyRow { name: string; available: boolean; options: string[]; option?: ShapeKeyOption }
-export interface ShapeKeyEditor { available: boolean; editable: boolean; rows: ShapeKeyRow[]; blockedBy?: string; failure?: string }
+export interface ShapeChannel {
+  name: string; parts: string[]; value?: number; saved?: number;
+  expression?: boolean; blocked?: string; problem?: string;
+}
+export type ShapePreview = (params: { name: string; value: number; bodyId: string; group: string; preset: string }) => Promise<void>;
+export interface ShapeKeyEditor { hasChannels?: boolean; channels?: ShapeChannel[]; channelError?: string; available: boolean; editable: boolean; rows: ShapeKeyRow[]; blockedBy?: string; failure?: string }
 export interface Snapshot {
   game: 'Wilds' | 'Rise'; version: string; bodyId: string; weapon: boolean; suspended: boolean;
   gameDisplayHeight?: number;
@@ -104,6 +109,7 @@ export type Action =
   | { kind: 'mode'; weapon: boolean }
   | { kind: 'theme'; value: PanelTheme }
   | { kind: 'setting'; id: string; value?: SettingValue }
+  | { kind: 'shape-value'; preset: string; group: string; name: string; value?: number }
   | { kind: 'shape-key'; preset: string; group: string; keyGroup: string; option?: ShapeKeyOption }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; offset: -1 | 1 }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; target: string; after: boolean; group: string; weapon: boolean }

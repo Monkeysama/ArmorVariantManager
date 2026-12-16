@@ -118,6 +118,7 @@ app = require("ArmorVariantManager_Core.App").new({
 })
 app.height = require(game.prefix .. "HeightEditor").new(app)
 app.shape_keys = require("ArmorVariantManager_Core.Runtime.ShapeKeyLink").new({
+    channels=not game.wilds and require(game.prefix .. "ShapeChannels"),
     legacy=not game.wilds and require(game.prefix .. "LegacyShapeKeys"),
 })
 if game.wilds then

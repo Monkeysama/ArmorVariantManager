@@ -221,6 +221,7 @@ function ReffApp.new(app)
     }
     local shape_keys = app.shape_keys and require("ArmorVariantManager_Core.UI.Reff.ShapeKeys").new({
         view=app.shape_keys.view, set=app.set_preset_shape_key,
+        adjust=not game.wilds and app.set_shape_value,
     })
     -- 启动时固定帮助依赖，REFF 回调期间宿主可能已恢复默认模块搜索路径。
     local reff_help = require("ArmorVariantManager_Core.UI.Reff.Help")

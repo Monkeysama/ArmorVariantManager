@@ -4,7 +4,7 @@ local Link = require("ArmorVariantManager_Core.Runtime.ShapeKeyLink")
 local Legacy = require("ArmorVariantManager_Core.Games.Rise.LegacyShapeKeys")
 local module = "ShapeKeySystem_Core.API"
 local current, previous = nil, package.loaded[module]
-local link = Link.new({api=function() return current end, legacy=Legacy})
+local link = Link.new({api=function() return current end, legacy=Legacy,channels=require("ArmorVariantManager_Core.Games.Rise.ShapeChannels")})
 local api = {version="1.0",plugin_version="1.12.0"}
 local held, writes, fail_at, fail_read, fail_release = {}, 0
 local function key(name, default) return {name=name, default=default, owner="self"} end
@@ -20,6 +20,10 @@ local sculpt = {
 }
 local original = S.copy(sculpt)
 local core = {public=api, state={sculpt=sculpt}, adapter={id="mhrise"}}
+function api.channels()
+    return {{name="Waist_thin",parts={"Coat"}},{name="Belt",parts={"Belt"}},{name="Length",parts={"Cape"}},
+        {name="Button.A"},{name="Button_A"}}
+end
 function api.get(name)
     if fail_read then error("read failed") end
     local entry = held[name]
@@ -141,6 +145,21 @@ local malformed=refresh()
 assert(malformed.failure and not next(held) and not next(malformed.groups))
 sculpt.key_groups=S.copy(original.key_groups)
 assert(refresh().sent.Hair=="Long" and held.Length)
+assert(not link.can_adjust("Button.A") and not link.can_adjust("Button_A"))
+assert(link.can_adjust("Length") and not link.can_adjust("Ghost"))
+link.push(want,{Length=0,Belt=0.5})
+assert(held.Length.value==0 and held.Belt.value==0.5 and link.view().sent.Hair=="Long")
+link.push(want,{Belt=0.5})
+assert(held.Length.value==0.9 and held.Belt.value==0.5)
+held.Belt={owner="Someone",value=0.3}
+link.push(want,{Belt=0.8})
+assert(held.Belt.owner=="Someone" and held.Belt.value==0.3 and not link.can_adjust("Belt"))
+assert(link.view().channels[2].blocked=="Someone")
+link.push({},{})
+assert(held.Belt.owner=="Someone")
+held.Belt=nil
+link.push({},{Length=0.4})
+assert(held.Length.value==0.4)
 current=nil
 assert(not link.available() and not next(held), "unloading releases leases")
 package.loaded[module]=previous

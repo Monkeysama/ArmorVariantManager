@@ -1,4 +1,4 @@
-import type { ConditionDefinition, ConditionField, ConditionNode, ConditionRule, Conditions, ConditionTarget, Documentation, DocumentationEntry, DocumentationSection, Imports, Material, PaletteParameter, PaletteParameters, Part, SettingField, Settings, SettingsSection, ShapeKeyRow, Snapshot } from './types';
+import type { ConditionDefinition, ConditionField, ConditionNode, ConditionRule, Conditions, ConditionTarget, Documentation, DocumentationEntry, DocumentationSection, Imports, Material, PaletteParameter, PaletteParameters, Part, SettingField, Settings, SettingsSection, ShapeChannel, ShapeKeyRow, Snapshot } from './types';
 
 function list<T>(value: unknown, field: string): T[] {
   if (Array.isArray(value)) return value;
@@ -15,7 +15,10 @@ export function normalizeSnapshot(value: Snapshot): Snapshot {
     ...(value.mdfBackups !== undefined ? { mdfBackups: list<string>(value.mdfBackups, 'mdfBackups') } : {}),
     conditions: value.conditions ? normalizeConditions(value.conditions) : null,
     ...(value.settings !== undefined ? { settings: normalizeSettings(value.settings) } : {}),
-    ...(shapeKeys ? { shapeKeys: { ...shapeKeys, rows: list<ShapeKeyRow>(shapeKeys.rows ?? null, 'shapeKeys.rows').map(row => ({
+    ...(shapeKeys ? { shapeKeys: { ...shapeKeys,
+      channels: list<ShapeChannel>(shapeKeys.channels ?? null, 'shapeKeys.channels').map(row => ({
+        ...row, parts: list<string>(row.parts ?? null, 'shapeKeys.parts'),
+      })), rows: list<ShapeKeyRow>(shapeKeys.rows ?? null, 'shapeKeys.rows').map(row => ({
       ...row, options: list<string>(row.options, 'shapeKeys.options'),
     })) } } : {}),
     groups: list(value.groups, 'groups'),

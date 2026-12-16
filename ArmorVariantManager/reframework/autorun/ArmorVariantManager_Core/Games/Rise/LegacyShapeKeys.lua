@@ -79,7 +79,7 @@ function Legacy.connect(api, owner)
         for name in pairs(held) do release(name) end
     end
 
-    local function apply(group, option, now)
+    local function apply(group, option, now, overrides)
         local plan = groups[group]
         local values = plan and plan.options[option]
         if not values then return "E_NOT_FOUND" end
@@ -99,6 +99,7 @@ function Legacy.connect(api, owner)
         end
         -- 未被当前选项选中的组员回到各自默认值。选项 0 也走这条路径。
         for name, default in pairs(plan.defaults) do
+            if overrides and overrides[name] then goto continue end
             local value = values[name] or default
             local previous = held[name]
             if not previous or previous.value ~= value or now >= previous.renew then
@@ -107,10 +108,13 @@ function Legacy.connect(api, owner)
                 if not (ok and done) then return ok and (code or "E_FAILED") or "E_CALL" end
             end
             held[name].group = group
+            ::continue::
         end
     end
 
-    function link.push(want)
+    function link.push(want, overrides)
+        -- 单键与旧版键组共用 AVM 来源。交给单键的成员不能再由键组续租或释放。
+        for name in pairs(overrides or {}) do held[name] = nil end
         if not next(want) and not next(held) and not next(errors) then return end
         refresh()
         sent, errors, blocked, failure = {}, {}, nil, nil
@@ -122,7 +126,7 @@ function Legacy.connect(api, owner)
         if failure then return end
         local now = os.clock()
         for group, option in pairs(want) do
-            local err = apply(group, option, now)
+            local err = apply(group, option, now, overrides)
             if err then errors[group] = err else sent[group] = option end
         end
         -- 整组放弃，写入中途失败也不能留下半组的覆盖。

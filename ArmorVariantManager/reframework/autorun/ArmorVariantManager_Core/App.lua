@@ -265,6 +265,34 @@ function App.new(options)
         return true
     end
 
+    -- 拖动时只预览当前预设，不写入配置。窗口消失或拖动中断后自动失效。
+    local shape_preview
+    function app.set_shape_value(preset_name, name, value, body_id, preview)
+        if game.wilds or state.weapon or state.selecting or runtime.is_suspended()
+            or not body_id or body_id ~= state.body_id or state.presets[state.preset_index] ~= preset_name then
+            return false, "装备或预设已变化"
+        end
+        local preset = workspace.get_current_preset_data(preset_name)
+        if not preset then return false, "预设已不存在" end
+        shape_preview = nil
+        if not ShapeKeys.valid_group(name) or value ~= nil and
+            (type(value) ~= "number" or not (value >= 0 and value <= 1)) then return false, "形态键或数值无效" end
+        if value ~= nil and (not app.shape_keys or not app.shape_keys.can_adjust(name)) then
+            return false, "形态键已失效、存在重名冲突或被其他来源控制"
+        end
+        if preview then
+            if value == nil then return false, "缺少预览值" end
+            shape_preview = {preset=preset, name=name, value=value, expires=os.clock() + 1}
+            return true
+        end
+        local previous = preset[ShapeKeys.VALUES]
+        local changed, reason = ShapeKeys.adjust(preset, name, value)
+        if not changed then return false, reason end
+        local saved, err = app.save_current_config_to_file(body_id, true)
+        if saved == false then preset[ShapeKeys.VALUES] = previous; return false, err end
+        return true
+    end
+
     -- 本地猎人当前防具生效的键组选项。nil 表示本帧不动 SKS：暂停、无角色或该装备尚未解算。
     function app.shape_key_selection()
         if runtime.is_suspended() then return nil end
@@ -276,7 +304,11 @@ function App.new(options)
         if not config then return {} end
         local context = appearance.state:peek(tostring(character), "armor", id, config)
         if not context then return nil end
-        return ShapeKeys.resolve(config, context.groups, context.targets, appearance.groups[id])
+        if shape_preview and (shape_preview.expires <= os.clock() or state.weapon
+            or shape_preview.preset ~= workspace.get_current_preset_data(state.presets[state.preset_index])) then
+            shape_preview = nil
+        end
+        return ShapeKeys.resolve(config, context.groups, context.targets, appearance.groups[id], shape_preview)
     end
 
     -- 联动是可选能力：出错后停止推送并保留原因给界面，不影响材质应用。

@@ -1,16 +1,22 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
 import { ElInput, ElTooltip } from '@reff/ui';
+import ShapePanel from './ShapePanel.vue';
 import PartCard from './PartCard.vue';
 import SettingControl from './SettingControl.vue';
-import type { PaletteTarget, Perform, Snapshot } from './types';
+import type { PaletteTarget, Perform, ShapePreview, Snapshot } from './types';
 import type { Translate } from './i18n';
 
 const props = defineProps<{
   snapshot: Snapshot; busy: boolean; perform: Perform; t: Translate;
-  paletteMode: boolean; canTune: boolean; tuning: PaletteTarget | null;
+  previewShape: ShapePreview; paletteMode: boolean; canTune: boolean; tuning: PaletteTarget | null;
 }>();
 const selectedIndex = shallowRef<number | null>(null);
+const canShape = computed(() => props.snapshot.game === 'Rise' && !props.snapshot.weapon && !!props.snapshot.bodyId
+  && !props.snapshot.suspended && !props.snapshot.selectionMode && !props.paletteMode
+  && (props.snapshot.shapeKeys?.hasChannels || props.snapshot.shapeKeys?.rows.length));
+const shapeOpen = shallowRef(false);
+watch([() => props.snapshot.bodyId, canShape], () => { shapeOpen.value = false; });
 const query = shallowRef('');
 const emit = defineEmits<{ tune: [part: number, material: string] }>();
 watch([() => props.snapshot.bodyId, () => props.snapshot.weapon], () => {
@@ -51,20 +57,23 @@ watch([() => props.canTune, () => props.tuning, shown], () => {
 <template>
   <section class="materials-pane">
     <p v-if="paletteMode && snapshot.materialEditing && snapshot.bodyId && !canTune" class="group-caption" role="status">{{ t('paletteChoosePreset') }}</p>
-    <ElInput v-model="query" clearable :aria-label="t('search')" :placeholder="t('search')" />
+    <ElInput v-if="!shapeOpen" v-model="query" clearable :aria-label="t('search')" :placeholder="t('search')" />
     <nav class="part-list" :aria-label="t('parts')">
-      <button class="part-row" :aria-pressed="selectedIndex === null" @click="selectedIndex = null">{{ t('allParts') }}</button>
+      <button class="part-row" :aria-pressed="selectedIndex === null && !shapeOpen" @click="shapeOpen = false; selectedIndex = null">{{ t('allParts') }}</button>
       <button
         class="part-row"
         v-for="p in snapshot.parts"
         :key="p.index"
-        :aria-pressed="selectedIndex === p.index"
-        @click="selectedIndex = p.index"
+        :aria-pressed="selectedIndex === p.index && !shapeOpen"
+        @click="shapeOpen = false; selectedIndex = p.index"
       >
         {{ p.label.split(' [')[0] }}
       </button>
+      <button v-if="canShape" class="part-row" :aria-pressed="shapeOpen" @click="shapeOpen = true">{{ t('shapePanel') }}</button>
     </nav>
-    <div class="parts-scroll">
+    <ShapePanel v-if="shapeOpen && canShape && snapshot.shapeKeys" :snapshot="snapshot" :editor="snapshot.shapeKeys"
+      :busy="busy" :perform="perform" :preview="previewShape" :t="t" />
+    <div v-else class="parts-scroll">
       <PartCard
         v-for="p in shown"
         :key="p.index"
@@ -80,7 +89,7 @@ watch([() => props.canTune, () => props.tuning, shown], () => {
       />
       <p v-if="!shown.length">{{ query ? t('noMatches') : t('noParts') }}</p>
     </div>
-    <section v-if="height" class="height-pane" :aria-label="height.label">
+    <section v-if="height && !shapeOpen" class="height-pane" :aria-label="height.label">
       <p v-if="heightUnavailableReason" class="setting-note height-unavailable" role="status">{{ heightUnavailableReason }}</p>
       <div v-else class="height-controls">
         <SettingControl

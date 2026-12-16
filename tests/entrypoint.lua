@@ -741,6 +741,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             -- SKS 1.12 在 AVM 启动之后才发布，宿主此时已还原 package.path。
             local lease
             local old = {version="1.0",plugin_version="1.12.0",
+                channels=function() return {{name="Length",parts={"Cape","Coat"}}} end,
                 get=function() return lease or 0.1, lease and "external:ArmorVariantManager" or "sculpt" end,
                 set=function(owner,name,value,opts)
                     assert(owner=="ArmorVariantManager" and name=="Length" and opts.ttl>0)
@@ -760,6 +761,28 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 assert(current.shapeKeys.available and current.shapeKeys.groups[1].options[1]=="Long")
                 frames[1]()
                 assert(lease==0.75 and snapshot().shapeKeys.sent.Hair=="Long")
+                local function control(value, kind, preset)
+                    return send(kind or "shape-value",{preset=preset or "Linked",group="",name="Length",value=value})
+                end
+                assert(snapshot().shapeKeys.channels[1].parts[2]=="Coat")
+                assert(control(0.32,"shape-preview").preview)
+                frames[1](); assert(lease==0.32 and not data["ArmorVariantManager/armor.json"].presets.Linked.sks_values)
+                assert(not pcall(control,1.1) and not pcall(control,0.8,nil,"Checked metal"))
+                assert(control(0).shapeKeys.channels[1].saved==0)
+                frames[1](); assert(lease==0)
+                assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks_values.Length==0)
+                send("save",{name="Linked"})
+                assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks_values.Length==0)
+                send("preset",{name="Linked"})
+                control(nil)
+                frames[1](); assert(lease==0.75 and not data["ArmorVariantManager/armor.json"].presets.Linked.sks_values)
+                control(0.51)
+                frames[1](); assert(lease==0.51)
+                change_scene=true
+                frames[1](); assert(lease==nil)
+                frames[1](); assert(lease==0.51)
+                control(nil)
+                frames[1](); assert(lease==0.75)
                 change_scene=true
                 frames[1](); assert(lease==nil)
                 frames[1](); assert(lease==0.75)

@@ -35,6 +35,10 @@ test('keeps tuning values and accepts both empty parameter list encodings', () =
 test('normalizes SKS editor rows from Lua and preserves an explicit off option', () => {
   const base = { groups: [], presets: [], parts: [] };
   assert.equal(normalizeSnapshot(base).shapeKeys, undefined);
+  const key = {name: 'Jaw', parts: null, saved: 0};
+  assert.deepEqual(normalizeSnapshot({...base, shapeKeys: {channels: [key]}}).shapeKeys.channels,
+    [{name: 'Jaw', parts: [], saved: 0}]);
+  assert.deepEqual(normalizeSnapshot({...base, shapeKeys: {channels: null}}).shapeKeys.channels, []);
   assert.deepEqual(normalizeSnapshot({ ...base, shapeKeys: { available: true, rows: null } }).shapeKeys.rows, []);
   const shapeKeys = { available: true, editable: true, rows: [{ name: 'old', available: false, options: {}, option: 0 }] };
   assert.deepEqual(normalizeSnapshot({ ...base, shapeKeys }).shapeKeys.rows, [{ name: 'old', available: false, options: [], option: 0 }]);

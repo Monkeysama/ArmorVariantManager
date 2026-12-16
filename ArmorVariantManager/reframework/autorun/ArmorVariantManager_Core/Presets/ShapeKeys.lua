@@ -1,8 +1,9 @@
 local ShapeKeys = {}
 
 -- 预设可选字段 sks = { [SKS 键组名] = 选项名 | 0 }，0 表示这个键组不选任何选项。
--- 只引用 SKS 当前捏脸配置里的键组和选项名字，不保存形态键数值；缺少字段的旧 JSON 不受影响。
+-- 只引用 SKS 当前捏脸配置里的键组和选项名字，自由调节另存于 sks_values；缺少字段的旧 JSON 不受影响。
 ShapeKeys.FIELD = "sks"
+ShapeKeys.VALUES = "sks_values"
 
 local function valid_group(name) return type(name) == "string" and name ~= "" end
 local function valid_option(value) return (type(value) == "string" and value ~= "") or value == 0 end
@@ -15,6 +16,50 @@ function ShapeKeys.read(preset)
     if type(field) ~= "table" then return result end
     for group, option in pairs(field) do
         if valid_group(group) and valid_option(option) then result[group] = option end
+    end
+    return result
+end
+
+local function weight(value)
+    return type(value) == "number" and value >= 0 and value <= 1
+end
+
+function ShapeKeys.values(preset)
+    local data = type(preset) == "table" and preset[ShapeKeys.VALUES]
+    local values = {}
+    if type(data) == "table" then
+        for name, value in pairs(data) do
+            if valid_group(name) and weight(value) then values[name] = value end
+        end
+    end
+    return values
+end
+
+-- 归还只删除本预设对该键的控制。0 是合法覆盖值。保留不认识的字段。
+function ShapeKeys.adjust(preset, name, value)
+    if not valid_group(name) or value ~= nil and not weight(value) then return false, "形态键或数值无效" end
+    local previous = preset[ShapeKeys.VALUES]
+    if previous ~= nil and type(previous) ~= "table" then return false, "形态键配置无效" end
+    local field = {}
+    for k, v in pairs(previous or {}) do field[k] = v end
+    field[name] = value
+    preset[ShapeKeys.VALUES] = next(field) and field or nil
+    return true
+end
+
+function ShapeKeys.channels(view, preset)
+    local values = ShapeKeys.values(preset)
+    if not view.channels and not next(values) then return end
+    local result, missing = {}, {}
+    for _, item in ipairs(view.channels or {}) do
+        result[#result + 1] = {name=item.name, parts=item.parts, value=item.value, expression=item.expression,
+            blocked=item.blocked, saved=values[item.name], problem=item.problem}
+        values[item.name] = nil
+    end
+    for name in pairs(values) do missing[#missing + 1] = name end
+    table.sort(missing)
+    for _, name in ipairs(missing) do
+        result[#result + 1] = {name=name, parts={}, saved=values[name], problem="missing"}
     end
     return result
 end
@@ -54,12 +99,14 @@ end
 
 -- 覆盖保存时重新捕获的只有网格与材质，联动设置沿用同名旧预设。
 function ShapeKeys.carry(previous, data)
-    if type(previous) ~= "table" or type(data) ~= "table" or data[ShapeKeys.FIELD] ~= nil then return data end
-    local field = previous[ShapeKeys.FIELD]
-    if type(field) ~= "table" then return data end
-    local copy = {}
-    for group, option in pairs(field) do copy[group] = option end
-    data[ShapeKeys.FIELD] = copy
+    if type(previous) ~= "table" or type(data) ~= "table" then return data end
+    for _, key in ipairs({ShapeKeys.FIELD, ShapeKeys.VALUES}) do
+        if data[key] == nil and type(previous[key]) == "table" then
+            local copy = {}
+            for name, option in pairs(previous[key]) do copy[name] = option end
+            data[key] = copy
+        end
+    end
     return data
 end
 
@@ -88,13 +135,18 @@ end
 
 -- 与 Selection.compose 的覆盖顺序一致：主列表、普通组、规则目标、全局组，后写的键组覆盖先写的。
 -- 主列表和普通组取手动基线，全局组取角色解算后的选择（含规则替换）。
-function ShapeKeys.resolve(config, groups, targets, manual)
-    local result = {}
+function ShapeKeys.resolve(config, groups, targets, manual, preview)
+    local result, values = {}, {}
     if type(config) ~= "table" then return result end
     groups = groups or {}
     manual = manual or groups
     local function merge(preset)
+        if not preset then return end
         for group, option in pairs(ShapeKeys.read(preset)) do result[group] = option end
+        if preset[ShapeKeys.VALUES] then
+            for name, value in pairs(ShapeKeys.values(preset)) do values[name] = value end
+        end
+        if preview and preview.preset == preset then values[preview.name] = preview.value end
     end
     local order = ordered_groups(config)
     merge(find(config, manual[""], true))
@@ -113,7 +165,7 @@ function ShapeKeys.resolve(config, groups, targets, manual)
         local group = config.groups[name]
         if group.is_global then merge(find(group, groups[name], true)) end
     end
-    return result
+    return result, values
 end
 
 return ShapeKeys
