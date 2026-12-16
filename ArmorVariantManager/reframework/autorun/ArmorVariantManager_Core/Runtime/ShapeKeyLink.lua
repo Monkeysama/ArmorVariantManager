@@ -1,7 +1,7 @@
 local ShapeKeyLink = {}
 
 -- AVM → ShapeKeySystem（SKS）键组联动：把本地猎人当前生效预设里的键组选项交给 SKS。
--- 只调用 _G.ShapeKeySystemAPI 的公开接口，不选捏脸配置，也不写形态键数值。
+-- 优先使用公开键组接口。游戏适配层可为旧版提供独立的兼容实现。
 ShapeKeyLink.OWNER = "ArmorVariantManager"
 -- SKS 的空字符串角色 ID 指向猎人（荒野的旧 ID，崛起的唯一角色）。
 local hunter = {actor=""}
@@ -20,7 +20,7 @@ end
 function ShapeKeyLink.new(deps)
     deps = deps or {}
     local link = {}
-    local api_ref, listener, failure
+    local api_ref, listener, failure, legacy
     local attempts = {}
 
     -- SKS 每次扫描后可能换了捏脸配置，失败的键组下次推送时重试。
@@ -30,18 +30,40 @@ function ShapeKeyLink.new(deps)
         end
     end
 
-    local function api()
-        local value = deps.api and deps.api() or rawget(_G, "ShapeKeySystemAPI")
-        if type(value) ~= "table" or type(value.select_group_option) ~= "function"
-            or type(value.clear_selection) ~= "function" or type(value.selection) ~= "function" then value = nil end
-        if value ~= api_ref then
+    function link.reset()
+        if legacy then
+            legacy.reset()
+        elseif api_ref then
             if listener and type(api_ref.off) == "function" then pcall(api_ref.off, listener) end
-            api_ref, listener, failure, attempts = value, nil, nil, {}
-            if value and type(value.on) == "function" then
-                local ok, id = pcall(value.on, "scan", on_scan)
-                if ok then listener = id end
+            local selection = hunter_selection(api_ref)
+            if selection and selection.owner == ShapeKeyLink.OWNER then
+                pcall(api_ref.clear_selection, ShapeKeyLink.OWNER, hunter)
             end
         end
+        api_ref, listener, failure, legacy, attempts, link.failure = nil, nil, nil, nil, {}, nil
+    end
+
+    -- 崛起换场时角色已失效。新版让 SKS 保管选择，重建外观后重新确认；旧版立即归还临时控制。
+    function link.suspend()
+        attempts = {}
+        if legacy then legacy.reset() end
+    end
+
+    local function api()
+        local value
+        if deps.api then value = deps.api() else value = rawget(_G, "ShapeKeySystemAPI") end
+        if value == api_ref then return value end
+        if api_ref then link.reset() end
+        if type(value) ~= "table" then return nil end
+        if type(value.select_group_option) ~= "function" or type(value.clear_selection) ~= "function"
+            or type(value.selection) ~= "function" then
+            legacy = deps.legacy and deps.legacy.connect(value, ShapeKeyLink.OWNER)
+            if not legacy then return nil end
+        elseif type(value.on) == "function" then
+            local ok, id = pcall(value.on, "scan", on_scan)
+            if ok then listener = id end
+        end
+        api_ref = value
         return value
     end
 
@@ -63,21 +85,30 @@ function ShapeKeyLink.new(deps)
         for group, option in pairs(want) do
             local attempt = attempts[group]
             if not attempt or attempt.option ~= option or attempt.retry then
-                if not writable(sks) then return false end
-                local ok, done, code = pcall(sks.select_group_option, ShapeKeyLink.OWNER, group,
-                    option == 0 and 0 or option, hunter)
-                attempts[group] = {option=option, error=not (ok and done) and call_error(ok, code) or nil}
+                local allowed, selection = writable(sks)
+                if not allowed then return false end
+                if selection and selection.groups and selection.groups[group] == option then
+                    attempts[group] = {option=option}
+                else
+                    local ok, done, code = pcall(sks.select_group_option, ShapeKeyLink.OWNER, group,
+                        option == 0 and 0 or option, hunter)
+                    attempts[group] = {option=option, error=not (ok and done) and call_error(ok, code) or nil}
+                end
             end
         end
         return true
     end
 
-    -- want = { [键组] = 选项名 | 0 }；nil 表示本帧不动 SKS（场景切换、角色不在或结果未就绪）。
+    -- want = { [键组] = 选项名 | 0 }。角色或结果未就绪时传 nil，保留原生选择，旧版归还临时控制。
     -- 失效或不再需要的键组回到捏脸配置。SKS 只能清除整份选择，清除后重发仍需要且由 AVM 管理的键组。
     function link.push(want)
-        if type(want) ~= "table" then return end
+        if type(want) ~= "table" then
+            if legacy then legacy.reset() end
+            return
+        end
         local sks = api()
         if not sks then return end
+        if legacy then return legacy.push(want) end
         failure = nil
         for group in pairs(attempts) do
             if want[group] == nil then attempts[group] = nil end
@@ -108,6 +139,7 @@ function ShapeKeyLink.new(deps)
     -- sent：SKS 接受的 AVM 选择；errors：发送失败或当前配置缺少的键组；blockedBy：当前持有选择的其他来源。
     function link.view()
         local sks = api()
+        if legacy then return legacy.view(link.failure) end
         local view = { available = sks ~= nil, groups = {}, sent = {}, errors = {}, failure = link.failure or failure }
         if not sks then return view end
         if type(sks.key_groups) == "function" then

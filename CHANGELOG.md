@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 《崛起》防具预设支持 ShapeKeySystem 键组联动。可在 REF 和 REFF 绑定、关闭或解除键组，切场景后随猎人外观恢复。兼容 SKS 1.12.0 的捏脸键组。
 - 《荒野》材质编辑模式显示参数含义：参数名旁显示分组和名称，点「i」查看说明、常用范围和各分量的用途，搜索也匹配含义。内置的荒野通用参数覆盖装备、皮肤、头发和毛皮材质的常用参数，与 RE Mesh Editor 共用同一份说明。
 - 可在 `reframework/data/ArmorVariantManager/material_profiles/` 放入自己的材质映射（JSON），与内置映射同 id 时替换内置。
 

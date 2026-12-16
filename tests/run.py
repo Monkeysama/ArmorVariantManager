@@ -30,6 +30,7 @@ DEFAULT_TESTS = (
     "tests/preset_compatibility.lua",
     "tests/preset_editor.lua",
     "tests/shape_keys.lua",
+    "tests/rise_shape_keys.lua",
     "tests/preset_selection.lua",
     "tests/preset_capture.lua",
     "tests/preset_finder.lua",

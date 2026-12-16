@@ -17,7 +17,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         if name:match("^ArmorVariantManager") then package.loaded[name] = nil end
     end
     local frames, draws, resets, errors, imports = {}, {}, {}, {}, {}
-    local check_palette_reset
+    local check_palette_reset, change_scene
     local expected_errors = 0
     local action, writes, applied, captures = nil, {}, {}, 0
     local native_file_index = 1
@@ -127,6 +127,12 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 function runtime.install_hooks() re.on_script_reset(callbacks.reset) end
                 function runtime.refresh() callbacks.process(entry,false,runtime); return true end
                 function runtime.tick(ui)
+                    if change_scene then
+                        change_scene=false
+                        ui.suspended(true)
+                        callbacks.reset("scene")
+                        return
+                    end
                     if ui.suspended then ui.suspended(false) end
                     ui.update()
                     if game=="mhrise" then callbacks.process(entry,false,runtime)
@@ -716,6 +722,14 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             send("preset",{name="Linked"})
             frames[1]()
             assert(picks.Hair=="Long","the local hunter's active preset reaches SKS")
+            if game=="mhrise" then
+                picks, change_scene={}, true
+                local reads=body_id_reads
+                frames[1]()
+                assert(not next(picks) and body_id_reads==reads,"the reset frame must not resample the old hunter")
+                frames[1]()
+                assert(picks.Hair=="Long","a lost selection on the same SKS instance returns after scene resolution")
+            end
             send("save",{name="Linked"})
             assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks.Hair=="Long","overwriting keeps the link")
             send("shape-key",{preset="Linked",group="",keyGroup="Hair"})
@@ -723,6 +737,46 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             assert(cleared==1 and picks.Hair==nil,"an unlinked group returns to the sculpt config")
             assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks==nil)
             _G.ShapeKeySystemAPI = nil
+            assert(not snapshot().shapeKeys.available)
+            -- SKS 1.12 在 AVM 启动之后才发布，宿主此时已还原 package.path。
+            local lease
+            local old = {version="1.0",plugin_version="1.12.0",
+                get=function() return lease or 0.1, lease and "external:ArmorVariantManager" or "sculpt" end,
+                set=function(owner,name,value,opts)
+                    assert(owner=="ArmorVariantManager" and name=="Length" and opts.ttl>0)
+                    lease=value; return true
+                end,
+                release=function(owner,name)
+                    assert(owner=="ArmorVariantManager" and name=="Length")
+                    lease=nil; return true
+                end}
+            local module="ShapeKeySystem_Core.API"
+            package.loaded[module]={public=old,adapter={id="mhrise"},state={sculpt={rev=1,
+                keys={{name="Length",default=0.1,owner="self"}},
+                key_groups={{name="Hair",value=0,options={{name="Long",keys={{name="Length",value=0.75}}}}}}}}}
+            _G.ShapeKeySystemAPI=old
+            if game=="mhrise" then
+                current=send("shape-key",{preset="Linked",group="",keyGroup="Hair",option="Long"})
+                assert(current.shapeKeys.available and current.shapeKeys.groups[1].options[1]=="Long")
+                frames[1]()
+                assert(lease==0.75 and snapshot().shapeKeys.sent.Hair=="Long")
+                change_scene=true
+                frames[1](); assert(lease==nil)
+                frames[1](); assert(lease==0.75)
+                send("preset",{name="Checked metal"})
+                frames[1](); assert(lease==nil)
+                send("preset",{name="Linked"})
+                frames[1](); assert(lease==0.75)
+            else
+                assert(not snapshot().shapeKeys.available,"Wilds never enables the Rise compatibility path")
+            end
+            _G.ShapeKeySystemAPI, package.loaded[module]=nil,nil
+            frames[1](); assert(lease==nil)
+            if game=="mhrise" then
+                assert(not snapshot().shapeKeys.available and snapshot().shapeKeys.presets.Linked.Hair=="Long")
+                send("shape-key",{preset="Linked",group="",keyGroup="Hair"})
+                assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks==nil)
+            end
         end
         if game=="mhwilds" then
             -- 调色经真实入口：参数覆盖写入 JSON，选中预设后每帧写到网格，取消后还原。
