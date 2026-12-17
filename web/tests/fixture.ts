@@ -105,6 +105,7 @@ const paletteReads: Record<string, unknown>[] = [];
 const freeValues = new Map<string, number>();
 const freeId = (name: string) => JSON.stringify([state.group, state.selectedPreset, name]);
 const shapeKeyValues = new Map<string, Map<string, ShapeKeyOption>>();
+const shapeOnlyGroups = new Set<string>();
 const shapeKeyFixture = new URLSearchParams(location.search).has('shape-keys');
 const emptyShapeKeyFixture = new URLSearchParams(location.search).has('empty-sks');
 function presetShapeKeyValues() {
@@ -220,6 +221,7 @@ function snapshot(materialEditing = false) {
       ...(values.has('旧版键组') ? [{ name: '旧版键组', available: false, options: [], option: values.get('旧版键组') }] : []),
     ] };
     if (state.game === 'Rise') {
+      value.shapeKeys.shapeOnly = shapeOnlyGroups.has(state.group);
       value.shapeKeys.hasChannels = true;
       value.shapeKeys.sources = [{group:'',preset:'日常'}];
       value.shapeKeys.channels = [
@@ -478,10 +480,15 @@ function applyCondition(request: ConditionAction) {
       state.selectedPreset = name; state.presets.forEach(item => { item.active = item.name === name; });
     } else if (kind === 'default') state.presets.forEach(item => { item.default = item.name === params.name; });
     else if (kind === 'delete-preset') { state.presets = state.presets.filter(item => item.name !== params.name); state.selectedPreset = ''; }
-    else if (kind === 'delete-group') { state.groups = state.groups.filter(item => item.name !== params.name); state.group = ''; }
+    else if (kind === 'delete-group') { shapeOnlyGroups.delete(String(params.name)); state.groups = state.groups.filter(item => item.name !== params.name); state.group = ''; }
     else if (kind === 'create-group') {
       if (!state.selectionMode) throw new Error('请先进入选择分组材质模式');
-      if (state.game === 'Wilds' && !Object.values(state.pending).some(part => Object.values(part).some(Boolean))) throw new Error('请选择材质');
+      if (!Object.values(state.pending).some(part => Object.values(part).some(Boolean))) {
+        if (state.game !== 'Rise' || state.weapon) throw new Error('请选择材质');
+        shapeOnlyGroups.add(String(params.name));
+        state.selectedPreset = '';
+        state.presets = [];
+      }
       state.groups.push({ name: String(params.name), label: String(params.name), global: !!params.global }); state.group = String(params.name); state.selectionMode = false; state.selectionGlobal = false; state.pending = {};
     }
     else if (kind === 'selection') { state.selectionMode = !!params.enabled; state.selectionGlobal = false; state.pending = {}; }

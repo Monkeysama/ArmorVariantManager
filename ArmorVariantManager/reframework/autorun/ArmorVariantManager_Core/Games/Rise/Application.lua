@@ -50,6 +50,10 @@ function Application.new(settings, session)
     function app.capture(config, group, id, weapon, contains, selected, material_intent)
         local character = app.runtime.actors.local_player()
         if not character then return nil end
+        -- 纯形态键预设不捕获整件显隐或高度，空预设沿用已有的非空 JSON 标记。
+        if not weapon and group ~= "" and config.groups and config.groups[group] and config.groups[group].shape_only then
+            return {_empty=true}
+        end
         type_mesh = type_mesh or sdk.find_type_definition("via.render.Mesh")
         if not type_mesh then return nil end
         local data = app.runtime.capture(character, app.player_handle(character), config, group, weapon, contains, material_intent)

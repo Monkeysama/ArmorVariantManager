@@ -13,7 +13,8 @@ end
 -- 合并网格与材质开关；预设级元数据由游戏适配层处理。
 function Compose.merge_into(target, preset, metadata_key)
     for part, data in pairs(preset or {}) do
-        if part ~= metadata_key and not ShapeKeys.metadata(part) and part ~= palette_field then
+        -- 崛起的空预设使用 _empty=true 占位，不参与网格合成。
+        if part ~= metadata_key and not ShapeKeys.metadata(part) and part ~= palette_field and type(data) == "table" then
             if not target[part] then target[part] = { materials = {} } end
             if data.mesh_enabled ~= nil then target[part].mesh_enabled = data.mesh_enabled end
             if data.materials then

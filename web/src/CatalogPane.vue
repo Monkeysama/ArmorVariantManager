@@ -26,13 +26,17 @@ const customGroups = computed(() => groups.value.filter(item => item.name !== ''
 const group = computed(() => props.snapshot.groups.find(item => item.name === props.snapshot.group));
 const selected = computed(() => props.snapshot.presets.find(item => item.name === props.snapshot.selectedPreset));
 const sksGroup = shallowRef<string | null>(null);
-const sksRows = computed(() => !props.snapshot.bodyId || props.snapshot.weapon || props.snapshot.selectionMode || props.snapshot.suspended
+const sksRows = computed(() => props.snapshot.game !== 'Wilds' || !props.snapshot.bodyId || props.snapshot.weapon || props.snapshot.selectionMode || props.snapshot.suspended
   ? [] : props.snapshot.shapeKeys?.rows ?? []);
 const activeSks = computed(() => sksRows.value.find(row => row.name === sksGroup.value));
 const selectionCount = computed(() => Object.values(props.snapshot.pending).reduce((total, part) => total + Object.values(part).filter(Boolean).length, 0));
 const showGlobalHint = computed(() => !props.snapshot.selectionGlobal && props.snapshot.parts.some(part =>
   part.materials.some(material => material.owner),
 ));
+const selectionHint = computed(() => {
+  if (props.snapshot.game === 'Rise' && !props.snapshot.weapon && !selectionCount.value) return 'shapeGroupHint';
+  return showGlobalHint.value ? 'selectionNeedsGlobal' : 'selectionHelp';
+});
 const canCreate = computed(() => !disabled.value && !!groupName.value.trim());
 watch([() => props.snapshot.bodyId, () => props.snapshot.group], () => { confirmation.value = null; });
 watch([() => props.snapshot.game, () => props.snapshot.bodyId, () => props.snapshot.weapon, () => props.snapshot.selectionMode], () => {
@@ -126,7 +130,7 @@ async function remove() {
     <div v-if="!activeSks" class="pane-actions"><strong class="action-heading">{{ t('groupActions') }}</strong>
       <ElButton v-if="!snapshot.selectionMode" class="new-group-button" :disabled="disabled" @click="startGroup">{{ t('newGroup') }}</ElButton>
       <template v-else>
-        <p class="field-note">{{ t('selected') }} {{ selectionCount }} · {{ t(showGlobalHint ? 'selectionNeedsGlobal' : 'selectionHelp') }}</p>
+        <p class="field-note">{{ t('selected') }} {{ selectionCount }} · {{ t(selectionHint) }}</p>
         <label for="group-name" class="field-label">{{ t('groupName') }}</label>
         <ElInput id="group-name" v-model="groupName" :disabled="disabled" @keyup.enter="create" />
         <ElCheckbox class="global-group-toggle" :model-value="snapshot.selectionGlobal" :disabled="disabled"

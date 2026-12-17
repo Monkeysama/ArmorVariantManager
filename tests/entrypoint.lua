@@ -445,6 +445,14 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         assert(not pcall(send,"theme",{value="custom"}) and snapshot().theme=="reff")
         write_failed=false
         send("selection",{enabled=true})
+        if game=="mhwilds" then
+            assert(not pcall(send,"create-group",{name="No materials",global=false}))
+        else
+            write_failed=true
+            assert(not pcall(send,"create-group",{name="No materials",global=false}))
+            assert(snapshot().selectionMode and #snapshot().groups==1)
+            write_failed=false
+        end
         send("select-material",{part=0,name="cloth",enabled=true})
         write_failed=true
         assert(not pcall(send,"create-group",{name="Cape",global=false}))
@@ -794,6 +802,51 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 frames[1](); assert(lease==nil)
                 send("preset",{name="Linked"})
                 frames[1](); assert(lease==0.75)
+                local metalBefore=snapshot().parts[1].materials[2].enabled
+                send("material",{part=0,name="metal",enabled=not metalBefore})
+                send("selection",{enabled=true})
+                current=send("create-group",{name="Face",global=false})
+                assert(current.group=="Face" and current.shapeKeys.shapeOnly and #current.presets==0)
+                current=send("save",{name="Expression"})
+                assert(current.selectedPreset=="Expression" and current.shapeKeys.shapeOnly)
+                send("shape-key",{preset="Expression",group="Face",keyGroup="Hair",option="Long"})
+                send("shape-value",{preset="Expression",group="Face",name="Length",value=0.28})
+                frames[1](); assert(lease==0.28, "first saved pure preset should be active when editing")
+                send("save",{name="Expression"})
+                local face=data["ArmorVariantManager/armor.json"].groups.Face
+                local stored=face.presets.Expression
+                assert(face.shape_only and not next(face.mask or {}) and stored._empty and stored.sks.Hair=="Long")
+                assert(stored.sks_values.Length==0.28 and not stored["0"] and not stored.ground_clipping_fix)
+                send("preset",{name="Expression"})
+                frames[1](); assert(lease==0.28)
+                current=send("save",{name="Follow"})
+                assert(current.selectedPreset=="Follow")
+                frames[1](); assert(lease==0.75,"pure preset saves keep other groups active")
+                send("preset",{name="Expression"})
+                frames[1](); assert(lease==0.28)
+                send("preset",{name="Follow"})
+                frames[1](); assert(lease==0.75)
+                send("selection",{enabled=true})
+                send("selection-global",{enabled=true})
+                current=send("create-group",{name="Global face",global=true})
+                assert(current.shapeKeys.shapeOnly)
+                send("save",{name="Override"})
+                send("shape-value",{preset="Override",group="Global face",name="Length",value=0.36})
+                frames[1](); assert(lease==0.36)
+                write_failed=true
+                assert(not pcall(send,"save",{name="Failed"}))
+                assert(not pcall(send,"delete-group",{name="Global face"}))
+                write_failed=false
+                assert(snapshot().selectedPreset=="Override")
+                frames[1](); assert(lease==0.36)
+                send("delete-preset",{name="Override"})
+                frames[1](); assert(lease==0.75)
+                send("delete-group",{name="Global face"})
+                current=send("group",{name=""})
+                assert(not current.shapeKeys.shapeOnly)
+                assert(current.parts[1].materials[2].enabled==not metalBefore,
+                    "creating, switching and deleting shape groups preserve manual material choices")
+                send("material",{part=0,name="metal",enabled=metalBefore})
             else
                 assert(not snapshot().shapeKeys.available,"Wilds never enables the Rise compatibility path")
             end
@@ -801,6 +854,14 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             frames[1](); assert(lease==nil)
             if game=="mhrise" then
                 assert(not snapshot().shapeKeys.available and snapshot().shapeKeys.presets.Linked.Hair=="Long")
+                current=send("group",{name="Face"})
+                assert(current.shapeKeys.shapeOnly and not current.shapeKeys.available)
+                current=send("preset",{name="Expression"})
+                assert(current.shapeKeys.rows[1].name=="Hair" and not current.shapeKeys.rows[1].available)
+                current=send("shape-key",{preset="Expression",group="Face",keyGroup="Hair"})
+                assert(#current.shapeKeys.rows==0)
+                send("delete-group",{name="Face"})
+                send("group",{name=""})
                 send("shape-key",{preset="Linked",group="",keyGroup="Hair"})
                 assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks==nil)
             end

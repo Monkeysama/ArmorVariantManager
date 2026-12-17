@@ -13,7 +13,7 @@ return {
                 title = "2. 预设",
                 paragraphs = {
                     "在材质列表中勾选好想要显示的效果，在创建新预设处输入名称，点击保存为新预设即可创建一个预设。",
-                    "形态键联动只用于本地猎人的防具。先在 ShapeKeySystem 中创建或加载键组，再选中已保存的防具预设，在分组列表底部打开带 SKS 标记的键组。选择选项即可保存绑定。选“不指定”移除绑定，选“关闭键组”让该预设停用这组形态键。",
+                    "形态键联动只用于本地猎人的防具。先在 ShapeKeySystem 中创建或加载键组，再选中已保存的防具预设。《崛起》从形态键面板打开 SKS 键组，也可不选材质创建纯形态键分组。《荒野》从分组列表底部打开带 SKS 标记的键组。选择选项即可保存绑定。选“不指定”移除绑定，选“关闭键组”让该预设停用这组形态键。",
                     "《崛起》使用 SKS 1.12.0 时，AVM 临时控制组内形态键，SKS 面板仍显示原来的选择。解除后恢复当前捏脸设置。缺键、通道冲突或表情驱动键会暂停整组联动。"
                 }
             },
@@ -83,7 +83,7 @@ return {
                     title = "2. Presets",
                     paragraphs = {
                         "Select the materials you want to show in the material list, enter a name in Create New Preset, and click Save to create a preset.",
-                        "Shape key bindings apply only to the local hunter's armor. Create or load a group in ShapeKeySystem, select a saved armor preset, then open an SKS group at the bottom of the group list. Choosing an option saves the binding. No override removes it. Turn group off disables the group while the preset is active.",
+                        "Shape key bindings apply only to the local hunter's armor. Create or load a group in ShapeKeySystem, then select a saved armor preset. In Rise open SKS groups in the shape key panel. Leave materials unchecked to create a shape-only group. In Wilds open an SKS group at the bottom of the group list. Choosing an option saves the binding. No override removes it. Turn group off disables the group while the preset is active.",
                         "In Rise with SKS 1.12.0, AVM temporarily controls the keys. The SKS panel keeps showing its own selection. Removing the binding restores the current sculpt settings. Missing keys, channel conflicts or expression keys suspend the affected group."
                     }
                 },

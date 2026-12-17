@@ -69,6 +69,22 @@ for _,game in ipairs({"Wilds","Rise"}) do
     end
 end
 
+-- 崛起防具的空组可单独控制形态键。取消勾选后不应把材质从主预设中移除。
+for _,global in ipairs({false,true}) do
+    for _,pending in ipairs({{}, {["1"]={}}, {["1"]={Cape=false, Boots=false}}}) do
+        local current=S.copy(config)
+        assert(Groups.create(current,"Face",pending,global,false,true))
+        local face=current.groups.Face
+        assert(face.shape_only and face.is_global==global and not next(face.mask))
+        S.equal(current.presets,config.presets)
+        S.equal(current.groups.Shoes,config.groups.Shoes)
+        assert(Groups.owner(current,1,"Cape")==nil and Groups.owner(current,1,"Boots")=="Shoes")
+        assert(not Groups.create(current,"Face",{},global,false,true))
+        assert(Groups.delete(current,"Face"))
+        S.equal(current,config)
+    end
+end
+
 -- 应用层只在保存成功后清选择状态；失败原地恢复配置。
 local app=dofile("tests/app_fixture.lua").new("Wilds")
 local ws,calls=app.workspace,{}

@@ -83,7 +83,8 @@ function Presets.new(app, view)
                 end
             end
             local avm_group_count = #full_group_list
-            local sks_rows, sks_status = sks_editor.context(body_id)
+            local sks_rows, sks_status = {}
+            if game.wilds then sks_rows, sks_status = sks_editor.context(body_id) end
             local sks_row
             for _, row in ipairs(sks_rows) do
                 full_group_list[#full_group_list + 1] = row.name .. " [SKS]"
@@ -245,7 +246,8 @@ function Presets.new(app, view)
                 else
                     -- 选择模式活跃状态
                     imgui.text_colored(T("selection_mode") .. " ", 0xFF00FFFF)
-                    imgui.text_colored(T("selection_mode_desc") .. " ", 0xFF00FFFF)
+                    local hint = not game.wilds and not state.weapon and "sks_group_hint" or "selection_mode_desc"
+                    imgui.text_colored(T(hint) .. " ", 0xFF00FFFF)
                     local cg, gtext = imgui.input_text(T("name") .. "##gn", view.new_group_name)
                     if cg then view.new_group_name = gtext end
                     -- 全局分组勾选框

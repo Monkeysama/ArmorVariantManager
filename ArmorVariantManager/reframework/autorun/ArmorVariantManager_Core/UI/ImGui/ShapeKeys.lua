@@ -14,6 +14,12 @@ function Editor.new(app)
 
     function editor.context(body_id)
         local name = state.presets[state.preset_index]
+        local current = state.group ~= "" and workspace.config.groups and workspace.config.groups[state.group]
+        local pure = not app.game.wilds and not state.weapon and current and current.shape_only == true
+        if body_id ~= body or group ~= state.group or editor.pure ~= pure then
+            if pure or editor.pure then open = pure end
+            editor.pure = pure
+        end
         if body_id ~= body or state.group ~= group or name ~= preset_name then
             draft = nil
             source, confirm = 1, nil
@@ -27,7 +33,7 @@ function Editor.new(app)
         if not link or state.weapon or state.selecting then return {} end
         local preset = name and workspace.get_current_preset_data(name)
         local values = ShapeKeys.read(preset)
-        if not link.available() and not next(values) and not next(ShapeKeys.values(preset)) then return {} end
+        if not pure and not link.available() and not next(values) and not next(ShapeKeys.values(preset)) then return {} end
         local view = link.view()
         if not app.game.wilds then view.controls = ShapeKeys.channels(view, preset) end
         return ShapeKeys.editor_rows(view.groups, values), view
@@ -127,11 +133,16 @@ function Editor.new(app)
 
     function editor.panel(body_id)
         local rows, view = editor.context(body_id)
-        if not view or not view.controls and #rows == 0 then return false end
+        if not view or not editor.pure and not view.controls and #rows == 0 then return false end
         if imgui.checkbox(T("sks_visibility"), not open) then open = false end
         imgui.same_line()
         if imgui.checkbox(T("sks_panel"), open) then open = true end
-        if not open then draft = nil; return false end
+        if not open then
+            draft = nil
+            if editor.pure then imgui.text(T("sks_group_empty")); return true end
+            return false
+        end
+        if editor.pure and not view.available then imgui.text(T("sks_unavailable")) end
         local group_label = state.group == "" and T("main_list") or state.group
         if not preset_name then
             imgui.text(T("sks_choose_preset"))

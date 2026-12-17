@@ -162,7 +162,7 @@ function commit(row: ShapeChannel, event: Event) {
       </label>
       <p v-if="!editor.available">{{ t('sksUnavailable') }}</p>
       <div class="parts-scroll">
-        <p v-if="!shown.length" class="empty-note">{{ t(channels.length ? 'shapeFiltered' : 'shapeEmpty') }}</p>
+        <p v-if="!shown.length && (editor.available || channels.length)" class="empty-note">{{ t(channels.length ? 'shapeFiltered' : 'shapeEmpty') }}</p>
         <div v-for="row in shown" :key="row.name" class="shape-row" :class="{ controlled: row.saved !== undefined }">
           <div class="shape-name">
             <button v-if="row.parts.length > 1" class="part-row expand" :aria-expanded="expanded.has(row.name)"

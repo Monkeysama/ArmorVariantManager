@@ -64,12 +64,18 @@ function App.new(options)
         return copy
     end
 
+    local function shape_only(name)
+        local group = not game.wilds and not state.weapon and name ~= "" and workspace.config.groups and workspace.config.groups[name]
+        return group and group.shape_only == true
+    end
+
     function app.create_new_group(group_name, body_id, is_global)
         if not body_id then return false end
         local previous = deep_copy_table(workspace.config)
-        local created, reason = PresetGroups.create(workspace.config, group_name, state.pending, is_global, game.wilds)
+        local created, reason = PresetGroups.create(workspace.config, group_name, state.pending, is_global,
+            game.wilds, not game.wilds and not state.weapon)
         if not created then return false, reason end
-        if app.save_current_config_to_file(body_id) == false then
+        if app.save_current_config_to_file(body_id, shape_only(group_name)) == false then
             for key in pairs(workspace.config) do workspace.config[key] = nil end
             for key, value in pairs(previous) do workspace.config[key] = value end
             if TransformManager.refresh_config_rules then TransformManager.refresh_config_rules(workspace.config) end
@@ -84,13 +90,15 @@ function App.new(options)
     function app.delete_group(group_name, body_id)
         if not body_id then return false end
         local previous = deep_copy_table(workspace.config)
+        local pure = shape_only(group_name)
         if not PresetGroups.delete(workspace.config, group_name) then return false end
-        if app.save_current_config_to_file(body_id) == false then
+        if app.save_current_config_to_file(body_id, pure) == false then
             for key in pairs(workspace.config) do workspace.config[key] = nil end
             for key, value in pairs(previous) do workspace.config[key] = value end
             if TransformManager.refresh_config_rules then TransformManager.refresh_config_rules(workspace.config) end
             return false
         end
+        if pure and appearance.groups[body_id] then appearance.groups[body_id][group_name] = nil end
         if state.group == group_name then
             state.group = ""
             state.group_index = 1
@@ -127,9 +135,12 @@ function App.new(options)
     -- 删除与排序都通过编辑层保存，失败时保留原配置。
     function app.delete_preset(preset_name, body_id)
         if not body_id or not preset_name or preset_name == "" or not workspace.config then return false end
+        local pure = shape_only(state.group)
         local saved = PresetEditor.delete(workspace.config, state.group, preset_name, function(preserve)
-            return app.save_current_config_to_file(body_id, preserve)
+            return app.save_current_config_to_file(body_id, pure or preserve)
         end)
+        local selected = pure and appearance.groups[body_id]
+        if saved and selected and selected[state.group] == preset_name then selected[state.group] = nil end
         workspace.update_preset_names_list()
         return saved
     end
@@ -238,10 +249,18 @@ function App.new(options)
         if not data then return false end
         local target = PresetEditor.target(workspace.config, state.group)
         ShapeKeys.carry(target and target.presets and target.presets[preset_name], data)
+        local pure = shape_only(state.group)
         local saved, reason = PresetEditor.write(workspace.config, state.group, preset_name, data, function(preserve)
-            return app.save_current_config_to_file(body_id, preserve)
+            return app.save_current_config_to_file(body_id, pure or preserve)
         end)
+        -- 新建的纯形态键组还没有默认预设。保存后立即启用该项，保留其他组的手动选择。
+        if saved and pure then app.apply_preset(preset_name) end
         workspace.update_preset_names_list()
+        if saved and pure then
+            for index, name in ipairs(state.presets) do
+                if name == preset_name then state.preset_index = index; break end
+            end
+        end
         return saved, reason
     end
 

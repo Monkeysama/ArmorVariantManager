@@ -14,9 +14,13 @@ const props = defineProps<{
 const selectedIndex = shallowRef<number | null>(null);
 const canShape = computed(() => props.snapshot.game === 'Rise' && !props.snapshot.weapon && !!props.snapshot.bodyId
   && !props.snapshot.suspended && !props.snapshot.selectionMode && !props.paletteMode
-  && !!(props.snapshot.shapeKeys?.hasChannels || props.snapshot.shapeKeys?.rows.length));
+  && !!(props.snapshot.shapeKeys?.shapeOnly || props.snapshot.shapeKeys?.hasChannels || props.snapshot.shapeKeys?.rows.length));
+const shapeOnly = computed(() => canShape.value && props.snapshot.shapeKeys?.shapeOnly === true);
 const shapeOpen = shallowRef(false);
-watch([() => props.snapshot.bodyId, canShape], () => { shapeOpen.value = false; });
+watch([() => props.snapshot.bodyId, () => props.snapshot.group, canShape, shapeOnly],
+  ([body, , available, pure], [previousBody, , , wasPure]) => {
+    if (pure || wasPure || !available || previousBody !== body) shapeOpen.value = pure;
+  }, { immediate: true });
 const query = shallowRef('');
 const emit = defineEmits<{ tune: [part: number, material: string] }>();
 watch([() => props.snapshot.bodyId, () => props.snapshot.weapon], () => {
@@ -61,8 +65,8 @@ watch([() => props.canTune, () => props.tuning, shown], () => {
       <button class="part-row" :aria-pressed="!shapeOpen" @click="shapeOpen = false">{{ t('meshView') }}</button>
       <button class="part-row" :aria-pressed="shapeOpen" @click="shapeOpen = true">{{ t('shapePanel') }}</button>
     </nav>
-    <ElInput v-if="!shapeOpen" v-model="query" clearable :aria-label="t('search')" :placeholder="t('search')" />
-    <nav v-if="!shapeOpen" class="part-list" :aria-label="t('parts')">
+    <ElInput v-if="!shapeOpen && !shapeOnly" v-model="query" clearable :aria-label="t('search')" :placeholder="t('search')" />
+    <nav v-if="!shapeOpen && !shapeOnly" class="part-list" :aria-label="t('parts')">
       <button class="part-row" :aria-pressed="selectedIndex === null && !shapeOpen" @click="shapeOpen = false; selectedIndex = null">{{ t('allParts') }}</button>
       <button
         class="part-row"
@@ -76,6 +80,7 @@ watch([() => props.canTune, () => props.tuning, shown], () => {
     </nav>
     <ShapePanel v-if="shapeOpen && canShape && snapshot.shapeKeys" :snapshot="snapshot" :editor="snapshot.shapeKeys"
       :busy="busy" :perform="perform" :preview="previewShape" :t="t" />
+    <p v-else-if="shapeOnly" class="group-caption">{{ t('shapeGroupEmpty') }}</p>
     <div v-else class="parts-scroll">
       <PartCard
         v-for="p in shown"
@@ -92,7 +97,7 @@ watch([() => props.canTune, () => props.tuning, shown], () => {
       />
       <p v-if="!shown.length">{{ query ? t('noMatches') : t('noParts') }}</p>
     </div>
-    <section v-if="height && !shapeOpen" class="height-pane" :aria-label="height.label">
+    <section v-if="height && !shapeOpen && !shapeOnly" class="height-pane" :aria-label="height.label">
       <p v-if="heightUnavailableReason" class="setting-note height-unavailable" role="status">{{ heightUnavailableReason }}</p>
       <div v-else class="height-controls">
         <SettingControl

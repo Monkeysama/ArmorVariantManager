@@ -63,6 +63,11 @@ function Appearance.new(load_config)
         local owner = group_name == "" and config or config.groups and config.groups[group_name]
         if not (owner and owner.presets and owner.presets[preset_name]) then return false end
         if not app.overrides[id] then app.defaults(id, config) end
+        if group_name ~= "" and owner.shape_only then
+            -- 全局纯形态键组也只改变选择，不重建材质或清除临时编辑。
+            app.groups[id][group_name] = preset_name
+            return true
+        end
         if preview and preview.id == id then app.end_material_preview() end
         local last_height = app.overrides[id].ground_clipping_fix
         app.overrides[id] = Selection.apply(config, app.groups[id], Presets.merge(app.overrides[id], {}),

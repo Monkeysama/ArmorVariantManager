@@ -299,7 +299,23 @@ for _, game in ipairs({"Wilds", "Rise"}) do
             return false, index
         end,
     }, {__index=function() return function() end end})
-    choose_group = "Hair [SKS]"; draw(body)
+    local panel
+    if game == "Rise" then
+        local recorded, combo = {}, imgui.combo
+        imgui.combo = function(label, index, labels)
+            if label == "##group_selector" then recorded = labels end
+            return combo(label, index, labels)
+        end
+        draw(body)
+        S.equal(recorded, {"main_list"}, "Rise does not append SKS groups to the selector")
+        panel = require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys").new(app)
+        imgui.checkbox = function(label, checked) return label == "sks_panel" and not checked, checked end
+        imgui.tree_node = function(label) return label == "sks_link" or label == "Hair" or label == "Removed" end
+        draw = panel.panel
+    else
+        choose_group = "Hair [SKS]"
+    end
+    draw(body)
     assert(not choose_group and app.workspace.state.group == "" and app.workspace.state.preset_index == 1)
     choice = 4; draw(body)
     assert(cfg.presets.Plain.sks.Hair == "Long" and shown == "sks_inherit"
@@ -310,15 +326,26 @@ for _, game in ipairs({"Wilds", "Rise"}) do
     fail = false
     draw(body); assert(cfg.presets.Plain.sks.Hair == 0)
     choice = 1; draw(body); assert(cfg.presets.Plain.sks == nil)
-    choose_group, choice = "main_list", nil
+    choose_group, choice = game == "Wilds" and "main_list" or nil, nil
     draw(body)
     assert(app.workspace.state.presets[app.workspace.state.preset_index] == "Plain")
     cfg.presets.Plain.sks = {Removed="Old"}
     app.shape_keys = {available=function() return false end, view=function() return {available=false, groups={}} end}
-    choose_group = "Removed [SKS]"; draw(body)
+    choose_group = game == "Wilds" and "Removed [SKS]" or nil; draw(body)
     choice = 1
     draw(body)
     assert(shown == "Old · sks_missing_option" and cfg.presets.Plain.sks == nil)
+    if panel then
+        imgui.checkbox = function(_, value) return false, value end
+        local state = app.workspace.state
+        assert(app.create_new_group("Face",body))
+        state.group, state.presets = "Face", {}
+        assert(panel.panel(body), "pure group opens with no selected preset and SKS missing")
+        state.group = ""
+        assert(not panel.panel(body))
+        state.weapon = true
+        assert(not app.create_new_group("Weapon",body))
+    end
     imgui = previous_imgui
 end
 

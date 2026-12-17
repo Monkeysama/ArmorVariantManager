@@ -37,22 +37,27 @@ function Groups.contains(config, name, part_index, material)
 end
 
 -- 荒野忽略取消勾选项；崛起沿用完整选择表，避免改变已有 mask 的含义。
-function Groups.create(config, name, selections, is_global, selected_only)
+function Groups.create(config, name, selections, is_global, selected_only, allow_shape_only)
     if not name or name == "" then return false end
-    local has_selection = false
+    local has_selection, checked = false, false
     for part, materials in pairs(selections) do
         if next(materials) then has_selection = true end
-        if is_global ~= true then
-            for material, selected in pairs(materials) do
-                if selected and Groups.owner(config, part, material) then return false, "普通分组不能重复占用材质" end
+        for material, selected in pairs(materials) do
+            if selected then
+                checked = true
+                if is_global ~= true and Groups.owner(config, part, material) then return false, "普通分组不能重复占用材质" end
             end
         end
     end
-    if not has_selection then return false end
+    -- 仅崛起防具允许无材质建组。勾选后又取消的条目也不能移除主预设里的材质。
+    local shape_only = allow_shape_only and not checked
+    if not has_selection and not shape_only then return false end
     if not config.groups then config.groups = {} end
     if config.groups[name] then return false end
     local mask
-    if selected_only then
+    if shape_only then
+        mask = {}
+    elseif selected_only then
         mask = {}
         for part, materials in pairs(selections) do
             for material, selected in pairs(materials) do
@@ -67,6 +72,7 @@ function Groups.create(config, name, selections, is_global, selected_only)
         mask = Compose.copy(selections)
     end
     local group = { mask = mask, presets = {}, is_global = is_global == true }
+    if shape_only then group.shape_only = true end
     if not group.is_global then
         for _, preset in pairs(config.presets or {}) do
             for part, materials in pairs(mask) do

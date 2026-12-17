@@ -28,6 +28,7 @@ function ReffShapeKeys.new(deps)
         end
         result.rows = armor and ShapeKeys.editor_rows(view.groups, result.presets[context.selected] or {}) or {}
         if deps.adjust and armor and not context.selecting then
+            if context.group ~= "" and owner and owner.shape_only then result.shapeOnly = true end
             local preset = owner and owner.presets and owner.presets[context.selected]
             local channels = ShapeKeys.channels(view, preset)
             local options = ShapeKeys.options(preset) or {}
