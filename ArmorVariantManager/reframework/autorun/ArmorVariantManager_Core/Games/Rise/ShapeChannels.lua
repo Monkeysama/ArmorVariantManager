@@ -1,12 +1,34 @@
 -- 崛起 SKS 1.0 / 1.1 的公开外部通道按原名覆盖。同名部位共用一个值。
+local Motion = require("ArmorVariantManager_Core.Games.Rise.ShapeMotion")
 local Channels = {}
 local lease = {ttl=1}
+
+-- expression 仅表示 SKS 正在自动驱动，并不覆盖所有眉眼、口型和脸型键。
+local function category(name, label, expression)
+    local key = name:lower()
+    if expression or key:match("^v_") or key:find("arkit") then return "expression" end
+    for _, prefix in ipairs({"eye", "brow", "mouth", "lip", "tongue", "blink", "smile", "viseme", "cheek", "jawopen"}) do
+        if key:find("^" .. prefix) then return "expression" end
+    end
+    local text = key .. (label or "")
+    for _, word in ipairs({"morph", "nose", "jaw", "cheek", "face", "脸", "下巴", "鼻"}) do
+        if text:find(word, 1, true) then return "face" end
+    end
+    for _, word in ipairs({"breast", "chest", "waist", "leg", "body", "hip", "belly", "bust", "胸", "臀", "体型", "腰"}) do
+        if text:find(word, 1, true) then return "body" end
+    end
+    for _, word in ipairs({"coat", "shirt", "corset", "skirt", "armor", "衣", "裙", "袜"}) do
+        if text:find(word, 1, true) then return "clothing" end
+    end
+    return "other"
+end
 
 function Channels.connect(api, owner)
     for _, method in ipairs({"channels", "get", "set", "release"}) do
         if type(api[method]) ~= "function" then return end
     end
     local link, held, by_name, list = {}, {}, {}, {}
+    local motion = Motion.new()
     local controller = "external:" .. owner
     local expires, failure = 0
 
@@ -21,10 +43,19 @@ function Channels.connect(api, owner)
 
     local function scan()
         local rows, names, normalized = {}, {}, {}
+        local labels = sculpt() and package.loaded["ShapeKeySystem_Core.Labels"]
         for _, key in ipairs(api.channels()) do
             local name = key.name
             if type(name) == "string" and name ~= "" then
-                local row = {name=name, parts={}, expression=key.expression == true}
+                local label = key.label
+                if labels and type(labels.of) == "function" then
+                    local ok, text = pcall(labels.of, name)
+                    if ok and type(text) == "string" then label = text end
+                end
+                local row = {name=name, parts={}, label=type(label) == "string" and label or nil,
+                    note=type(key.note) == "string" and key.note or nil,
+                    expression=key.expression == true or key.controller == "expression"}
+                row.category = category(name, row.label, row.expression)
                 for _, part in ipairs(key.parts or {}) do
                     if type(part) == "string" then row.parts[#row.parts + 1] = part end
                 end
@@ -76,7 +107,7 @@ function Channels.connect(api, owner)
         for _, row in ipairs(list) do
             local value, blocked, reason = read(row.name)
             view.channels[#view.channels + 1] = {name=row.name, parts=row.parts, value=value,
-                expression=row.expression, blocked=blocked, problem=row.problem or reason}
+                expression=row.expression, label=row.label, note=row.note, category=row.category, blocked=blocked, problem=row.problem or reason}
         end
     end
 
@@ -97,13 +128,21 @@ function Channels.connect(api, owner)
     end
 
     function link.reset()
+        motion.reset()
         link.invalidate()
         for name in pairs(held) do release(name) end
     end
 
-    function link.push(values)
-        if not values or not next(values) then
-            if next(held) then link.reset() end
+    function link.push(values, settings, legacy, want)
+        values = motion.sample(values or {}, settings, read, function(name)
+            local v = legacy and legacy.base(name, want)
+            if v ~= nil then return v end
+            local s = sculpt()
+            local k = s and s.K and s.K.by_name and s.K.by_name[name]
+            if k and k.owner == "self" then return k.held or k.value end
+        end)
+        if not next(values) then
+            for name in pairs(held) do release(name) end
             return
         end
         refresh()
@@ -115,6 +154,7 @@ function Channels.connect(api, owner)
             if by_name[name] and not by_name[name].problem then
                 local current, blocked, reason, source = read(name)
                 if blocked then
+                    motion.drop(name)
                     held[name] = nil
                 elseif reason then
                     if held[name] then release(name) end

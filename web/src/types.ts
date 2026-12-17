@@ -68,12 +68,18 @@ export interface PaletteSnapshot {
 export interface Preview { available: boolean; enabled: boolean; status: string; error?: string }
 export type ShapeKeyOption = string | 0;
 export interface ShapeKeyRow { name: string; available: boolean; options: string[]; option?: ShapeKeyOption }
+export interface ShapeSculpt { name: string; folder?: string }
+export interface ShapeTiming { mode: 'instant' | 'fade' | 'dissolve'; enter: number; exit: number; curve: 'linear' | 'smooth' | 'in' | 'out' | 'step' }
+export interface ShapeSource { group: string; preset: string }
 export interface ShapeChannel {
+  label?: string; note?: string; category?: 'face' | 'expression' | 'body' | 'clothing' | 'other';
   name: string; parts: string[]; value?: number; saved?: number;
   expression?: boolean; blocked?: string; problem?: string;
 }
 export type ShapePreview = (params: { name: string; value: number; bodyId: string; group: string; preset: string }) => Promise<void>;
-export interface ShapeKeyEditor { hasChannels?: boolean; channels?: ShapeChannel[]; channelError?: string; available: boolean; editable: boolean; rows: ShapeKeyRow[]; blockedBy?: string; failure?: string }
+export interface ShapeKeyEditor {
+  sculpts?: ShapeSculpt[]; sculpt?: ShapeSculpt; timing?: ShapeTiming; sources?: ShapeSource[];
+  hasChannels?: boolean; channels?: ShapeChannel[]; channelError?: string; available: boolean; editable: boolean; rows: ShapeKeyRow[]; blockedBy?: string; failure?: string }
 export interface Snapshot {
   game: 'Wilds' | 'Rise'; version: string; bodyId: string; weapon: boolean; suspended: boolean;
   gameDisplayHeight?: number;
@@ -109,6 +115,8 @@ export type Action =
   | { kind: 'mode'; weapon: boolean }
   | { kind: 'theme'; value: PanelTheme }
   | { kind: 'setting'; id: string; value?: SettingValue }
+  | { kind: 'shape-tools'; group: string; preset: string; op: 'copy' | 'reset' | 'timing' | 'sculpt';
+      sourceGroup?: string; sourcePreset?: string; sculpt?: ShapeSculpt; timing?: ShapeTiming }
   | { kind: 'shape-value'; preset: string; group: string; name: string; value?: number }
   | { kind: 'shape-key'; preset: string; group: string; keyGroup: string; option?: ShapeKeyOption }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; offset: -1 | 1 }

@@ -17,6 +17,7 @@ function Main.new(app)
     local function get_all_characters() return actors.all() end
     local can_use_transform = actors.can_transform
     local draw_targets_ui = require("ArmorVariantManager_Core.UI.ImGui.Targets").new(app)
+    local shapes = not game.wilds and require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys").new(app)
     local draw_presets = require("ArmorVariantManager_Core.UI.ImGui.Presets").new(app, view)
     local draw_material_panel = require("ArmorVariantManager_Core.UI.ImGui.Materials").new({
         access = require(game.prefix .. "MaterialView").new(),
@@ -146,7 +147,9 @@ function Main.new(app)
 
                         imgui.separator()
 
-                        draw_part_list(character, body_id, state.weapon, active_overrides[body_id], backend.player_handle(character))
+                        if not shapes or not shapes.panel(body_id) then
+                            draw_part_list(character, body_id, state.weapon, active_overrides[body_id], backend.player_handle(character))
+                        end
 
                         imgui.separator()
 

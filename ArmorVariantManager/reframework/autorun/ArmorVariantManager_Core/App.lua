@@ -293,6 +293,26 @@ function App.new(options)
         return true
     end
 
+    function app.shape_tools(request, body_id)
+        if game.wilds or state.weapon or state.selecting or runtime.is_suspended()
+            or not body_id or body_id ~= state.body_id or request.group ~= state.group
+            or state.presets[state.preset_index] ~= request.preset then return false, "装备或预设已变化" end
+        local preset = workspace.get_current_preset_data(request.preset)
+        if not preset then return false, "预设不存在" end
+        if request.op == "sculpt" and request.sculpt ~= nil then
+            local found = false
+            for _, item in ipairs(app.shape_keys.view().sculpts or {}) do
+                if type(request.sculpt) == "table" and item.name == request.sculpt.name
+                    and item.folder == request.sculpt.folder then found = true; break end
+            end
+            if not found then return false, "SKS 捏脸配置已不可用" end
+        end
+        shape_preview = nil
+        return ShapeKeys.tools(preset, request, workspace.config, function()
+            return app.save_current_config_to_file(body_id, true)
+        end)
+    end
+
     -- 本地猎人当前防具生效的键组选项。nil 表示本帧不动 SKS：暂停、无角色或该装备尚未解算。
     function app.shape_key_selection()
         if runtime.is_suspended() then return nil end
@@ -308,7 +328,9 @@ function App.new(options)
             or shape_preview.preset ~= workspace.get_current_preset_data(state.presets[state.preset_index])) then
             shape_preview = nil
         end
-        return ShapeKeys.resolve(config, context.groups, context.targets, appearance.groups[id], shape_preview)
+        local picks, values, settings = ShapeKeys.resolve(config, context.groups, context.targets, appearance.groups[id], shape_preview)
+        if settings and runtime.transition and runtime.transition.enabled then settings.duration = runtime.transition.duration end
+        return picks, values, settings
     end
 
     -- 联动是可选能力：出错后停止推送并保留原因给界面，不影响材质应用。

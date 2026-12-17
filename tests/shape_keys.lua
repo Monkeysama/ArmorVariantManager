@@ -394,4 +394,40 @@ do
     local compose = require("ArmorVariantManager_Core.Presets.Compose")
     S.equal(compose.merge({},base),{})
 end
+do
+    local a, b = {sks={Hair="Long"}, sks_values={Smile=0}}, {mesh=true}
+    local cfg = {presets={A=a},groups={G={presets={B=b}}}}
+    local function saved() return true end
+    local t = {mode="fade",curve="linear",enter=500,exit=1000}
+    assert(ShapeKeys.tools(a,{op="timing",timing=t},cfg,saved))
+    assert(not ShapeKeys.tools(a,{op="timing",timing={mode="fade"}},cfg,saved))
+    S.equal(ShapeKeys.sources(cfg,"G","B"),{{group="",preset="A"}})
+    assert(ShapeKeys.tools(b,{op="copy",sourceGroup="",sourcePreset="A"},cfg,saved))
+    b.sks_settings.timing.enter=100
+    assert(ShapeKeys.options(a).timing.enter==500 and b.mesh)
+    assert(not ShapeKeys.tools(b,{op="reset"},cfg,function() return false end))
+    assert(b.sks.Hair=="Long" and b.sks_values.Smile==0)
+    assert(ShapeKeys.tools(b,{op="reset"},cfg,saved))
+    S.equal(b,{mesh=true})
+    S.equal(require("ArmorVariantManager_Core.Presets.Compose").merge({},a),{})
+
+    local motion = require("ArmorVariantManager_Core.Games.Rise.ShapeMotion").new()
+    local clock, now = os.clock, 0
+    os.clock=function() return now end
+    local function sample(value)
+        return motion.sample({Smile=value},{timings={Smile=t}},function() return 0 end,function() return 0.5 end).Smile
+    end
+    assert(sample(0.7)==0.7 and sample(1)==0)
+    now=0.25
+    assert(sample(1)==0.5)
+    now=0.5
+    assert(sample(1)==1 and sample(nil)==1)
+    now=1
+    assert(sample(nil)==0.75)
+    now=1.5
+    assert(sample(nil)==nil)
+    motion.reset()
+    assert(sample(1)==1)
+    os.clock=clock
+end
 print("PASS shape_keys")

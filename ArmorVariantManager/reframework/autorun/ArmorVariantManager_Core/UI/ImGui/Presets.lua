@@ -271,10 +271,6 @@ function Presets.new(app, view)
                 imgui.end_table()
             end
 
-            if not game.wilds and sks_status then
-                sks_editor.panel(sks_rows, sks_status, body_id, state.group == "" and T("main_list") or state.group)
-            end
-
             -- 分组材质预览
             -- 4. 分组预览
             if state.group ~= "" then

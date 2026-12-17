@@ -106,7 +106,23 @@ function ShapeKeyLink.new(deps)
 
     -- want = { [键组] = 选项名 | 0 }。角色或结果未就绪时传 nil，保留原生选择，旧版归还临时控制。
     -- 失效或不再需要的键组回到捏脸配置。SKS 只能清除整份选择，清除后重发仍需要且由 AVM 管理的键组。
-    function link.push(want, values)
+    local function choose_sculpt(sks, sculpt)
+        local allowed, selection = writable(sks)
+        if not allowed then return false end
+        if selection and selection.sculpt and (not sculpt or selection.sculpt ~= sculpt.name or selection.folder ~= sculpt.folder) then
+            local ok, cleared, code = pcall(sks.clear_selection, ShapeKeyLink.OWNER, hunter)
+            if not ok or not cleared then failure = call_error(ok, code); return false end
+            selection, attempts = nil, {}
+        end
+        if sculpt and (not selection or not selection.sculpt) then
+            local ok, chosen, code = pcall(sks.select_sculpt, ShapeKeyLink.OWNER, sculpt.name, {actor="",folder=sculpt.folder})
+            if not ok or not chosen then failure = call_error(ok, code); return false end
+            attempts = {}
+        end
+        return true
+    end
+
+    function link.push(want, values, settings)
         if type(want) ~= "table" then
             if channels then channels.reset() end
             if legacy then legacy.reset() end
@@ -114,9 +130,11 @@ function ShapeKeyLink.new(deps)
         end
         local sks = api()
         if not sks then return end
-        local overrides = channels and channels.push(values)
+        local overrides = channels and channels.push(values, settings, legacy, want)
         if legacy then return legacy.push(want, overrides) end
         failure = nil
+        local sculpt = settings and settings.sculpt
+        if channels and type(sks.select_sculpt) == "function" and not choose_sculpt(sks, sculpt) then return end
         for group in pairs(attempts) do
             if want[group] == nil then attempts[group] = nil end
         end
@@ -135,7 +153,7 @@ function ShapeKeyLink.new(deps)
                 for name in pairs(held) do
                     if attempts[name] and not attempts[name].error then attempts[name] = nil end
                 end
-                send_changes(sks, want)
+                if not sculpt or choose_sculpt(sks, sculpt) then send_changes(sks, want) end
                 return
             end
         end
@@ -182,7 +200,20 @@ function ShapeKeyLink.new(deps)
 
     function link.view()
         local view = group_view()
-        if channels then channels.view(view) end
+        if channels then
+            channels.view(view)
+            if type(api_ref.sculpt_presets) == "function" and type(api_ref.select_sculpt) == "function" then
+                local ok, list = pcall(api_ref.sculpt_presets)
+                if ok and type(list) == "table" then
+                    view.sculpts = {}
+                    for _, item in ipairs(list) do
+                        if type(item.name) == "string" and item.name ~= "" then
+                            view.sculpts[#view.sculpts+1] = {name=item.name, folder=item.folder, source=item.source}
+                        end
+                    end
+                end
+            end
+        end
         return view
     end
 

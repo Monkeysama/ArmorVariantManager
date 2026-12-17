@@ -14,7 +14,7 @@ const props = defineProps<{
 const selectedIndex = shallowRef<number | null>(null);
 const canShape = computed(() => props.snapshot.game === 'Rise' && !props.snapshot.weapon && !!props.snapshot.bodyId
   && !props.snapshot.suspended && !props.snapshot.selectionMode && !props.paletteMode
-  && (props.snapshot.shapeKeys?.hasChannels || props.snapshot.shapeKeys?.rows.length));
+  && !!(props.snapshot.shapeKeys?.hasChannels || props.snapshot.shapeKeys?.rows.length));
 const shapeOpen = shallowRef(false);
 watch([() => props.snapshot.bodyId, canShape], () => { shapeOpen.value = false; });
 const query = shallowRef('');
@@ -57,8 +57,12 @@ watch([() => props.canTune, () => props.tuning, shown], () => {
 <template>
   <section class="materials-pane">
     <p v-if="paletteMode && snapshot.materialEditing && snapshot.bodyId && !canTune" class="group-caption" role="status">{{ t('paletteChoosePreset') }}</p>
+    <nav v-if="canShape" class="shape-tabs" :aria-label="t('parts')">
+      <button class="part-row" :aria-pressed="!shapeOpen" @click="shapeOpen = false">{{ t('meshView') }}</button>
+      <button class="part-row" :aria-pressed="shapeOpen" @click="shapeOpen = true">{{ t('shapePanel') }}</button>
+    </nav>
     <ElInput v-if="!shapeOpen" v-model="query" clearable :aria-label="t('search')" :placeholder="t('search')" />
-    <nav class="part-list" :aria-label="t('parts')">
+    <nav v-if="!shapeOpen" class="part-list" :aria-label="t('parts')">
       <button class="part-row" :aria-pressed="selectedIndex === null && !shapeOpen" @click="shapeOpen = false; selectedIndex = null">{{ t('allParts') }}</button>
       <button
         class="part-row"
@@ -69,7 +73,6 @@ watch([() => props.canTune, () => props.tuning, shown], () => {
       >
         {{ p.label.split(' [')[0] }}
       </button>
-      <button v-if="canShape" class="part-row" :aria-pressed="shapeOpen" @click="shapeOpen = true">{{ t('shapePanel') }}</button>
     </nav>
     <ShapePanel v-if="shapeOpen && canShape && snapshot.shapeKeys" :snapshot="snapshot" :editor="snapshot.shapeKeys"
       :busy="busy" :perform="perform" :preview="previewShape" :t="t" />
@@ -121,3 +124,8 @@ watch([() => props.canTune, () => props.tuning, shown], () => {
     </section>
   </section>
 </template>
+
+<style scoped>
+.shape-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; flex: none; }
+.shape-tabs button { font-weight: 650; font-size: 1.08em; border-radius: var(--world-corner); }
+</style>

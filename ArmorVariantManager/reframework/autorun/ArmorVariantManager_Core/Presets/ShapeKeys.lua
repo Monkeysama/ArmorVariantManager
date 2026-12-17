@@ -4,6 +4,12 @@ local ShapeKeys = {}
 -- 只引用 SKS 当前捏脸配置里的键组和选项名字，自由调节另存于 sks_values；缺少字段的旧 JSON 不受影响。
 ShapeKeys.FIELD = "sks"
 ShapeKeys.VALUES = "sks_values"
+ShapeKeys.SETTINGS = "sks_settings"
+local fields = {ShapeKeys.FIELD, ShapeKeys.VALUES, ShapeKeys.SETTINGS}
+
+function ShapeKeys.metadata(key)
+    return key == ShapeKeys.FIELD or key == ShapeKeys.VALUES or key == ShapeKeys.SETTINGS
+end
 
 local function valid_group(name) return type(name) == "string" and name ~= "" end
 local function valid_option(value) return (type(value) == "string" and value ~= "") or value == 0 end
@@ -53,7 +59,7 @@ function ShapeKeys.channels(view, preset)
     local result, missing = {}, {}
     for _, item in ipairs(view.channels or {}) do
         result[#result + 1] = {name=item.name, parts=item.parts, value=item.value, expression=item.expression,
-            blocked=item.blocked, saved=values[item.name], problem=item.problem}
+            blocked=item.blocked, saved=values[item.name], problem=item.problem, label=item.label, note=item.note, category=item.category}
         values[item.name] = nil
     end
     for name in pairs(values) do missing[#missing + 1] = name end
@@ -100,7 +106,7 @@ end
 -- 覆盖保存时重新捕获的只有网格与材质，联动设置沿用同名旧预设。
 function ShapeKeys.carry(previous, data)
     if type(previous) ~= "table" or type(data) ~= "table" then return data end
-    for _, key in ipairs({ShapeKeys.FIELD, ShapeKeys.VALUES}) do
+    for _, key in ipairs(fields) do
         if data[key] == nil and type(previous[key]) == "table" then
             local copy = {}
             for name, option in pairs(previous[key]) do copy[name] = option end
@@ -133,20 +139,109 @@ local function find(owner, name, fallback)
     return name and name ~= "" and owner.presets and owner.presets[name] or nil
 end
 
+local function valid_sculpt(s)
+    return type(s) == "table" and valid_group(s.name) and (s.folder == nil or valid_group(s.folder))
+end
+
+local function milliseconds(value)
+    return type(value) == "number" and value >= 0 and value <= 60000 and value % 1 == 0
+end
+
+local function valid_timing(t)
+    return type(t) == "table" and (t.mode == "instant" or t.mode == "dissolve" or t.mode == "fade")
+        and milliseconds(t.enter) and milliseconds(t.exit)
+        and (t.curve == "linear" or t.curve == "smooth" or t.curve == "in" or t.curve == "out" or t.curve == "step")
+end
+
+function ShapeKeys.options(preset)
+    local data = preset and preset[ShapeKeys.SETTINGS]
+    if type(data) == "table" then
+        return {sculpt=valid_sculpt(data.sculpt) and data.sculpt or nil, timing=valid_timing(data.timing) and data.timing or nil}
+    end
+end
+
+function ShapeKeys.sources(config, group, selected)
+    local sources = {}
+    local function add(name, owner)
+        for key, data in pairs(owner.presets or {}) do
+            if not (name == group and key == selected) and type(data) == "table"
+                and (data[ShapeKeys.FIELD] or data[ShapeKeys.VALUES] or data[ShapeKeys.SETTINGS]) then
+                sources[#sources + 1] = {group=name, preset=key}
+            end
+        end
+    end
+    add("", config)
+    for _, name in ipairs(ordered_groups(config)) do add(name, config.groups[name]) end
+    table.sort(sources, function(a, b)
+        return a.group < b.group or a.group == b.group and a.preset < b.preset
+    end)
+    return sources
+end
+
+local function copy(value)
+    if type(value) ~= "table" then return value end
+    local result = {}
+    for name, item in pairs(value) do result[name] = copy(item) end
+    return result
+end
+
+-- 始终替换字段，便于写盘失败时一次恢复旧引用。绝不覆盖材质和变身设置。
+function ShapeKeys.tools(preset, request, config, save)
+    local op = request.op
+    local before = {}
+    for _, field in ipairs(fields) do before[field] = preset[field] end
+    if op == "copy" or op == "reset" then
+        local source = {}
+        if op == "copy" then
+            local owner = request.sourceGroup == "" and config or (config.groups or {})[request.sourceGroup]
+            source = owner and owner.presets and owner.presets[request.sourcePreset]
+            if type(source) ~= "table" or source == preset or not (source[ShapeKeys.FIELD] or source[ShapeKeys.VALUES]
+                or source[ShapeKeys.SETTINGS]) then return false, "形态来源已变化" end
+        end
+        for _, field in ipairs(fields) do preset[field] = copy(source[field]) end
+    elseif op == "timing" or op == "sculpt" then
+        if op == "timing" and not valid_timing(request.timing) then return false, "过渡参数无效" end
+        if op == "sculpt" and request.sculpt ~= nil and not valid_sculpt(request.sculpt) then return false, "捏脸配置无效" end
+        local options = copy(preset[ShapeKeys.SETTINGS] or {})
+        if type(options) ~= "table" then return false, "形态设置无效" end
+        if op == "timing" then
+            local t = request.timing
+            options.timing = {mode=t.mode, curve=t.curve, enter=t.enter, exit=t.exit}
+        else
+            local s = request.sculpt
+            options.sculpt = s and {name=s.name, folder=s.folder}
+        end
+        preset[ShapeKeys.SETTINGS] = next(options) and options or nil
+    else return false, "形态操作无效" end
+    local ok, reason = save()
+    if ok == false then
+        for _, field in ipairs(fields) do preset[field] = before[field] end
+        return false, reason
+    end
+    return true
+end
+
 -- 与 Selection.compose 的覆盖顺序一致：主列表、普通组、规则目标、全局组，后写的键组覆盖先写的。
 -- 主列表和普通组取手动基线，全局组取角色解算后的选择（含规则替换）。
 function ShapeKeys.resolve(config, groups, targets, manual, preview)
-    local result, values = {}, {}
+    local result, values, settings = {}, {}, {timings={}}
     if type(config) ~= "table" then return result end
     groups = groups or {}
     manual = manual or groups
     local function merge(preset)
         if not preset then return end
         for group, option in pairs(ShapeKeys.read(preset)) do result[group] = option end
+        local options = ShapeKeys.options(preset)
+        if options and options.sculpt then settings.sculpt = options.sculpt end
         if preset[ShapeKeys.VALUES] then
-            for name, value in pairs(ShapeKeys.values(preset)) do values[name] = value end
+            for name, value in pairs(ShapeKeys.values(preset)) do
+                values[name] = value
+                settings.timings[name] = options and options.timing
+            end
         end
-        if preview and preview.preset == preset then values[preview.name] = preview.value end
+        if preview and preview.preset == preset then
+            values[preview.name], settings.preview = preview.value, preview.name
+        end
     end
     local order = ordered_groups(config)
     merge(find(config, manual[""], true))
@@ -165,7 +260,7 @@ function ShapeKeys.resolve(config, groups, targets, manual, preview)
         local group = config.groups[name]
         if group.is_global then merge(find(group, groups[name], true)) end
     end
-    return result, values
+    return result, values, settings
 end
 
 return ShapeKeys

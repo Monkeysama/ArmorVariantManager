@@ -771,7 +771,11 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 assert(control(0).shapeKeys.channels[1].saved==0)
                 frames[1](); assert(lease==0)
                 assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks_values.Length==0)
+                current=send("shape-tools",{preset="Linked",group="",op="timing",
+                    timing={mode="instant",curve="linear",enter=100,exit=200}})
+                assert(current.shapeKeys.timing.exit==200)
                 send("save",{name="Linked"})
+                assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks_settings.timing.enter==100)
                 assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks_values.Length==0)
                 send("preset",{name="Linked"})
                 control(nil)

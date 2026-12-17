@@ -5,7 +5,8 @@ function Editor.new(app)
     local editor = {}
     local workspace, state, T = app.workspace, app.workspace.state, app.translate
     local body, group, preset_name, error_message
-    local query, only_saved, hide_expression, draft = "", false, true, nil
+    local query, only_saved, hide_expression, draft = "", false, false, nil
+    local open, excluded, mesh, source, confirm = false, {}, "", 1, nil
 
     function editor.select(name)
         editor.group, error_message = name, nil
@@ -15,7 +16,10 @@ function Editor.new(app)
         local name = state.presets[state.preset_index]
         if body_id ~= body or state.group ~= group or name ~= preset_name then
             draft = nil
-            if body ~= body_id then query, only_saved, hide_expression = "", false, true end
+            source, confirm = 1, nil
+            if body ~= body_id then
+                query, only_saved, hide_expression, open, excluded, mesh = "", false, false, false, {}, ""
+            end
             body, group, preset_name = body_id, state.group, name
             editor.select(nil)
         end
@@ -66,13 +70,74 @@ function Editor.new(app)
         error_message = not ok and (reason or T("sks_save_failed")) or nil
     end
 
-    function editor.panel(rows, view, body_id, group_label)
-        if not view.controls and #rows == 0 then return end
-        if not imgui.tree_node(T("sks_panel")) then draft = nil; return end
+    local function tools()
+        local sources = ShapeKeys.sources(workspace.config, group, preset_name)
+        local items = {}
+        for i, item in ipairs(sources) do
+            items[i] = (item.group == "" and T("main_list") or item.group) .. " / " .. item.preset
+        end
+        if #items > 0 then
+            local changed, index = imgui.combo(T("sks_source"), math.min(source, #items), items)
+            if changed then source, confirm = index, nil end
+            if imgui.button(T("sks_copy")) and sources[source] then
+                local item = sources[source]
+                confirm = {op="copy", sourceGroup=item.group, sourcePreset=item.preset}
+            end
+            imgui.same_line()
+        end
+        if imgui.button(T("sks_follow")) then confirm = {op="reset"} end
+        if confirm then
+            if imgui.button(T("sks_confirm")) then
+                confirm.group, confirm.preset = group, preset_name
+                local ok, reason = app.shape_tools(confirm, body)
+                error_message = not ok and (reason or T("sks_save_failed")) or nil
+                confirm = nil
+            end
+            imgui.same_line()
+            if imgui.button(T("cancel") .. "##shape") then confirm = nil end
+        end
+    end
+
+    local function filters(rows)
+        local categories, seen, parts, index = {}, {}, {T("sks_all_parts")}, 1
+        for _, row in ipairs(rows) do
+            categories[row.category or "other"] = true
+            for _, part in ipairs(row.parts) do
+                if not seen[part] then
+                    seen[part], parts[#parts + 1] = true, part
+                    if mesh == part then index = #parts end
+                end
+            end
+        end
+        if not seen[mesh] then mesh = "" end
+        if not imgui.tree_node(T("sks_filters")) then return end
+        for _, id in ipairs({"expression","face","body","clothing","other"}) do
+            if categories[id] then
+                local changed, visible = imgui.checkbox(T("sks_" .. id), not excluded[id])
+                if changed then excluded[id] = not visible end
+            end
+        end
+        local changed, choice = imgui.combo(T("sks_mesh"), index, parts)
+        if changed then mesh = choice == 1 and "" or parts[choice] end
+        if imgui.button(T("sks_clear")) then
+            excluded, mesh, query, only_saved, hide_expression = {}, "", "", false, false
+        end
+        imgui.tree_pop()
+    end
+
+    function editor.panel(body_id)
+        local rows, view = editor.context(body_id)
+        if not view or not view.controls and #rows == 0 then return false end
+        if imgui.checkbox(T("sks_visibility"), not open) then open = false end
+        imgui.same_line()
+        if imgui.checkbox(T("sks_panel"), open) then open = true end
+        if not open then draft = nil; return false end
+        local group_label = state.group == "" and T("main_list") or state.group
         if not preset_name then
             imgui.text(T("sks_choose_preset"))
         elseif body_id == body and state.group == group and state.presets[state.preset_index] == preset_name then
             imgui.text(T("sks_binding") .. " " .. group_label .. " / " .. preset_name)
+            if imgui.tree_node(T("sks_more")) then tools(); imgui.tree_pop() end
             if #rows > 0 and imgui.tree_node(T("sks_link")) then
                 for i, row in ipairs(rows) do
                     imgui.push_id(i)
@@ -94,14 +159,19 @@ function Editor.new(app)
                 _, only_saved = imgui.checkbox(T("sks_saved"), only_saved)
                 imgui.same_line()
                 _, hide_expression = imgui.checkbox(T("sks_filter"), hide_expression)
+                filters(view.controls)
                 local shown = 0
                 for i, row in ipairs(view.controls) do
                     local parts = table.concat(row.parts, ", ")
-                    if (not only_saved or row.saved ~= nil) and (not hide_expression or not row.expression or row.saved ~= nil)
-                        and (row.name .. " " .. parts):lower():find(query:lower(), 1, true) then
+                    local matches = mesh == ""
+                    for _, part in ipairs(row.parts) do if part == mesh then matches = true end end
+                    local title = row.label and (row.label .. " · " .. row.name) or row.name
+                    if matches and not excluded[row.category or "other"] and (not only_saved or row.saved ~= nil)
+                        and (not hide_expression or not row.expression)
+                        and (title .. " " .. parts .. " " .. (row.note or "")):lower():find(query:lower(), 1, true) then
                         shown = shown + 1
                         imgui.push_id(i)
-                        imgui.text(row.name .. "  " .. parts)
+                        imgui.text(title .. "  " .. parts)
                         if row.blocked or row.problem then
                             imgui.text(row.blocked and (T("sks_blocked") .. " " .. row.blocked)
                                 or T(row.problem == "ambiguous" and "sks_ambiguous" or "sks_missing_option"))
@@ -131,7 +201,7 @@ function Editor.new(app)
                 if shown == 0 then imgui.text(T("sks_empty")) end
             end
         end
-        imgui.tree_pop()
+        return true
     end
     return editor
 end

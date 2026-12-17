@@ -104,7 +104,7 @@ function Controller.new(deps)
             assert(context.id and not context.suspended, "角色不可用或正在切换装备")
             assert(request.bodyId == context.id, "装备已变化，请重新操作")
             local operation = kind == "condition" and deps.conditions and deps.conditions.action
-                or (kind == "shape-key" or kind == "shape-value" or kind == "shape-preview")
+                or (kind == "shape-key" or kind == "shape-value" or kind == "shape-preview" or kind == "shape-tools")
                     and deps.shape_keys and deps.shape_keys.action or deps.operations[kind]
             assert(operation, "未知操作: " .. tostring(kind))
             local success, reason = operation(request, context)

@@ -30,7 +30,10 @@ function ReffShapeKeys.new(deps)
         if deps.adjust and armor and not context.selecting then
             local preset = owner and owner.presets and owner.presets[context.selected]
             local channels = ShapeKeys.channels(view, preset)
-            result.hasChannels = channels ~= nil
+            local options = ShapeKeys.options(preset) or {}
+            result.hasChannels = channels ~= nil or options.sculpt ~= nil or options.timing ~= nil
+            result.sculpt, result.sculpts, result.timing = options.sculpt, view.sculpts, options.timing
+            result.sources = context.config and ShapeKeys.sources(context.config, context.group, context.selected) or {}
             result.channels, result.channelError = channels, view.channelError
         end
         return result
@@ -41,6 +44,10 @@ function ReffShapeKeys.new(deps)
         if context.weapon then return false, "键组联动只用于防具" end
         if request.group ~= context.group then return false, "分组已变化，请重新操作" end
         if type(request.preset) ~= "string" or request.preset == "" then return false, "预设名称无效" end
+        if request.kind == "shape-tools" then
+            if not deps.tools or context.selecting or context.selected ~= request.preset then return false, "预设已变化" end
+            return deps.tools(request, context.id)
+        end
         if request.kind == "shape-value" or request.kind == "shape-preview" then
             if not deps.adjust or context.selecting or context.selected ~= request.preset then
                 return false, "预设已变化，请重新操作"

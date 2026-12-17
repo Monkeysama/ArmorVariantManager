@@ -221,13 +221,17 @@ function snapshot(materialEditing = false) {
     ] };
     if (state.game === 'Rise') {
       value.shapeKeys.hasChannels = true;
+      value.shapeKeys.sources = [{group:'',preset:'日常'}];
       value.shapeKeys.channels = [
-        { name: 'option_morph_narrow', parts: ['f_wst279'], value: .4 },
-        { name: 'option_jaw_short', parts: ['f_wst279', 'f_body279'], value: .28 },
+        { name: 'eye_close_L', label: '左眼：闭眼', parts: ['f_wst279'], value: .7, expression: true },
+        { name: 'eye_close_R', label: '右眼：闭眼', parts: ['f_wst279'], value: .44, expression: true },
+        { name: 'mouth_a', label: '嘴型：a', parts: ['f_wst279'], value: .05, expression: true },
+        { name: 'option_morph_narrow', label: '脸型收窄', category: 'face' as const, parts: ['f_wst279'], value: .4 },
+        { name: 'option_jaw_short', label: '短下巴', category: 'face' as const, parts: ['f_wst279', 'f_body279'], value: .28 },
         { name: 'option_cheek_pout_L', parts: ['f_wst279'], value: .1 },
         { name: 'option_cheek_pout_R', parts: ['f_wst279'], value: .1 },
         { name: 'option_nose_up', parts: ['f_wst279'], value: 0 },
-        { name: 'eye_close_L', parts: ['f_wst279'], value: .7, expression: true },
+
         { name: 'Cape', parts: ['f_body279'], value: .22, blocked: 'OtherMod' },
       ].map(row => ({ ...row, saved: freeValues.get(freeId(row.name)) }));
     }
@@ -413,6 +417,9 @@ function applyCondition(request: ConditionAction) {
         if (step.before === undefined) delete step.material[step.param];
         else step.material[step.param] = step.before;
       }
+    }
+    else if (kind === 'shape-tools' && shapeKeyFixture) {
+      if (params.op === 'reset') freeValues.clear();
     }
     else if ((kind === 'shape-value' || kind === 'shape-preview') && shapeKeyFixture) {
       if (state.weapon || params.group !== state.group || params.preset !== state.selectedPreset) throw new Error('装备或分组已变化');

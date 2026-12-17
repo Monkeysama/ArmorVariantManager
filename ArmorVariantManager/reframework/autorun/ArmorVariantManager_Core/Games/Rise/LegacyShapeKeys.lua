@@ -112,6 +112,16 @@ function Legacy.connect(api, owner)
         end
     end
 
+    function link.base(name, want)
+        refresh()
+        for group, option in pairs(want) do
+            local plan = groups[group]
+            if plan and not plan.error and plan.options[option] and plan.defaults[name] then
+                return plan.options[option][name] or plan.defaults[name]
+            end
+        end
+    end
+
     function link.push(want, overrides)
         -- 单键与旧版键组共用 AVM 来源。交给单键的成员不能再由键组续租或释放。
         for name in pairs(overrides or {}) do held[name] = nil end
