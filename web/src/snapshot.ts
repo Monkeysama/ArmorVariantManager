@@ -43,7 +43,7 @@ export function normalizeImports(value: Imports): Imports {
 
 export function withDissolveStyle(snapshot: Snapshot, value: string): Snapshot {
   if (!snapshot.settings) return snapshot;
-  const sections = snapshot.settings.sections.map(section => section.id !== 'transitions' ? section : {
+  const sections = snapshot.settings.sections.map(section => !section.fields.some(field => field.id === 'dissolve_style') ? section : {
     ...section, fields: section.fields.map(field => field.id === 'dissolve_style' ? { ...field, value } : field),
   });
   return { ...snapshot, settings: { ...snapshot.settings, sections } };

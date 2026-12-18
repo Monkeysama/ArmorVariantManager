@@ -66,7 +66,8 @@ build_release.py                      发布目录、ZIP 与库存检查
 《崛起》的 `DissolveTransition` 可改用同一核心，对应关系为：`Dissolve.settings(duration, true, Dissolve.REVERSE)`；`SceneObject.call` 中的 `getMaterialsEnable` / `setMaterialsEnable` 分别改走 `material_target` / `set_material`；`tick` 改为 `update`。迁移时要确认的行为差异：
 
 - `Dissolve_Flag`：核心只改 y 分量，`DissolveTransition` 在动画期间写入 `(1, 0, 0, 0)`。
-- 荒野材质通过 `Dissolve_Rate` 播放过渡。《崛起》的琥珀裂晶、银紫流光和墨染洇花支持原版 `PL_Default` 和已核对版本的 `Moon_MatCap`。原生模块读取当前装备网格的绑定姿态，为每个兼容槽生成独立的模型范围。着色器用原始顶点位置和这个范围生成三种纹样。Deferred 程序将彩边写入底色，Forward 程序将彩边合成到可见颜色。深度和阴影程序同步裁切，同时保留原材质的镂空、法线、自发光与 MatCap。其余槽沿用按像素裁切的网格或 UV 纹样，也兼容标量 `Dissolve`、贴花透明度及旧版双参数材质。
+- 《荒野》在 REF 和 REFF 中用「启用通用溶解」切换效果。桥接和配置保留 `dissolve_mode` 的 `universal` 和 `original` 字符串。关闭时仅专用模板通过 `Dissolve_Rate` 播放过渡。通用溶解的三种纹样由 `DrawDissolve.lua`、`AVM_WildsDraw.dll` 和 `Draw/AVM_WildsDrawWorker.exe` 处理。在原绘制上临时替换兼容管线并附加绑定姿态和进度输入，绘制结束即还原。安装包包含原生工作程序和无损压缩的私有 DXC 运行库，首次使用时在版本独立的 DrawCache 中校验并还原。构建和验证见 [直绘构建说明](tools/wilds_material/README.md)。
+- 《崛起》的琥珀裂晶、银紫流光和墨染洇花支持原版 `PL_Default` 和已核对版本的 `Moon_MatCap`。原生模块读取当前装备网格的绑定姿态，为每个兼容槽生成独立的模型范围。着色器用原始顶点位置和这个范围生成三种纹样。Deferred 程序将彩边写入底色，Forward 程序将彩边合成到可见颜色。深度和阴影程序同步裁切，同时保留原材质的镂空、法线、自发光与 MatCap。其余槽沿用按像素裁切的网格或 UV 纹样，也兼容标量 `Dissolve`、贴花透明度及旧版双参数材质。
 - 部件：核心也溶解整个部件；《崛起》目前不对部件调用。
 
 ## 开发环境

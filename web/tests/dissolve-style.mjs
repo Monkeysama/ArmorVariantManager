@@ -62,10 +62,10 @@ test('a missing style defaults to silver, and removing the Rise control discards
   assert.equal(f.calls.length, 1);
 });
 
-test('a save receipt only updates the style and preserves equipment and other settings', () => {
+for (const sectionId of ['dissolve', 'transitions']) test(`a save receipt updates only the style in ${sectionId}`, () => {
   const original = { parts: [{}], groups: [{}], settings: { sections: [
     { id: 'general', fields: [] },
-    { id: 'transitions', fields: [{ id: 'dissolve_enabled', value: true }, { id: 'dissolve_style', value: 'silver' }] },
+    { id: sectionId, fields: [{ id: 'dissolve_enabled', value: true }, { id: 'dissolve_style', value: 'silver' }] },
   ] } };
   const updated = withDissolveStyle(original, 'ink');
   const oldFields = original.settings.sections[1].fields;

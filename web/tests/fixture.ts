@@ -453,6 +453,7 @@ function applyCondition(request: ConditionAction) {
       if (field.id === 'reff_scale_with_panel') scalePreferences.set(state.game + ':' + state.theme, field.value === true);
       if (field.id === 'language') state.language = field.value === 'en' ? 'en-US' : 'zh-CN';
       if (field.id === 'portrait_enabled' && state.preview) state.preview.enabled = field.value === true;
+      if (field.id === 'dissolve_mode') section.fields.find(item => item.id === 'dissolve_style')!.disabled = field.value !== 'universal';
       if (field.id === 'dissolve_style' && params.reply === 'ack' && !new URLSearchParams(location.search).has('legacy-reply')) return { saved: true };
     } else if (kind === 'reorder-group' || kind === 'reorder-preset') {
       const direct = params.target !== undefined;

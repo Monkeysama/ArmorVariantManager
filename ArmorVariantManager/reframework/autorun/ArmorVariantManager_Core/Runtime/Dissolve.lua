@@ -1,7 +1,7 @@
 local Dissolve = {}
 
 -- 溶解过渡核心：把材质或部件的开关改成按时间推进的溶解，不依赖具体游戏。
--- 只作用于带 Dissolve_Rate 变量的材质（溶解模板），其他材质照旧瞬间开关。材质参数约定见 docs/DISSOLVE.md：
+-- 默认使用 Dissolve_Rate 模板。适配层也可为没有模板的材质指定单浮点覆盖率。参数约定见 docs/DISSOLVE.md：
 --   Dissolve_Rate  xyz = 溶解比例 0..1（0 完整，1 全部消失），w = Reversing（0 中心向外，1 外向中心）
 --   Dissolve_Flag  y = IsMorphed（1 时可见判定反转）；其他分量保持 mdf 原值。没有 Dissolve_Flag 的材质照常溶解
 -- 两种出现方式：
@@ -30,8 +30,10 @@ function Dissolve.new(deps)
         if log then log.error("[AVM] Dissolve: " .. tostring(reason)) end
     end
     local current = nil      -- 本次写入使用的过渡（use）
+    local coverage_name, surfaces, effects  -- 本批写入可选的浮点覆盖率及资源快照
     local materials = {}     -- 网格_序号 -> 动画
     local meshes = {}        -- 网格 -> 动画（整个部件）
+    local retiring = {}  -- private renderers awaiting retirement after an outfit change
     local last_clock = clock()
 
     local function try(fn, ...)
@@ -51,15 +53,44 @@ function Dissolve.new(deps)
     end
 
     local function find_var(mesh, j)
-        local rate, flag
-        for k = 0, (call(mesh, "getMaterialVariableNum", j) or 0) - 1 do
+        local rate, flag, scalar
+        local count = effects and effects.exclusive and 0 or call(mesh, "getMaterialVariableNum", j)
+        for k = 0, (count or 0) - 1 do
             local name = call(mesh, "getMaterialVariableName", j, k)
-            if name == RATE then rate = k elseif name == FLAG then flag = k end
+            if name == RATE then rate = k elseif name == FLAG then flag = k
+            elseif coverage_name and name == coverage_name then scalar = k end
         end
-        if not rate then return nil end
         local v = {rate=rate, flag=flag, name=call(mesh, "getMaterialName", j)}
-        v.rate0 = components(call(mesh, "getMaterialFloat4", j, rate))
-        if flag then v.flag0 = components(call(mesh, "getMaterialFloat4", j, flag)) end
+        if coverage_name then
+            -- 同名同布局的材质也可能随换装重建。仅在这一批写入中共用资源快照。
+            local surface = surfaces[mesh]
+            if not surface then
+                surface = {material=call(mesh, "get_Material"), model=call(mesh, "getMesh")}
+                if not surface.material or not surface.model then return nil end
+                -- 这两个 getter 每次生成临时 holder；用 Lua 管理的引用保留到最后一个动画释放快照。
+                surface.material:add_ref()
+                surface.model:add_ref()
+                surfaces[mesh] = surface
+            end
+            v.surface = surface
+        end
+        if effects then
+            local ok, effect = pcall(effects.bind, mesh, j, v.name, current.style, current)
+            if ok then v.effect = effect else report(effect) end
+            if v.effect then
+                v.driver, v.flag = effects, nil
+                return v
+            end
+        end
+        if rate then
+            v.rate0 = components(call(mesh, "getMaterialFloat4", j, rate))
+            if flag then v.flag0 = components(call(mesh, "getMaterialFloat4", j, flag)) end
+        else
+            if not scalar or call(mesh, "getMaterialVariableType", j, scalar) ~= 1 then return nil end
+            local value = call(mesh, "getMaterialFloat", j, scalar)
+            if type(value) ~= "number" or value ~= value or math.abs(value) == math.huge then return nil end
+            v.scalar, v.scalar_name, v.coverage, v.flag = scalar, coverage_name, value, nil
+        end
         return v
     end
 
@@ -71,6 +102,18 @@ function Dissolve.new(deps)
 
     local function write(a)
         local rate, mesh, j, v = a.rate, a.mesh, a.j, a.v
+        if v.effect then
+            local reached, expose = v.driver.apply(v.effect, rate, a.target)
+            if expose and a.reveal then
+                set(mesh, "setMaterialsEnable", j, true)
+                a.reveal = nil
+            end
+            return reached
+        end
+        if v.scalar then
+            set(mesh, "setMaterialFloat", j, v.scalar, v.coverage * (1 - rate))
+            return
+        end
         set(mesh, "setMaterialFloat4", j, v.rate, vector(rate, rate, rate, a.reversing))
         if v.flag then
             local f = v.flag0
@@ -80,6 +123,8 @@ function Dissolve.new(deps)
 
     local function restore(a)
         local v = a.v
+        if v.effect then return pcall(v.driver.release, v.effect) end
+        if v.scalar then return pcall(set, a.mesh, "setMaterialFloat", a.j, v.scalar, v.coverage) end
         local function original(index, value)
             set(a.mesh, "setMaterialFloat4", a.j, index, vector(table.unpack(value)))
         end
@@ -92,10 +137,16 @@ function Dissolve.new(deps)
     end
 
     local function animation(mesh, j, v, show, previous)
-        local a = {mesh=mesh, j=j, v=v, show=show, duration=current.duration, owner=current.owner, ui=current.ui}
+        local a = {mesh=mesh, j=j, v=v, show=show, duration=current.duration, owner=current.owner, ui=current.ui,
+            equipment=current.equipment}
         if previous then
             -- 保持当前遮罩，反切只改变比例的终点。
             a.rate, a.reversing, a.morphed = previous.rate, previous.reversing, previous.morphed
+            if v.effect then
+                a.rate = v.driver.position(v.effect) or a.rate
+                if v.driver.retarget then v.driver.retarget(v.effect, current) end
+            end
+            a.reveal = previous.reveal
             a.target = previous.show == show and previous.target or 1 - previous.target
         elseif current.appear == Dissolve.REVERSE or not v.flag then
             a.rate, a.target = show and 1 or 0, show and 0 or 1
@@ -108,30 +159,68 @@ function Dissolve.new(deps)
         return a
     end
 
-    local function material_alive(a)
+    local function same_resource(holder, original)
+        return holder and holder:call("Equals(System.Object)", original)
+    end
+
+    local function same_surface(mesh, surface)
+        return same_resource(call(mesh, "get_Material"), surface.material)
+            and same_resource(call(mesh, "getMesh"), surface.model)
+    end
+
+    local function material_alive(a, checked)
         local mesh, j, v = a.mesh, a.j, a.v
-        return valid(mesh) and try(call, mesh, "getMaterialName", j) == v.name
-            and try(call, mesh, "getMaterialVariableName", j, v.rate) == RATE
+        if not valid(mesh) or try(call, mesh, "getMaterialName", j) ~= v.name then return false end
+        if v.surface then
+            local same = checked and checked[v.surface]
+            if same == nil then
+                same = try(same_surface, mesh, v.surface) == true
+                if checked then checked[v.surface] = same end
+            end
+            if not same then return false end
+        end
+        if v.effect then return true end
+        if v.scalar then
+            return try(call, mesh, "getMaterialVariableName", j, v.scalar) == v.scalar_name
+                and try(call, mesh, "getMaterialVariableType", j, v.scalar) == 1
+        end
+        return try(call, mesh, "getMaterialVariableName", j, v.rate) == RATE
             and (not v.flag or try(call, mesh, "getMaterialVariableName", j, v.flag) == FLAG)
     end
 
+    local function discard(a)
+        if not a.v.effect then return true end
+        local ok, reason = pcall(a.v.driver.discard, a.v.effect)
+        if ok then
+            retiring[a] = nil
+        else
+            if retiring[a] ~= tostring(reason) then report(reason) end
+            retiring[a] = tostring(reason)
+        end
+        return ok, reason
+    end
+
     local function finish_material(a)
-        if not material_alive(a) then return true end
+        if not material_alive(a) then discard(a); return true end
         local ok, reason = pcall(set, a.mesh, "setMaterialsEnable", a.j, a.show)
         local restored, restore_reason = restore(a)
         return ok and restored, reason or restore_reason
     end
 
     local function finish_part(part)
-        if not valid(part.mesh) then return true end
+        if not valid(part.mesh) then
+            for _, a in pairs(part.animations) do discard(a) end
+            return true
+        end
         local had_materials = next(part.animations) ~= nil
         for j, a in pairs(part.animations) do
-            if not material_alive(a) then part.animations[j] = nil end
+            if not material_alive(a) then discard(a); part.animations[j] = nil end
         end
         if had_materials and not next(part.animations) then return true end
         local ok, reason = pcall(set, part.mesh, "set_Enabled", part.show)
         for j, a in pairs(part.animations) do
             local restored, failure = restore(a)
+            if restored and a.v.effect then restored, failure = pcall(set, part.mesh, "setMaterialsEnable", j, true) end
             if restored then part.animations[j] = nil
             else ok, reason = false, reason or failure end
         end
@@ -151,16 +240,23 @@ function Dissolve.new(deps)
     local function apply_frame(a)
         local ok, reason = pcall(write, a)
         if not ok then report(reason) end
-        return ok
+        return ok, reason ~= false
     end
 
     -- 选定之后的 set_* 使用的过渡；nil 表示瞬间开关（正在播放的动画会被收回）。
-    function core:use(settings) current = type(settings) == "table" and settings or nil end
+    function core:use(settings, coverage, driver)
+        current = type(settings) == "table" and settings or nil
+        coverage_name = current and coverage or nil
+        surfaces = coverage_name and {} or nil
+        effects = current and driver or nil
+    end
 
     -- 动画期间返回目标显隐，读取方据此判断是否需要再写；没有动画时返回 nil。
     function core:material_target(mesh, j)
         local a = materials[tostring(mesh) .. "_" .. tostring(j)]
         if a then return a.show end
+        local part = meshes[tostring(mesh)]
+        if part and part.animations[j] and part.animations[j].v.effect then return true end
         return nil
     end
     function core:mesh_target(mesh)
@@ -168,6 +264,7 @@ function Dissolve.new(deps)
         if a then return a.show end
         return nil
     end
+    function core:busy() return next(materials) ~= nil or next(meshes) ~= nil or next(retiring) ~= nil end
     function core:is_animating(mesh, j)
         if j == nil then return meshes[tostring(mesh)] ~= nil end
         return materials[tostring(mesh) .. "_" .. tostring(j)] ~= nil
@@ -177,19 +274,20 @@ function Dissolve.new(deps)
     function core:set_material(mesh, j, want, cur)
         local key = tostring(mesh) .. "_" .. tostring(j)
         local a, part = materials[key], meshes[tostring(mesh)]
-        if a and not material_alive(a) then materials[key], a = nil, nil end
+        if a and not material_alive(a) then discard(a); materials[key], a = nil, nil end
         local animate = current and current.duration > 0 and try(call, mesh, "get_Enabled") ~= false
         if animate and a and not a.finishing and a.show == want then return end
-        if not a and cur == want then return end
+        if not a and cur == want and not (part and part.animations[j] and part.animations[j].v.effect) then return end
         local previous = a or part and part.animations[j]
         if part then part.animations[j] = nil end
-        if previous and not material_alive(previous) then previous = nil end
+        if previous and not material_alive(previous) then discard(previous); previous = nil end
         local v = animate and (previous and previous.v or discover(mesh, j))
         if v then
             local n = animation(mesh, j, v, want, previous)
+            if v.effect and want and not cur then n.reveal = true end
             if apply_frame(n) then
                 local ok, reason = true, nil
-                if want and cur ~= true then ok, reason = pcall(set, mesh, "setMaterialsEnable", j, true) end
+                if want and cur ~= true and not v.effect then ok, reason = pcall(set, mesh, "setMaterialsEnable", j, true) end
                 if ok then materials[key] = n; return end
                 report(reason)
             end
@@ -213,16 +311,20 @@ function Dissolve.new(deps)
         if animate and part and not part.finishing and part.show == want then return end
         if cur == want and not part then return end
         local next_part = {mesh=mesh, show=want, animations={},
-            owner=current and current.owner, ui=current and current.ui}
+            owner=current and current.owner, ui=current and current.ui, equipment=current and current.equipment}
         local old = part and part.animations or {}
         if animate then
             for j = 0, (try(call, mesh, "get_MaterialNum") or 0) - 1 do
-                if not materials[key .. "_" .. tostring(j)] and try(call, mesh, "getMaterialsEnable", j) then
+                if not materials[key .. "_" .. tostring(j)] and (old[j] or try(call, mesh, "getMaterialsEnable", j)) then
                     local previous = old[j]
-                    if previous and not material_alive(previous) then previous = nil end
+                    if previous and not material_alive(previous) then discard(previous); previous = nil end
                     local v = previous and previous.v or discover(mesh, j)
                     if v then
                         local n = animation(mesh, j, v, want, previous)
+                        if v.effect and want and cur ~= true then
+                            set(mesh, "setMaterialsEnable", j, false)
+                            n.reveal = true
+                        end
                         next_part.animations[j], old[j] = n, nil
                         if not apply_frame(n) then next_part.finishing = true; break end
                     end
@@ -233,11 +335,12 @@ function Dissolve.new(deps)
         for j, a in pairs(old) do
             if material_alive(a) then
                 local ok, reason = restore(a)
+                if ok and a.v.effect then ok, reason = pcall(set, mesh, "setMaterialsEnable", j, true) end
                 if not ok then
                     report(reason)
                     next_part.animations[j], next_part.finishing = a, true
                 end
-            end
+            else discard(a) end
         end
         if want and not next_part.finishing and cur ~= true and next(next_part.animations) then
             local ok, reason = pcall(set, mesh, "set_Enabled", true)
@@ -253,9 +356,24 @@ function Dissolve.new(deps)
 
     local function advance(a, dt)
         local step = dt / a.duration
-        if a.rate < a.target then a.rate = math.min(a.target, a.rate + step)
+        if a.v.effect and a.v.driver.advance then
+            a.rate = a.v.driver.advance(a.v.effect, a.rate, a.target, step)
+        elseif a.rate < a.target then a.rate = math.min(a.target, a.rate + step)
         else a.rate = math.max(a.target, a.rate - step) end
         return a.rate == a.target
+    end
+
+    local function step(a, dt)
+        if a.finishing then return true end
+        if a.v.effect and not a.v.driver.ready(a.v.effect, last_clock) then
+            -- 资源准备期间维持起点，已经就绪的其他衣片独立推进。
+            local ok = apply_frame(a)
+            return not ok, not ok
+        end
+        local ended = advance(a, dt)
+        if ended and not a.v.effect then return true end
+        local ok, reached = apply_frame(a)
+        return not ok or (ended and reached), not ok
     end
 
     -- 每帧调用一次。失效对象或替换后的材质不参与恢复。
@@ -263,10 +381,13 @@ function Dissolve.new(deps)
         local now = clock()
         local dt = math.min(math.max(now - last_clock, 0), 0.1)
         last_clock = now
+        for a in pairs(retiring) do discard(a) end
+        local checked = (next(materials) or next(meshes)) and {} or nil
         for key, a in pairs(materials) do
-            if not material_alive(a) then
+            if not material_alive(a, checked) then
+                discard(a)
                 materials[key] = nil
-            elseif a.finishing or advance(a, dt) or not apply_frame(a) then
+            elseif step(a, dt) then
                 if complete(a, finish_material) then materials[key] = nil end
             end
         end
@@ -274,11 +395,13 @@ function Dissolve.new(deps)
             local running, had_materials = false, next(part.animations) ~= nil
             if not part.finishing then
                 for j, a in pairs(part.animations) do
-                    if not material_alive(a) then
+                    if not material_alive(a, checked) then
+                        discard(a)
                         part.animations[j] = nil
                     else
-                        if not advance(a, dt) then running = true end
-                        if not apply_frame(a) then part.finishing = true; break end
+                        local done, failed = step(a, dt)
+                        if failed then part.finishing = true; break end
+                        if not done then running = true end
                     end
                 end
             end
@@ -293,6 +416,12 @@ function Dissolve.new(deps)
     -- 可按动画所有者收尾。失败条目保留，供下一帧或同值设置操作重试。
     function core:finish_all(matches)
         local failure
+        for a in pairs(retiring) do
+            if not matches or matches(a) then
+                local ok, reason = discard(a)
+                if not ok then failure = reason end
+            end
+        end
         for key, a in pairs(materials) do
             if not matches or matches(a) then
                 local ok, reason = complete(a, finish_material)
@@ -304,6 +433,9 @@ function Dissolve.new(deps)
                 local ok, reason = complete(part, finish_part)
                 if ok then meshes[key] = nil else failure = failure or reason end
             end
+        end
+        for a, reason in pairs(retiring) do
+            if not matches or matches(a) then failure = failure or reason end
         end
         return failure == nil, failure
     end

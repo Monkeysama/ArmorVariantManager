@@ -2,18 +2,13 @@
 local Styles = require("ArmorVariantManager_Core.Games.Rise.DissolveStyle")
 local Direct = require("ArmorVariantManager_Core.Games.Rise.DirectMaterial")
 local Geometry = require("ArmorVariantManager_Core.Games.Rise.GeometryDissolve")
+local StyleChoices = require("ArmorVariantManager_Core.Config.DissolveStyles")
 local Module = {
     default_duration = 0.9,
-    default_style = "silver",
-    options = {
-        {value="amber", label="dissolve_style_amber"},
-        {value="silver", label="dissolve_style_silver"},
-        {value="ink", label="dissolve_style_ink"},
-        {value="plain", label="dissolve_style_plain"},
-    },
+    default_style = StyleChoices.default,
+    options = StyleChoices.options,
 }
-local style_indices={}
-for index,option in ipairs(Module.options) do style_indices[option.value]=index end
+local style_indices = StyleChoices.indices
 local Store = require("ArmorVariantManager_Core.Config.Store")
 local SETTINGS_PATH = 'ArmorVariantManager/DissolveTransitions.json'
 

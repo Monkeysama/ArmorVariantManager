@@ -124,6 +124,31 @@ test("both game defaults, legacy fields and global permission", function()
     end
 end)
 
+test("Wilds universal styles match Rise, persist across mode changes and roll back a failed save", function()
+    local global, disk = session("Wilds", { extension = { keep = 1 } })
+    local settings = new(global, Wilds.new({ config = global.value }))
+    local snapshot = fields(settings.snapshot())
+    assert(snapshot.dissolve_mode.value == "original")
+    assert(snapshot.dissolve_style.value == Dissolve.default_style and snapshot.dissolve_style.disabled)
+    S.equal(snapshot.dissolve_style.options, Dissolve.options)
+    assert(not set(settings, "dissolve_style", "amber") and disk.writes == 0)
+    assert(set(settings, "dissolve_mode", "universal"))
+    assert(not fields(settings.snapshot()).dissolve_style.disabled)
+    for _, option in ipairs(Dissolve.options) do
+        assert(set(settings, "dissolve_style", option.value))
+        assert(session("Wilds", disk.saved).value.dissolve_style == option.value)
+    end
+    assert(not set(settings, "dissolve_style", "invalid"))
+    disk.result = false
+    assert(not set(settings, "dissolve_style", "ink") and global.value.dissolve_style == "plain")
+    disk.result = true
+    assert(set(settings, "dissolve_mode", "original") and disk.saved.dissolve_style == "plain")
+    assert(set(settings, "dissolve_mode", "universal") and global.value.dissolve_style == "plain")
+    assert(disk.saved.extension.keep == 1)
+    local invalid = session("Wilds", {dissolve_mode="universal", dissolve_style="unknown"})
+    assert(invalid.value.dissolve_style == "silver" and invalid.value.dissolve_mode == "universal")
+end)
+
 test("Rise rejects unused scanner edits without changing legacy JSON", function()
     local global, disk = session("Rise", { scan_interval = 1.7, body_id_ttl = 4, scanner_batch_size = 88 })
     local settings = new(global, Rise.new({ config = global.value }))

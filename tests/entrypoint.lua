@@ -17,7 +17,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         if name:match("^ArmorVariantManager") then package.loaded[name] = nil end
     end
     local frames, draws, resets, errors, imports = {}, {}, {}, {}, {}
-    local check_palette_reset, change_scene
+    local check_palette_reset, change_scene, render_update
     local expected_errors = 0
     local action, writes, applied, captures = nil, {}, {}, 0
     local native_file_index = 1
@@ -158,7 +158,9 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
     _G.re = {on_frame=function(fn) frames[#frames+1]=fn end,
         on_draw_ui=function(fn) draws[#draws+1]=fn end,
         on_script_reset=function(fn) resets[#resets+1]=fn end,
-        on_application_entry=function() end, on_pre_application_entry=function() end}
+        on_application_entry=function(name, callback)
+            if name == "LateUpdateBehavior" then render_update = callback end
+        end, on_pre_application_entry=function() end}
     _G.log = {info=function() end, warn=function() end, error=function(message) errors[#errors+1]=message end}
     _G.json = {load_file=function(path) return S.copy(data[path]) end, dump_file=function() return true end}
     _G.fs = {glob=function()
@@ -328,6 +330,20 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         assert_auto_default_label("Automatically set selected preset as default")
         if game=="mhwilds" then
             assert(field("scan_interval").value==0.5)
+            local label = "Enable Universal Dissolve"
+            assert(field("dissolve_mode").label == label and checkbox_labels[label])
+            assert(field("dissolve_style").disabled)
+            action = label
+            draws[1]()
+            assert(not action and field("dissolve_mode").value == "universal" and not field("dissolve_style").disabled)
+            assert(data["ArmorVariantManager/GlobalSettings.json"].dissolve_mode == "universal")
+            render_update()
+            send("setting", {id="dissolve_style",value="ink"})
+            action = label
+            draws[1]()
+            assert(not action and field("dissolve_mode").value == "original" and field("dissolve_style").disabled)
+            render_update()
+            assert(field("dissolve_style").value == "ink" and field("ui_dissolve_enabled").value)
             assert(not field("portrait_enabled").disabled,
                 "settings use the application service without the retired UI")
             current=dispatch({kind="setting",id="scan_interval",value=-2,bodyId="old"})
@@ -348,6 +364,11 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         assert(send("setting",{id="language",value="zh"}).language=="zh")
         assert(_G.__AVM_LANGUAGE=="zh")
         assert_auto_default_label("自动将选中预设设为默认")
+        if game == "mhwilds" then
+            assert(checkbox_labels["启用通用溶解"] and checkbox_labels["手动切换时播放溶解"])
+        else
+            assert(not field("dissolve_mode") and not checkbox_labels["启用通用溶解"])
+        end
         assert(documentation().sections[1].title=="如何配置","help reads the current language instead of a startup copy")
         send("setting",{id="language",value="en"})
         assert_auto_default_label("Automatically set selected preset as default")

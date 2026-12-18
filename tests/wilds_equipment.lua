@@ -69,7 +69,8 @@ print("PASS: equipment IDs, weapon parts/reserve exclusion, armor TTL, slot rese
 
 local meshes = module("Meshes").new(game_object, env.get_type)
 local first, second, face = mesh({ "cloth", "trim" }), mesh({ "cloth", "trim" }), mesh({ "cloth", "trim" })
-local custom = node("custom", { node("nested", nil, second), node("Player_Face", nil, face) }, first)
+local proxy = node("AVM_DissolvingCloth", nil, mesh({"cloth","trim"}))
+local custom = node("custom", { node("nested", nil, second), node("Player_Face", nil, face), proxy }, first)
 local actor = node("Pl000_00", { custom })
 actor.parts = { [1] = custom }
 assert(#meshes.part_meshes(actor, 1, { materials = { cloth = true } }) == 2, "All body meshes, never face")

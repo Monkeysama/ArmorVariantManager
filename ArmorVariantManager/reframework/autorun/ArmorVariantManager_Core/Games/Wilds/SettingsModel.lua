@@ -1,6 +1,7 @@
 local Settings = require("ArmorVariantManager_Core.Config.Settings")
 local Defaults = require("ArmorVariantManager_Core.Games.Wilds.Settings")
 local PortraitCamera = require("ArmorVariantManager_Core.Games.Wilds.PortraitCamera")
+local Styles = require("ArmorVariantManager_Core.Config.DissolveStyles")
 local Model = {}
 
 function Model.new(deps)
@@ -18,6 +19,11 @@ function Model.new(deps)
     -- 界面切换的溶解过渡；条件规则的溶解由各规则自己的字段决定。
     model.sections[#model.sections + 1] = { id = "dissolve", label = "ui_dissolve_title",
         description = "ui_dissolve_desc", scope = "global", fields = {
+            { id = "dissolve_mode", label = "dissolve_mode", type = "select", default = defaults.dissolve_mode,
+                options = { { value = "original", label = "dissolve_original" },
+                    { value = "universal", label = "dissolve_universal" } } },
+            { id = "dissolve_style", label = "dissolve_style", type = "select", default = Styles.default,
+                options = Styles.options, available = function() return config.dissolve_mode == "universal" end },
             { id = "ui_dissolve_enabled", label = "ui_dissolve_enabled", type = "boolean",
                 default = defaults.ui_dissolve_enabled },
             { id = "ui_dissolve_time", label = "ui_dissolve_time", type = "number",
@@ -59,6 +65,7 @@ function Model.new(deps)
     function model.on_saved(id)
         if id == "portrait_enabled" then return preview().set_enabled(config.portrait_enabled)
         elseif id:match("^portrait_camera%.") then return preview().set_camera_settings(config.portrait_camera)
+        elseif id == "dissolve_mode" and deps.transition then return deps.transition.sync_mode()
         elseif deps.transition and (id == "ui_dissolve_enabled" and not config.ui_dissolve_enabled
             or id == "ui_dissolve_time" and config.ui_dissolve_time == 0) then
             return deps.transition.finish_ui()

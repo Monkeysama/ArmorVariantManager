@@ -72,16 +72,20 @@ local config_session = ConfigSession.new(GameConfig, TransformManager.refresh_co
 if game.wilds then
     -- 溶解过渡：防具与界面写入经过它，编辑武器时界面切换不溶解。
     dissolve = require("ArmorVariantManager_Core.Games.Wilds.Dissolve").new({
+        render_queue = re.on_application_entry ~= nil,
+        draw = require("ArmorVariantManager_Core.Games.Wilds.DrawDissolve").new(),
         config = global_config, weapon_mode = function() return app and app.workspace.state.weapon == true end,
         valid_mesh = function(mesh) return runtime.scene_object.game_object(mesh, "dissolve") ~= nil end,
-        actor_key = function()
+        actor_key = function(with_equipment)
             local character = runtime.actors.local_player()
-            if character then return tostring(character) end
+            if character then
+                return tostring(character), with_equipment and runtime.equipment.body_id(character) or nil
+            end
         end,
     })
     require("ArmorVariantManager_Core.Games.Wilds.MaterialView").dissolve = dissolve
     runtime = require("ArmorVariantManager_Core.Games.Wilds.Runtime").new(global_config,
-        {reset = reset_actor_context, call = dissolve.call})
+        {reset = reset_actor_context, call = dissolve.call, notice_armor = dissolve.notice_armor})
     runtime.transition = dissolve
 else
     application = require("ArmorVariantManager_Core.Games.Rise.Application").new(global_config, config_session)
@@ -155,6 +159,9 @@ re.on_frame(function()
 end)
 re.on_script_reset(app.shape_keys.reset)
 -- 脚本重置时播完溶解并还原材质变量，不留下半溶解的材质。
-if dissolve then re.on_script_reset(dissolve.finish) end
+if dissolve then
+    if re.on_application_entry then re.on_application_entry("LateUpdateBehavior", dissolve.render_update) end
+    re.on_script_reset(dissolve.finish)
+end
 if palette then re.on_script_reset(palette.reset) end
 re.on_draw_ui(draw)

@@ -1,3 +1,4 @@
+local Styles = require("ArmorVariantManager_Core.Config.DissolveStyles")
 local Main = {}
 
 function Main.new(app)
@@ -173,6 +174,24 @@ function Main.new(app)
                         imgui.separator()
 
                         if game_options then game_options.multiplayer() end
+
+                        if game.wilds and imgui.tree_node(T("ui_dissolve_title")) then
+                            local changed, universal = imgui.checkbox(T("dissolve_mode"), global_config.dissolve_mode == "universal")
+                            if changed then set_setting("dissolve_mode", universal and "universal" or "original") end
+                            imgui.text(T("ui_dissolve_desc"))
+                            if global_config.dissolve_mode == "universal" then
+                                local labels = {}
+                                for i, option in ipairs(Styles.options) do labels[i] = T(option.label) end
+                                local current = Styles.indices[global_config.dissolve_style] or Styles.indices[Styles.default]
+                                local picked, style = imgui.combo(T("dissolve_style") .. "##avm_dissolve_style", current, labels)
+                                if picked then set_setting("dissolve_style", Styles.options[style].value) end
+                            end
+                            local toggle, enabled = imgui.checkbox(T("ui_dissolve_enabled"), global_config.ui_dissolve_enabled)
+                            if toggle then set_setting("ui_dissolve_enabled", enabled) end
+                            local moved, duration = imgui.slider_float(T("ui_dissolve_time"), global_config.ui_dissolve_time, 0, 30)
+                            if moved then set_setting("ui_dissolve_time", duration) end
+                            imgui.tree_pop()
+                        end
 
                         -- ========== 性能设置 ==========
                         if imgui.tree_node(T("performance_settings")) then

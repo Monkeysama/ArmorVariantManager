@@ -8,16 +8,20 @@ import type { SettingField, SettingValue } from './types';
 import type { Translate } from './i18n';
 
 const props = defineProps<{ field: SettingField; disabled: boolean; save: (value?: SettingValue) => Promise<boolean>; t: Translate }>();
-const draft = shallowRef(!!props.field.value);
+// Keep the existing mode strings on the bridge and in GlobalSettings.json.
+const modeToggle = computed(() => props.field.id === 'dissolve_mode');
+const checked = computed(() => modeToggle.value ? props.field.value === 'universal' : !!props.field.value);
+const draft = shallowRef(checked.value);
 const saveState = shallowRef<'idle' | 'saving' | 'retry'>('idle');
 const id = computed(() => `setting-${props.field.id.replace(/\./g, '-')}`);
-watch(() => props.field.value, value => { if (saveState.value === 'idle') draft.value = !!value; });
+watch(checked, value => { if (saveState.value === 'idle') draft.value = value; });
 async function toggle(value: boolean | string | number = draft.value) {
   draft.value = !!value;
   saveState.value = 'saving';
-  if (await props.save(draft.value)) {
+  const next = modeToggle.value ? (draft.value ? 'universal' : 'original') : draft.value;
+  if (await props.save(next)) {
     saveState.value = 'idle';
-    draft.value = !!props.field.value;
+    draft.value = checked.value;
   } else saveState.value = 'retry';
 }
 </script>
@@ -25,7 +29,7 @@ async function toggle(value: boolean | string | number = draft.value) {
 <template>
   <div class="setting-control" :data-setting="field.id">
     <ElButton v-if="field.type === 'action'" :disabled="disabled" @click="save()">{{ field.label }}</ElButton>
-    <div v-else-if="field.type === 'boolean'" class="setting-toggle-line">
+    <div v-else-if="field.type === 'boolean' || modeToggle" class="setting-toggle-line">
       <ElCheckbox :id="id" :model-value="draft" :disabled="disabled" :aria-describedby="field.description || field.reason ? id + '-note' : undefined" @change="toggle">{{ field.label }}</ElCheckbox>
       <ElButton v-if="saveState === 'retry'" :disabled="disabled" @click="toggle()">{{ t('applyValue') }}</ElButton>
     </div>

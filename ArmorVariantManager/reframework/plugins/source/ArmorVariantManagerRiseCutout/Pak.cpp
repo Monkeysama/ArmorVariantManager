@@ -9,6 +9,8 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <mutex>
+#include <regex>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -96,19 +98,32 @@ using Index = std::unordered_map<uint64_t, Entry>;
 Index index_pak(const fs::path& pak) {
     std::ifstream in(pak, std::ios::binary);
     auto hdr = read(in, 16);
-    check(!std::memcmp(hdr.data(), "KPKA", 4) && hdr[4] == 4 && hdr[5] <= 1, "unsupported PAK version");
+    check(!std::memcmp(hdr.data(), "KPKA", 4) && hdr[4] == 4 && hdr[5] <= 2, "unsupported PAK version");
     const auto flags = number<uint16_t>(&hdr[6]);
     const auto count = number<uint32_t>(&hdr[8]);
-    check(!(flags & ~8) && count <= 2000000, "unsupported PAK index");
+    check(!(flags & ~56) && count <= 2000000, "unsupported PAK index");
     auto table = read(in, size_t(count) * 48);
+    if (flags & 16) read(in,4);
     if (flags & 8)
         unmask(table, read(in, 128));
+    Bytes remap;
+    if (flags & 32) {
+        auto header = read(in,8);
+        auto entries = number<uint32_t>(&header[4]);
+        check(number<uint16_t>(&header[2]) == 8 && entries <= 10000000, "unsupported PAK remap");
+        remap = read(in,size_t(entries)*8);
+    }
     Index index;
     for (size_t off = 0; off < table.size(); off += 48) {
         auto* e = &table[off];
-        if (number<uint32_t>(e))
-            index.emplace(number<uint64_t>(e), Entry{number<uint64_t>(e + 8), number<uint64_t>(e + 16),
-                                                     number<uint64_t>(e + 24), number<uint64_t>(e + 32)});
+        if (!number<uint32_t>(e)) continue;
+        Entry entry{number<uint64_t>(e+8),number<uint64_t>(e+16),number<uint64_t>(e+24),number<uint64_t>(e+32)};
+        if ((entry.flags >> 24) & 255) {
+            check(entry.offset < remap.size()/8, "invalid PAK remap entry");
+            entry.offset = number<uint32_t>(&remap[size_t(entry.offset)*8]);
+            entry.flags &= ~uint64_t(0xff000000);
+        }
+        index.emplace(number<uint64_t>(e),entry);
     }
     return index;
 }
@@ -121,7 +136,15 @@ Bytes content(const fs::path& file, const Entry& e) {
     auto data = read(in, size_t(e.packed));
     auto format = e.flags & 15;
     if (format == 0) {
-        check(data.size() == e.size, "invalid PAK size");
+        // Wilds stores packed TEX mips in their native container. The PAK entry
+        // can report the post-GDeflate allocation rather than the container length.
+        if (data.size() != e.size) {
+            const bool wildsTex=data.size()>=64 && number<uint32_t>(data.data())==0x584554 &&
+                number<uint32_t>(data.data()+4)==241106027;
+            if (!wildsTex) throw std::runtime_error("invalid stored asset in "+file.filename().string()+
+                " (stored="+std::to_string(data.size())+", declared="+std::to_string(e.size)+
+                ", signature="+std::to_string(data.size()>=4?number<uint32_t>(data.data()):0)+")");
+        }
         return data;
     }
     Bytes out(size_t(e.size));
@@ -154,6 +177,9 @@ Bytes read_asset(const fs::path& root, const std::string& relative) {
     return read_packed_asset(root, relative);
 }
 Bytes read_packed_asset(const fs::path& root, const std::string& relative) {
+    return read_numbered_asset(root,relative,false);
+}
+Bytes read_numbered_asset(const fs::path& root, const std::string& relative, bool wilds) {
     // Later numbered patches override the base. Ignore invalidated hash entries
     // left by a mod manager. An unreadable higher-priority archive fails closed.
     // Other loaders can mount arbitrary PAKs without exposing their mount order.
@@ -171,10 +197,18 @@ Bytes read_packed_asset(const fs::path& root, const std::string& relative) {
         const bool patch = s.size() == prefix.size() + 7 && s.starts_with(prefix) && s.ends_with(".pak") &&
                            std::all_of(s.begin() + prefix.size(), s.end() - 4,
                                        [](char ch) { return ch >= '0' && ch <= '9'; });
-        if (s == "re_chunk_000.pak" || patch)
+        static const std::regex sub(R"(^re_chunk_000\.pak\.sub_[0-9]{3}\.pak(\.patch_[0-9]{3}\.pak)?$)");
+        if (s == "re_chunk_000.pak" || patch || (wilds && std::regex_match(s, sub)))
             paks.push_back(e.path());
     }
-    std::sort(paks.rbegin(), paks.rend());
+    auto priority = [](const fs::path& path) {
+        auto name = path.filename().string();
+        auto pos = name.rfind(".patch_");
+        return std::pair{pos == name.npos ? 0 : std::stoi(name.substr(pos+7,3)), name};
+    };
+    std::sort(paks.begin(),paks.end(),[&](const auto& a,const auto& b){return priority(a)>priority(b);});
+    static std::mutex index_mutex;
+    std::lock_guard guard(index_mutex);
     struct Saved {
         fs::file_time_type modified{};
         Index index;

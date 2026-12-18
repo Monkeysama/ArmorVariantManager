@@ -51,7 +51,7 @@ local function apply_mesh(call, mesh, data, index, operable, hidden, allow_enabl
     end
 end
 
-function Materials.new(meshes, game_object, call)
+function Materials.new(meshes, game_object, call, notice_armor)
     call = call or function(object, method, ...) return object:call(method, ...) end
     local instance = {}
 
@@ -63,6 +63,7 @@ function Materials.new(meshes, game_object, call)
             local data = preset[tostring(index)]
             if data then
                 for _, mesh in ipairs(meshes.part_meshes(character, index, data)) do
+                    if notice_armor then notice_armor(mesh, data.materials) end
                     apply_mesh(call, mesh, data, index, operable, hidden, allow_enable)
                 end
             end

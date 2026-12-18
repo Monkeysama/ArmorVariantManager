@@ -452,4 +452,193 @@ assert(defaults.ui_dissolve_enabled == true and defaults.ui_dissolve_time == 1)
 Settings.apply(defaults, {ui_dissolve_enabled=false, ui_dissolve_time="2.5"})
 assert(defaults.ui_dissolve_enabled == false and defaults.ui_dissolve_time == 2.5)
 
+-- 荒野 SDK 的材质/模型 holder 每次新建，未保留的 holder 在下一帧失效。
+local function coverage_mesh(template, coverage, kind)
+    local model = mesh({{name="cloth", template=template}})
+    local slot, base = model.materials[0], model.call
+    local index = #slot.vars
+    slot.vars[index + 1], slot.coverage = "Dissolve", coverage
+    model.asset, model.mdf = {}, {}
+    local function holder(resource)
+        return {resource=resource, add_ref=function(h) h.retained=true end,
+            call=function(_, method, other)
+                assert(method=="Equals(System.Object)" and other.retained, "temporary holder escaped the frame")
+                return resource == other.resource
+            end}
+    end
+    function model:call(method, ...)
+        local j, k, v = ...
+        if method=="getMesh" then return holder(self.asset)
+        elseif method=="get_Material" then return holder(self.mdf)
+        elseif method=="getMaterialVariableType" and k==index then return kind or 1
+        elseif method=="getMaterialFloat" then assert(j==0 and k==index); return slot.coverage
+        elseif method=="setMaterialFloat" then
+            assert(j==0 and k==index)
+            if self.reject_restore and v==coverage then return false end
+            slot.coverage = v
+            return true
+        end
+        return base(self,method,...)
+    end
+    return model, slot
+end
+
+local mode_config = Settings.new()
+assert(mode_config.dissolve_mode == "original")
+Settings.apply(mode_config,{dissolve_mode="unknown"})
+assert(mode_config.dissolve_mode == "original")
+Settings.apply(mode_config,{dissolve_mode="universal"})
+assert(mode_config.dissolve_mode == "universal")
+Settings.apply(mode_config,{})
+assert(mode_config.dissolve_mode == "original", "an older configuration selects the original mode")
+local equipment = "hat"
+core = new_core(function() end)
+dissolve = WildsDissolve.new({core=core, config=mode_config, actor_key=function(with_equipment)
+    return "hunter", with_equipment and equipment or nil
+end})
+local saved_mode = true
+local mode_controls = require("ArmorVariantManager_Core.Config.Settings").new({
+    model=require("ArmorVariantManager_Core.Games.Wilds.SettingsModel").new({config=mode_config,transition=dissolve}),
+    global_session={value=mode_config,save=function() return saved_mode end}, translate=function(k) return k end})
+local function select_mode(mode)
+    return mode_controls.action({id="dissolve_mode",value=mode})
+end
+local ordinary_mesh, slot = coverage_mesh(false,0.8)
+dissolve.ui_call(ordinary_mesh,"setMaterialsEnable",0,false)
+assert(not slot.enabled and slot.coverage==0.8 and not core:is_animating(ordinary_mesh,0))
+assert(select_mode("universal"))
+dissolve.ui_call(ordinary_mesh,"setMaterialsEnable",0,true)
+assert(slot.enabled and slot.coverage==0, "incoming cloth is armed before it becomes visible")
+dissolve.retain({hunter={}})
+tick(core,0.1)
+assert(near(slot.coverage,0.08), "a direct UI edit works without a preset file")
+dissolve.ui_call(ordinary_mesh,"setMaterialsEnable",0,false)
+assert(near(slot.coverage,0.08))
+tick(core,0.05)
+assert(near(slot.coverage,0.04))
+saved_mode = false
+assert(not select_mode("original") and core:is_animating(ordinary_mesh,0))
+saved_mode = true
+ordinary_mesh.reject_restore = true
+assert(not select_mode("original") and not slot.enabled and core:is_animating(ordinary_mesh,0))
+ordinary_mesh.reject_restore = false
+dissolve.update()
+assert(not core:is_animating(ordinary_mesh,0) and slot.coverage==0.8)
+dissolve.ui_call(ordinary_mesh,"setMaterialsEnable",0,true)
+assert(slot.enabled and not core:is_animating(ordinary_mesh,0))
+
+assert(select_mode("universal"))
+dissolve.ui_call(ordinary_mesh,"set_Enabled",false)
+tick(core,0.1)
+assert(near(slot.coverage,0.72) and ordinary_mesh.enabled)
+equipment = "coat"
+dissolve.retain({hunter={}})
+assert(not ordinary_mesh.enabled and slot.coverage==0.8 and not core:is_animating(ordinary_mesh))
+dissolve.ui_call(ordinary_mesh,"set_Enabled",true)
+tick(core,0.05)
+dissolve.reset()
+assert(ordinary_mesh.enabled and slot.coverage==0.8, "a surviving scene component is restored")
+dissolve.ui_call(ordinary_mesh,"setMaterialsEnable",0,false)
+tick(core,0.05)
+ordinary_mesh.mdf, slot.coverage = {}, 0.37
+dissolve.reset()
+assert(slot.enabled and slot.coverage==0.37, "identical slot names on a replacement MDF are left alone")
+local both, dual_slot = coverage_mesh(true,0.7)
+dissolve.rules_changed("hunter",{r1},config)
+dissolve.with(dissolve.settings_for("hunter",false),dissolve.call,both,"setMaterialsEnable",0,false)
+tick(core,0.1)
+assert(near(rate(both,0)[1],0.05) and dual_slot.coverage==0.7, "the template keeps exclusive ownership and the rule duration")
+assert(select_mode("original") and not dual_slot.enabled and rate(both,0)[1]==0)
+local wrong, wrong_slot = coverage_mesh(false,1,4)
+assert(select_mode("universal"))
+dissolve.ui_call(wrong,"setMaterialsEnable",0,false)
+assert(not wrong_slot.enabled and wrong_slot.coverage==1 and not core:is_animating(wrong,0))
+
+-- A queued checkbox and part transition must survive a delayed texture upload.
+do
+    local queue = require("ArmorVariantManager_Core.Games.Wilds.DissolveQueue").new(function() return true end)
+    local coat, cloth = coverage_mesh(false,0.8)
+    local written = {}
+    queue.write(coat,0,false,function() written[#written+1]="old" end)
+    assert(queue.target(coat,0)==false)
+    coat.asset = {}
+    queue.flush(function() end)
+    assert(#written==0 and queue.target(coat,0)==nil, "stale writes cannot affect the next outfit")
+    queue.write(coat,0,false,function() written[#written+1]="hide" end)
+    queue.write(coat,0,true,function() written[#written+1]="show" end)
+    assert(queue.target(coat,0)==true)
+    queue.flush(function() assert(queue.executing and #written==2) end)
+    assert(table.concat(written,"/")=="hide/show")
+
+    local renderer = {bound=0, released=0, discarded=0}
+    function renderer.bind(_,_,_,style)
+        renderer.bound=renderer.bound+1
+        return {style=style}
+    end
+    function renderer.apply(state, hidden)
+        if not renderer.uploaded then return false,false end
+        renderer.hidden, renderer.style = hidden, state.style
+        return true,true
+    end
+    function renderer.ready() return renderer.uploaded end
+    function renderer.release() renderer.released=renderer.released+1 end
+    function renderer.discard() renderer.discarded=renderer.discarded+1 end
+    function renderer.position() return renderer.hidden end
+
+    local function use_style(style)
+        local cfg=Core.settings(1,true)
+        cfg.style=style
+        core:use(cfg,"Dissolve",renderer)
+    end
+    core=new_core()
+    cloth.enabled=false
+    use_style("amber")
+    core:set_material(coat,0,true,false)
+    tick(core,0.1)
+    assert(not cloth.enabled and core:material_target(coat,0))
+    renderer.uploaded=true
+    tick(core,0.1)
+    assert(cloth.enabled and near(renderer.hidden,0.9) and cloth.coverage==0.8)
+    use_style("ink")
+    core:set_material(coat,0,false,true)
+    assert(renderer.bound==1 and renderer.style=="amber" and near(renderer.hidden,.9))
+    tick(core,0.1)
+    assert(not cloth.enabled and renderer.released==1)
+    coat.enabled,cloth.enabled=false,true
+    renderer.uploaded=false
+    core:set_mesh(coat,true,false)
+    assert(coat.enabled and not cloth.enabled and core:material_target(coat,0)==true)
+    assert(core:finish_all() and coat.enabled and cloth.enabled)
+    assert(renderer.released==2)
+    core:set_material(coat,0,false,true)
+    coat.mdf={}
+    tick(core,0.05)
+    assert(cloth.enabled and renderer.discarded==1)
+end
+
+-- A mode change and an armor checkbox can arrive before the same render
+-- flush. Keep the new equipment identity even for unconfigured stock armor.
+do
+    local settings = Settings.new()
+    settings.dissolve_style = "plain"
+    local active = new_core(function() end)
+    local item = "hat"
+    local ui = WildsDissolve.new({core=active, config=settings, render_queue=true,
+        valid_mesh=function() return true end,
+        actor_key=function(with_equipment) return "hunter", with_equipment and item or nil end})
+    local hat, cloth = coverage_mesh(false, .8)
+    settings.dissolve_mode = "universal"
+    assert(ui.sync_mode())
+    ui.ui_call(hat,"setMaterialsEnable",0,false)
+    ui.render_update()
+    ui.retain({hunter={}})
+    now = now + .1
+    ui.render_update()
+    assert(active:is_animating(hat,0) and cloth.enabled and near(cloth.coverage,.72))
+    item = "other"
+    ui.retain({hunter={}})
+    ui.render_update()
+    assert(not active:is_animating(hat,0) and not cloth.enabled and cloth.coverage==.8)
+end
+
 print("PASS dissolve")

@@ -142,7 +142,7 @@ export function useAvm(helpOpen: Readonly<Ref<boolean>>, materialEditing: Readon
         ...('bodyId' in action || action.kind === 'mode' || action.kind === 'theme' ? {} : { bodyId }),
         ...(editing ? { materialEditing: true } : {}),
       };
-      const style = snapshot.value?.game === 'Rise' && action.kind === 'setting' && action.id === 'dissolve_style' && typeof action.value === 'string' ? action.value : undefined;
+      const style = action.kind === 'setting' && action.id === 'dissolve_style' && typeof action.value === 'string' ? action.value : undefined;
       const value = await client.call<Snapshot | { saved: boolean }>('monkeysama.avm.action', style === undefined ? params : { ...params, reply: 'ack' });
       if (disposed) return false;
       if ('saved' in value) {

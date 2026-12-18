@@ -268,7 +268,12 @@ function Workspace.new(game, backend, config_session, GameConfig)
     end
     function workspace.select_group(name)
         if name ~= "" and not workspace.config.groups[name] then return false end
-        if state.group ~= name then end_material_preview() end
+        if state.group ~= name then
+            end_material_preview()
+            if not state.weapon and backend.notice_group then
+                backend.notice_group(name ~= "" and workspace.config.groups[name] or nil)
+            end
+        end
         state.group, state.group_index = name, 1
         for index, value in ipairs(state.groups) do
             if value == name then state.group_index = index+1; break end

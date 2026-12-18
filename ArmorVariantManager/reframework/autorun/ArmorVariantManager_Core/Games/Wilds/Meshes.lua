@@ -21,6 +21,10 @@ function Meshes.new(safe_get_game_object, get_type)
             return game_obj:call("getComponent(System.Type)", type_mesh:get_runtime_type())
         end)
         if ok_mesh and mesh and sdk.is_managed_object(mesh) then
+            -- Temporary dissolve draws share their owner's skeleton and MDF.
+            -- Presets and equipment capture operate only on the source outfit.
+            local named, name = pcall(game_obj.call, game_obj, "get_Name")
+            if named and name == "AVM_DissolvingCloth" then return end
             local mesh_key = tostring(mesh)
             if not visited[mesh_key] then
                 visited[mesh_key] = true

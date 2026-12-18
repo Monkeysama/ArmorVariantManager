@@ -19,6 +19,9 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
     end
     app.is_weapon_id, app.weapon_id = is_weapon_id, equipment.weapon_id
     function app.player_handle() return nil end
+    function app.notice_group(group)
+        if dissolve and dissolve.notice_group then dissolve.notice_group(group,runtime) end
+    end
 
     local type_mesh
     function app.capture(config, group_name, id, weapon, contains, selected)
@@ -39,7 +42,11 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
     })
     local process = Processor.new({
         identify = function(character, slot)
-            if slot == "armor" then return equipment.body_id(character) end
+            if slot == "armor" then
+                -- A newly equipped hunter may not have any saved presets yet.
+                if dissolve and dissolve.notice_character then dissolve.notice_character(character, runtime) end
+                return equipment.body_id(character)
+            end
             return equipment.weapon_id(character)
         end,
         load = app.load,

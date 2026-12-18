@@ -91,6 +91,62 @@ for (const legacy of [false, true]) {
   });
 }
 
+test('Wilds toggles universal dissolve independently and keeps the saved style', async t => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+  t.after(() => page.close());
+  page.setDefaultTimeout(7000);
+  await page.goto(new URL('/tests/fixture.html?controls', process.env.AVM_FIXTURE_URL || 'http://127.0.0.1:5178').href);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  const mode = page.getByRole('checkbox', { name: '启用通用溶解' });
+  const manual = page.getByRole('checkbox', { name: '手动切换时播放溶解' });
+  const toggle = async control => {
+    await control.locator('..').click();
+    await page.locator('main[aria-busy="false"]').waitFor();
+  };
+  const style = page.locator('[data-setting="dissolve_style"]');
+  const combo = style.getByRole('combobox', { name: '溶解风格' });
+  const select = async (control, label) => {
+    await control.locator('.el-select__wrapper').click();
+    await control.getByRole('option', { name: label, exact: true }).click();
+    await page.locator('main[aria-busy="false"]').waitFor();
+  };
+  await combo.waitFor();
+  assert.equal(await combo.isDisabled(), true);
+  assert.equal(await mode.isChecked(), false);
+  assert.equal(await manual.isChecked(), true);
+  await toggle(mode);
+  assert.equal(await mode.isChecked(), true);
+  assert.equal(await combo.isEnabled(), true);
+  for (const label of ['琥珀裂晶', '墨染洇花', '普通溶解', '银紫流光']) {
+    await select(style, label);
+    assert.equal((await style.locator('.el-select__wrapper').innerText()).trim(), label);
+  }
+  const writes = await page.locator('#fixture-controls output').evaluate(el =>
+    JSON.parse(el.textContent).calls.filter(call => call.id === 'dissolve_style').map(call => [call.value, call.reply]));
+  assert.deepEqual(writes, ['amber', 'ink', 'plain', 'silver'].map(value => [value, 'ack']));
+  await select(style, '墨染洇花');
+  await toggle(manual);
+  assert.equal(await manual.isChecked(), false);
+  assert.equal(await combo.isEnabled(), true);
+  await toggle(mode);
+  assert.equal(await combo.isDisabled(), true);
+  await toggle(mode);
+  assert.equal(await combo.isEnabled(), true);
+  assert.equal(await manual.isChecked(), false);
+  assert.equal((await style.locator('.el-select__wrapper').innerText()).trim(), '墨染洇花');
+  assert.deepEqual(await page.locator('#fixture-controls output').evaluate(el =>
+    JSON.parse(el.textContent).calls.filter(call => call.id === 'dissolve_mode').map(call => call.value)),
+    ['universal', 'original', 'universal']);
+
+  await page.getByRole('button', { name: 'Fail next action', exact: true }).click();
+  await toggle(mode);
+  assert.equal(await combo.isEnabled(), true, 'a failed write must not disable the style');
+  await page.locator('[data-setting="dissolve_mode"]').getByRole('button', { name: '保存', exact: true }).click();
+  await page.locator('main[aria-busy="false"]').waitFor();
+  assert.equal(await combo.isDisabled(), true);
+  assert.equal(await mode.isChecked(), false);
+});
+
 for (const placement of ['top', 'bottom']) {
   test(`all ${placement}-opening style rows are clickable at their final coordinates on entry`, async t => {
     const { page, field, combo, trigger } = await openSettings(t);

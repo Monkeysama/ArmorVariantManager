@@ -1,0 +1,673 @@
+#include "Pipeline.hpp"
+#include "../WildsAssets.hpp"
+#include <algorithm>
+#include <cmath>
+#include <deque>
+#include <filesystem>
+#include <thread>
+#include <unordered_map>
+extern "C" {
+#include <lauxlib.h>
+#include <lua.h>
+}
+namespace avm_draw {
+ComPtr<ID3D12Device2> device;
+std::atomic_bool enabled{}, client{};
+std::atomic<U> frame{}, watched[8192]{};
+namespace {
+namespace fs = std::filesystem;
+using namespace avm_wilds;
+struct Buffer {
+    ComPtr<ID3D12Resource> resource;
+    D3D12_VERTEX_BUFFER_VIEW view{};
+};
+Buffer upload(const void *bytes, size_t n, U stride) {
+    D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_UPLOAD};
+    heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+    D3D12_RESOURCE_DESC desc{D3D12_RESOURCE_DIMENSION_BUFFER, 0, n, 1, 1, 1, DXGI_FORMAT_UNKNOWN, {1, 0},
+                             D3D12_TEXTURE_LAYOUT_ROW_MAJOR};
+    Buffer b;
+    if (!device || !n || n > (128u << 20) ||
+        FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                               D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                               IID_PPV_ARGS(&b.resource))))
+        throw std::runtime_error("cannot allocate vertex stream");
+    void *p{};
+    D3D12_RANGE empty{};
+    if (FAILED(b.resource->Map(0, &empty, &p)))
+        throw std::runtime_error("cannot upload vertex stream");
+    memcpy(p, bytes, n);
+    b.resource->Unmap(0, nullptr);
+    b.view = {b.resource->GetGPUVirtualAddress(), U(n), stride};
+    return b;
+}
+struct Model {
+    std::string path, error;
+    DrawMesh mesh;
+    std::vector<Buffer> gpu;
+    std::atomic<int> status{};
+};
+using ModelPtr = std::shared_ptr<Model>;
+struct Pass {
+    Plan plan;
+    U seen;
+};
+struct Binding {
+    std::vector<Pass> plans;
+    U decisionFrame{};
+    bool pending{};
+    U changed{}, active{};
+    std::string failure;
+};
+struct Subject {
+    ModelPtr model;
+    U touched{};
+    std::map<U, V> addresses;
+    std::map<U, Binding> slots;
+};
+struct Effect {
+    U uid{}, mappedAt{};
+    std::shared_ptr<Subject> actor;
+    std::string name;
+    const DrawSlot *slot{};
+    float hidden{};
+    bool concealed{};
+    std::shared_ptr<Buffer> constants;
+    std::array<float, 8> parameter{};
+    U index{};
+};
+struct Release {
+    U since;
+    V value{};
+    std::shared_ptr<void> held;
+};
+struct Registry {
+    std::mutex lock;
+    std::map<U, std::shared_ptr<Subject>> actors;
+    std::map<U, Effect> effects;
+    std::map<std::string, std::weak_ptr<Model>> models;
+    std::map<std::array<float, 8>, std::weak_ptr<Buffer>> ramps;
+    std::vector<Release> retired;
+    std::vector<Plan> jobs;
+    std::deque<ModelPtr> assets;
+    bool loading{}, linking{};
+    ComPtr<ID3D12Fence> fence;
+    V signal{}, hits{}, suppressed{}, misses{}, compiled{}, rejected{}, commands{}, lastHit{};
+    U serial{}, firstNew{}, lastNew{}, firstSubject{}, firstDraw{}, firstPipeline{}, firstHit{};
+    V late{}, held{}, unseen{};
+    U batches{}, firstBatch{}, firstReady{}, maxQueueFrames{};
+    BuildStats times;
+    ComPtr<ID3D12CommandQueue> queue;
+};
+Registry &db() {
+    static auto *p = new Registry;
+    return *p;
+}
+void release(std::shared_ptr<void> p) {
+    if (p)
+        db().retired.push_back({frame.load(), 0, std::move(p)});
+}
+void drop(U uid) {
+    auto &d = db();
+    auto i = d.actors.find(uid);
+    if (i != d.actors.end()) {
+        release(i->second);
+        d.actors.erase(i);
+        --watched[uid & 8191];
+    }
+}
+void load(const ModelPtr &asset) try {
+    auto root = fs::current_path();
+    auto rel = asset->path + ".241111606";
+    auto mesh = avm_wilds::read_asset(root, "natives/stm/" + rel);
+    auto stream =
+        needs_streaming(mesh) ? avm_wilds::read_asset(root, "natives/stm/streaming/" + rel) : Bytes{};
+    asset->mesh = read_draw_mesh(mesh, stream);
+    for (auto &buffer : asset->mesh.buffers) {
+        asset->gpu.push_back(upload(buffer.positions.data(), buffer.positions.size(), 12));
+        Bytes{}.swap(buffer.positions);
+    }
+    asset->status = 1;
+} catch (const std::exception &e) {
+    asset->error = e.what();
+    asset->status = -1;
+}
+void loadNext() {
+    auto &d = db();
+    for (;;) {
+        ModelPtr m;
+        {
+            std::lock_guard g(d.lock);
+            if (d.assets.empty()) {
+                d.loading = false;
+                return;
+            }
+            m = std::move(d.assets.front());
+            d.assets.pop_front();
+        }
+        if (m.use_count() > 1) {
+            load(m);
+            // No pipeline speculation. Start only after a real character mesh is verified.
+            static std::once_flag started;
+            if (m->status == 1 && enabled)
+                std::call_once(started, prestart);
+        }
+    }
+}
+void link(std::vector<Plan> jobs) {
+    BuildStats t;
+    auto began = frame.load();
+    build(jobs, t);
+    auto &d = db();
+    std::lock_guard g(d.lock);
+    if (!d.batches++)
+        d.firstBatch = began;
+    for (auto &v : jobs) {
+        d.maxQueueFrames = std::max(d.maxQueueFrames, began - v->requestedAt);
+        if (v->status == 1) {
+            if (!d.compiled++)
+                d.firstReady = frame.load();
+        } else
+            ++d.rejected;
+    }
+    d.times.sessionsReused += t.sessionsReused;
+    d.times.cachedStages += t.cachedStages;
+    d.times.inputUs += t.inputUs;
+    d.times.verifyUs += t.verifyUs;
+    d.times.launchUs += t.launchUs;
+    d.times.workerUs += t.workerUs;
+    d.times.outputUs += t.outputUs;
+    d.times.driverUs += t.driverUs;
+    d.times.maxDriverUs = std::max(d.times.maxDriverUs, t.maxDriverUs);
+    d.linking = false;
+}
+void collect(Registry &d, ID3D12CommandQueue *queue) {
+    if (d.retired.empty())
+        return;
+    if (!d.fence && FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&d.fence))))
+        return;
+    auto done = d.fence->GetCompletedValue();
+    std::erase_if(d.retired, [&](auto &r) { return r.value && done >= r.value; });
+    // Allow outstanding recording lists to submit before the retirement fence.
+    V fence{};
+    for (auto &item : d.retired)
+        if (!item.value && frame - item.since >= 8) {
+            if (!fence) {
+                if (FAILED(queue->Signal(d.fence.Get(), ++d.signal)))
+                    return;
+                fence = d.signal;
+            }
+            item.value = fence;
+        }
+}
+const DrawSlot *locate(U token, Effect &e) {
+    auto &d = db();
+    auto it = d.actors.find(e.uid);
+    if (it == d.actors.end() || it->second != e.actor)
+        return nullptr;
+    auto &a = *e.actor;
+    a.touched = frame.load();
+    if (a.model->status != 1)
+        return nullptr;
+    if (!e.slot) {
+        auto &map = a.model->mesh.slots;
+        auto s = map.find(e.name);
+        if (s == map.end())
+            return nullptr;
+        e.slot = &s->second;
+        e.mappedAt = frame.load();
+        a.slots[e.slot->material].active = token;
+    }
+    return e.slot;
+}
+} // namespace
+void reset() {
+    auto &d = db();
+    std::lock_guard g(d.lock);
+    enabled = false;
+    for (auto &[id, e] : d.effects)
+        release(e.constants);
+    d.effects.clear();
+    while (!d.actors.empty())
+        drop(d.actors.begin()->first);
+    for (auto &j : d.jobs)
+        j->requested = false;
+    d.jobs.clear();
+    d.assets.clear();
+    d.models.clear();
+    d.ramps.clear();
+}
+void tick(ID3D12CommandQueue *queue) {
+    auto &d = db();
+    std::lock_guard g(d.lock);
+    if (!d.queue)
+        d.queue = queue;
+    if (d.queue.Get() != queue) {
+        enabled = false;
+        return;
+    }
+    collect(d, queue);
+    if (!enabled)
+        return;
+    if (!d.loading && !d.assets.empty()) {
+        std::thread(loadNext).detach();
+        d.loading = true;
+    }
+    // Bound coalescing latency when a busy scene keeps discovering new draws.
+    if (!d.linking && !d.jobs.empty() && (frame - d.lastNew >= 2 || frame - d.firstNew >= 5)) {
+        auto n = std::min<size_t>(d.jobs.size(), 128);
+        std::vector<Plan> list(d.jobs.begin(), d.jobs.begin() + n);
+        std::thread(link, std::move(list)).detach();
+        d.linking = true;
+        d.jobs.erase(d.jobs.begin(), d.jobs.begin() + n);
+    }
+    if (frame % 120 == 0) {
+        for (auto it = d.actors.begin(); it != d.actors.end();) {
+            auto &a = *it->second;
+            auto uid = it++->first;
+            if (frame - a.touched > 600)
+                drop(uid);
+        }
+        std::erase_if(d.ramps, [](const auto &i) { return i.second.expired(); });
+        std::erase_if(d.models, [](const auto &i) { return i.second.expired(); });
+    }
+}
+bool select(const State &state, Override &out) noexcept try {
+    if (!enabled)
+        return false;
+    auto &d = db();
+    std::lock_guard guard(d.lock);
+    U uid = state.key & 0xffffff, slot = state.key >> 24;
+    auto it = d.actors.find(uid);
+    if (it == d.actors.end())
+        return false;
+    auto &a = *it->second;
+    if (a.model->status != 1)
+        return false;
+    const auto &m = a.model->mesh;
+    if (!state.ib.BufferLocation ||
+        state.ib.Format != (m.indexWidth == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT))
+        return false;
+    U index = ~0u;
+    for (U i = 0; i < m.buffers.size(); ++i)
+        if (state.ib.SizeInBytes == m.buffers[i].indexBytes) {
+            if (index != ~0u)
+                return false;
+            index = i;
+        }
+    if (index == ~0u)
+        return false;
+    const auto &limits = m.buffers[index].maxDraws;
+    auto limit = limits.find(slot);
+    if (limit == limits.end())
+        return false;
+    auto &b = a.slots[slot];
+    // The high byte of the root constant identifies the material for the
+    // entire indirect batch. Bound it by this LOD stream's submesh counts.
+    if (state.drawCount > limit->second) {
+        b.failure = "indirect count exceeds slot: " + std::to_string(state.drawCount) + "/" +
+                    std::to_string(limit->second);
+        ++d.misses;
+        return false;
+    }
+    auto &address = a.addresses[index];
+    if (address && address != state.ib.BufferLocation) {
+        // Do not carry an active effect over to an unrelated allocation with
+        // the same component index and byte count during a model replacement.
+        if (b.active) {
+            b.failure = "changed index buffer";
+            ++d.misses;
+            return false;
+        }
+        b.plans.clear();
+        b.failure.clear();
+    }
+    address = state.ib.BufferLocation;
+    Effect *fx{};
+    if (b.active) {
+        auto e = d.effects.find(b.active);
+        if (e != d.effects.end() && e->second.actor == it->second)
+            fx = &e->second;
+    }
+    bool cover = fx && fx->hidden >= 1.f;
+    if (!d.commands)
+        d.firstDraw = frame.load();
+    ++d.commands;
+    auto plan = pipeline(state.pso);
+    if (!plan || plan->root.Get() != state.root || plan->targets != state.rt) {
+        ++d.misses;
+        b.failure = "unrecognized graphics pipeline";
+        return cover;
+    }
+    auto f = frame.load();
+    auto pass = std::find_if(b.plans.begin(), b.plans.end(), [&](const Pass &p) { return p.plan == plan; });
+    if (pass == b.plans.end()) {
+        if (b.plans.size() >= 64) {
+            b.failure = "too many pipelines";
+            return cover;
+        }
+        b.plans.push_back({plan, f});
+        b.changed = f;
+    } else {
+        pass->seen = f;
+    }
+    if (!plan->requested.exchange(true)) {
+        if (d.jobs.empty())
+            d.firstNew = f;
+        plan->requestedAt = f;
+        if (!d.firstPipeline || plan->observedAt < d.firstPipeline)
+            d.firstPipeline = plan->observedAt;
+        d.jobs.push_back(plan);
+        d.lastNew = f;
+    }
+    if (!fx || fx->hidden <= 0)
+        return false;
+    if (cover) {
+        ++d.suppressed;
+        return true;
+    }
+    // A new LOD or light can submit an unseen pass during playback. A missing
+    // PSO is not a request to discard one draw. Keep the slot at its source
+    // visibility until all recent passes are usable. Latch that decision for
+    // the frame, even if the compiler finishes between depth and color.
+    if (b.decisionFrame != f) {
+        b.decisionFrame = f;
+        b.pending = std::any_of(b.plans.begin(), b.plans.end(),
+                                [&](const Pass &p) { return f - p.seen < 8 && p.plan->status != 1; });
+    }
+    if (plan->status != 1 || !fx->constants) {
+        ++d.late;
+        b.pending = true;
+    }
+    if (b.pending) {
+        ++d.held;
+        return fx->concealed;
+    }
+    auto &possible = fx->slot->buffers;
+    if (std::find(possible.begin(), possible.end(), index) == possible.end()) {
+        ++d.misses;
+        b.failure = "slot does not reference active vertex stream";
+        return fx->concealed;
+    }
+    fx->concealed = false;
+    out.pso = plan->derived.Get();
+    out.slot = plan->slot;
+    out.extra[0] = a.model->gpu[index].view;
+    out.extra[1] = {fx->constants->view.BufferLocation + 32ull * fx->index, 32, 0};
+    if (!d.hits)
+        d.firstHit = f;
+    ++d.hits;
+    d.lastHit = f;
+    return true;
+} catch (...) {
+    return false;
+}
+
+namespace {
+std::shared_ptr<Subject> watch(U uid, const std::string &path) {
+    if (!uid || uid > 0xffffff || path.empty() || path.size() > 512 || !path.ends_with(".mesh") ||
+        path.find("..") != path.npos || path.find(':') != path.npos || path.front() == '/' ||
+        path.front() == '\\')
+        return {};
+    auto &d = db();
+    if (!d.firstSubject)
+        d.firstSubject = frame.load();
+    enabled = true;
+    auto i = d.actors.find(uid);
+    if (i != d.actors.end() && i->second->model->path == path) {
+        i->second->touched = frame.load();
+        return i->second;
+    }
+    drop(uid);
+    if (d.actors.size() >= 512)
+        return {};
+    auto a = std::make_shared<Subject>();
+    auto &weak = d.models[path];
+    a->model = weak.lock();
+    if (!a->model) {
+        auto m = std::make_shared<Model>();
+        m->path = path;
+        weak = m;
+        a->model = m;
+        d.assets.push_back(m);
+    }
+    a->touched = frame.load();
+    d.actors[uid] = a;
+    ++watched[uid & 8191];
+    return a;
+}
+int bind(lua_State *L) {
+    U uid = U(luaL_checkinteger(L, 1));
+    auto *path = luaL_checkstring(L, 2);
+    auto *name = luaL_optstring(L, 3, nullptr);
+    auto &d = db();
+    std::lock_guard g(d.lock);
+    auto a = watch(uid, path);
+    if (!a)
+        return 0;
+    if (!name) {
+        lua_pushboolean(L, true);
+        return 1;
+    }
+    auto token = ++d.serial;
+    auto &e = d.effects[token];
+    e.actor = a;
+    e.name = name;
+    e.uid = uid;
+    lua_pushinteger(L, token);
+    return 1;
+}
+int failure(lua_State *L, const std::string &why) {
+    lua_pushstring(L, "failed");
+    lua_pushstring(L, why.c_str());
+    return 2;
+}
+int poll(lua_State *L) {
+    U token = U(luaL_checkinteger(L, 1));
+    auto &d = db();
+    std::lock_guard g(d.lock);
+    auto it = d.effects.find(token);
+    if (it == d.effects.end())
+        return failure(L, "expired binding");
+    auto &e = it->second;
+    auto s = locate(token, e);
+    auto &m = *e.actor->model;
+    if (m.status == -1)
+        return failure(L, m.error);
+    if (m.status == 0) {
+        lua_pushstring(L, "loading");
+        return 1;
+    }
+    if (!s)
+        return failure(L, "missing mesh slot or expired subject");
+    auto &b = e.actor->slots[s->material];
+    if (b.active != token)
+        return failure(L, "slot ownership changed");
+    if (!b.failure.empty())
+        return failure(L, b.failure);
+    bool ready = frame - b.changed >= 3;
+    bool color = false, forward = false, depth = false;
+    auto now = frame.load();
+    bool screen = false;
+    for (auto &[p, seen] : b.plans) {
+        // Do not wait on a retired LOD or a sun shadow when the camera has
+        // never submitted this part. Keep its binding for later discovery.
+        if (now - seen >= 8)
+            continue;
+        auto status = p->status.load();
+        if (status < 0)
+            return failure(L, p->failure);
+        if ((status == 0 || !p->depthOnly) && (p->role == 1 || p->role == 2))
+            screen = true;
+        if (status != 1) {
+            ready = false;
+            continue;
+        }
+        if (p->depthOnly || p->role == 3) {
+            if (p->depth != DXGI_FORMAT_D32_FLOAT)
+                depth = true;
+        } else if (p->role == 2)
+            forward = true;
+        else if (p->role == 1)
+            color = true;
+    }
+    // Alpha-blended draws often have no depth pass. Shadow submission is
+    // conditional on the light and can disappear while a mesh is occluded.
+    // A hidden slot can only be discovered once Lua arms suppression and
+    // enables submission. Let it see several presents before deciding the
+    // current LOD has no screen draw. Keep its binding and group clock live.
+    bool unseen = !screen && now - e.mappedAt >= 8;
+    if (unseen)
+        ++d.unseen;
+    ready = ready && (forward || (color && depth));
+    lua_pushstring(L, ready ? "ready" : unseen ? "unseen" : "mapped");
+    for (auto v : s->bounds)
+        lua_pushnumber(L, v);
+    lua_pushboolean(L, forward && !color);
+    return 8;
+}
+int set(lua_State *L) {
+    U token = U(luaL_checkinteger(L, 1));
+    float hidden = float(luaL_checknumber(L, 2));
+    int style = int(luaL_checkinteger(L, 3));
+    if (!std::isfinite(hidden) || hidden < 0 || hidden > 1 || style < 1 || style > 3)
+        return 0;
+    std::array<float, 8> p{};
+    if (hidden > 0 && hidden < 1) {
+        for (int k = 0; k < 6; ++k) {
+            p[k] = float(luaL_checknumber(L, 4 + k));
+            if (!std::isfinite(p[k]))
+                return 0;
+        }
+        float height = std::max(.00001f, p[4] - p[1]), scale = std::max({height, p[3] - p[0], p[5] - p[2]});
+        p[6] = p[1];
+        p[7] = 1 / height;
+        for (int k = 0; k < 3; ++k)
+            p[k] = (p[k] + p[k + 3]) * .5f;
+        p[3] = 1 / scale;
+        p[4] = float(style);
+        p[5] = 0;
+    }
+    auto &d = db();
+    std::lock_guard g(d.lock);
+    auto it = d.effects.find(token);
+    if (it == d.effects.end())
+        return 0;
+    auto &e = it->second;
+    if (!locate(token, e))
+        return 0;
+    auto &binding = e.actor->slots[e.slot->material];
+    if (binding.active != token || !binding.failure.empty())
+        return 0;
+    if (hidden > 0 && hidden < 1) {
+        if (!e.constants || e.parameter != p) {
+            // All members of a transition have the same reference box and style.
+            // Use one immutable upload instead of allocating on every slot.
+            auto &weak = d.ramps[p];
+            auto buffer = weak.lock();
+            if (!buffer) {
+                std::vector<std::array<float, 8>> data(1025, p);
+                for (size_t i = 0; i < data.size(); ++i)
+                    data[i][5] = float(i) / 1024;
+                buffer = std::make_shared<Buffer>(upload(data.data(), data.size() * 32, 0));
+                weak = buffer;
+            }
+            release(e.constants);
+            e.constants = std::move(buffer);
+            e.parameter = p;
+        }
+        e.index = std::clamp(U((1 - hidden) * 1024 + .5f), 1u, 1023u);
+    }
+    if (hidden == 0.f || hidden == 1.f)
+        e.concealed = hidden == 1.f;
+    e.hidden = hidden;
+    lua_pushboolean(L, true);
+    return 1;
+}
+int unbind(lua_State *L) {
+    U token = U(luaL_checkinteger(L, 1));
+    auto &d = db();
+    std::lock_guard g(d.lock);
+    auto it = d.effects.find(token);
+    if (it != d.effects.end()) {
+        auto &e = it->second;
+        if (e.slot) {
+            auto &b = e.actor->slots[e.slot->material];
+            if (b.active == token)
+                b.active = 0;
+        }
+        release(e.constants);
+        d.effects.erase(it);
+    }
+    return 0;
+}
+int stats(lua_State *L) {
+    auto &d = db();
+    std::lock_guard g(d.lock);
+    lua_createtable(L, 0, 32);
+    auto field = [&](const char *k, V value) {
+        lua_pushinteger(L, value);
+        lua_setfield(L, -2, k);
+    };
+    field("subjects", d.actors.size());
+    field("effects", d.effects.size());
+    field("commands", d.commands);
+    field("ready", d.compiled);
+    field("rejected", d.rejected);
+    field("pending", d.jobs.size() + d.linking);
+    field("hits", d.hits);
+    field("suppressed", d.suppressed);
+    field("misses", d.misses);
+    field("late", d.late);
+    field("held", d.held);
+    field("unseen", d.unseen);
+    field("lastHit", d.lastHit);
+    field("firstSubject", d.firstSubject);
+    field("firstPipeline", d.firstPipeline);
+    field("firstDraw", d.firstDraw);
+    field("firstHit", d.firstHit);
+    field("batches", d.batches);
+    field("firstBatch", d.firstBatch);
+    field("firstBatchDone", d.firstReady);
+    field("maxQueueFrames", d.maxQueueFrames);
+    field("sessionsReused", d.times.sessionsReused);
+    field("cachedStages", d.times.cachedStages);
+    field("inputUs", d.times.inputUs);
+    field("verifyUs", d.times.verifyUs);
+    field("launchUs", d.times.launchUs);
+    field("workerUs", d.times.workerUs);
+    field("outputUs", d.times.outputUs);
+    field("driverUs", d.times.driverUs);
+    field("maxDriverUs", d.times.maxDriverUs);
+    field("frame", frame.load());
+    field("retired", d.retired.size());
+    return 1;
+}
+template <int (*fn)(lua_State *)> int call(lua_State *L) noexcept {
+    try {
+        return fn(L);
+    } catch (const std::exception &e) {
+        warn(e.what());
+    } catch (...) {
+        warn("draw callback failed");
+    }
+    return 0;
+}
+} // namespace
+extern "C" __declspec(dllexport) int luaopen_avm_wilds_draw(lua_State *L) {
+    static const luaL_Reg api[] = {{"bind", call<bind>},
+                                   {"poll", call<poll>},
+                                   {"apply", call<set>},
+                                   {"release", call<unbind>},
+                                   {"stats", call<stats>},
+                                   {"clear",
+                                    [](lua_State *) {
+                                        reset();
+                                        return 0;
+                                    }},
+                                   {nullptr, nullptr}};
+    luaL_newlib(L, api);
+    client = true;
+    return 1;
+}
+} // namespace avm_draw

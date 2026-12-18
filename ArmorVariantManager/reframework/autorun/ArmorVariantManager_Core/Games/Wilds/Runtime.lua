@@ -13,9 +13,9 @@ function Runtime.new(config, callbacks)
     local game_object = runtime.scene_object.game_object
     runtime.equipment = Equipment.new(game_object, config, Actors.preview_names)
     runtime.meshes = Meshes.new(game_object, function(name) return sdk.find_type_definition(name) end)
-    runtime.materials = Materials.new(runtime.meshes, game_object, callbacks.call)
+    runtime.materials = Materials.new(runtime.meshes, game_object, callbacks.call, callbacks.notice_armor)
     runtime.capture = Capture.new(runtime.meshes, runtime.equipment, callbacks.call)
-    runtime.part_view = require("ArmorVariantManager_Core.Games.Wilds.PartView").new(runtime)
+    runtime.part_view = require("ArmorVariantManager_Core.Games.Wilds.PartView").new(runtime, callbacks.notice_armor)
     runtime.find_preset = require("ArmorVariantManager_Core.Games.Wilds.Finder").new(
         runtime.meshes, runtime.equipment, {fs = fs, load = require("ArmorVariantManager_Core.Config.Store").load})
     runtime.actors = Actors.new(config, runtime.scene_object, runtime.equipment, runtime.meshes, callbacks.reset)

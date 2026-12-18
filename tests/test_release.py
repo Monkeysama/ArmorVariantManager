@@ -3,6 +3,7 @@ from pathlib import Path
 from contextlib import ExitStack, contextmanager, redirect_stdout
 import io
 import base64
+import hashlib
 import json
 import os
 import shutil
@@ -79,6 +80,16 @@ def release_inputs(root):
         path.write_bytes(name.encode())
     (paths["RISE_DISSOLVE_ASSETS"] / "LICENSE.txt").write_text("World dissolve credit", encoding="utf-8")
     with ExitStack() as stack:
+        shaders = [root / "source" / p.relative_to(release.PROJECT) for p in release.WILDS_DRAW]
+        for source in shaders:
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_bytes(source.name.encode())
+        files = {p.name: p for p in shaders}
+        for consumer, dependency in (("AVM_WildsDrawWorker.exe", "DxcRuntime.zst"),
+                                     ("AVM_WildsDraw.dll", "AVM_WildsDrawWorker.exe")):
+            files[consumer].write_bytes(hashlib.sha256(files[dependency].read_bytes()).hexdigest().encode())
+        stack.enter_context(patch.object(release, "WILDS_DRAW", shaders))
+        stack.enter_context(patch.object(release, "PROJECT", root / "source"))
         stack.enter_context(patch.object(release, "RISE_DISSOLVE_FILES", sample_frames))
         for name, path in paths.items():
             stack.enter_context(patch.object(release, name, path))
@@ -95,6 +106,8 @@ class ReleaseTests(unittest.TestCase):
                         for path in release.reff_files())
         if game in ("universal", "wilds"):
             expected.add("reframework/plugins/" + release.PORTRAIT_DLL.name)
+            expected.update(p.relative_to(release.PROJECT).as_posix()
+                            for p in release.WILDS_DRAW)
             expected.update("natives/STM/ArmorVariantManager/Portrait/" + name for name in release.PORTRAIT_FILES)
         if game in ("universal", "rise"):
             expected.add(release.RISE_CUTOUT_PATH.as_posix())
@@ -105,7 +118,7 @@ class ReleaseTests(unittest.TestCase):
         page = (directory / 'reframework/reff/plugins/monkeysama.avm/ui/dist/index.html').read_text(encoding='utf-8')
         self.assertIn('name="avm-notices"', page)
         self.assertIn('Copyright REFF', page)
-        self.assertEqual('World dissolve credit' in page, game != 'wilds')
+        self.assertIn('World dissolve credit', page)
         self.assertIn('LICENSE', page)
         self.assertNotIn('HTML comment', page)
         for path in directory.rglob('*'):
@@ -147,11 +160,19 @@ class ReleaseTests(unittest.TestCase):
                     self.assert_inventory(out / "ArmorVariantManager_v1.2.3", out / "差分管理器_v1.2.3.zip", "universal")
                     self.assertEqual(len(list(out.iterdir())), 2)
 
+    def test_wilds_rejects_unpaired_worker_or_runtime(self):
+        for name in ("AVM_WildsDrawWorker.exe", "DxcRuntime.zst"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
+                with release_inputs(Path(temporary)):
+                    next(p for p in release.WILDS_DRAW if p.name == name).write_bytes(b"stale")
+                    with self.assertRaisesRegex(RuntimeError, "Mismatched Wilds release inputs"):
+                        release.ensure_inputs()
+
     def test_rise_does_not_require_any_wilds_native_input(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             with release_inputs(root):
-                dependencies = [release.PORTRAIT_DLL, release.NATIVE_LICENSES,
+                dependencies = [*release.WILDS_DRAW, release.PORTRAIT_DLL, release.NATIVE_LICENSES,
                                 *(release.PORTRAIT_ASSETS / name for name in release.PORTRAIT_FILES)]
                 for path in dependencies:
                     with self.subTest(path=path.name):

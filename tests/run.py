@@ -19,6 +19,7 @@ DEFAULT_TESTS = (
     "tests/reff_settings.lua",
     "tests/reff_help.lua",
     "tests/wilds_hp.lua",
+    "tests/wilds_draw.lua",
     "tests/portrait_service.lua",
     "tests/portrait_preview_regression.lua",
     "tests/portrait_camera_settings_regression.lua",

@@ -1,3 +1,4 @@
+local Styles = require("ArmorVariantManager_Core.Config.DissolveStyles")
 local Settings = {}
 
 -- 创建游戏自己的全局默认值，不改写旧字段名称。
@@ -11,6 +12,8 @@ function Settings.new()
         new_ui_enabled = true,
         new_ui_key = 0x24,
         auto_set_selected_preset_as_default = true,
+        dissolve_mode = "original",
+        dissolve_style = Styles.default,
         ui_dissolve_enabled = true,
         ui_dissolve_time = 1.0
     }
@@ -30,6 +33,8 @@ function Settings.apply(global_config, loaded)
         global_config.auto_set_selected_preset_as_default = loaded.auto_set_selected_preset_as_default == true
     end
     if loaded.ui_dissolve_enabled ~= nil then global_config.ui_dissolve_enabled = loaded.ui_dissolve_enabled == true end
+    global_config.dissolve_mode = loaded.dissolve_mode == "universal" and "universal" or "original"
+    global_config.dissolve_style = Styles.indices[loaded.dissolve_style] and loaded.dissolve_style or Styles.default
     if tonumber(loaded.ui_dissolve_time) then global_config.ui_dissolve_time = tonumber(loaded.ui_dissolve_time) end
 end
 

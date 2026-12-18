@@ -59,9 +59,52 @@ function Dissolve.new(deps)
     local core = deps.core or Core.new({valid=deps.valid_mesh})
     local self = { core = core }
     local transitions, last_targets = {}, {}
+    local function universal_selected()
+        return deps.config ~= nil and deps.config.dissolve_mode == "universal"
+    end
+    local universal = universal_selected()
+    local draw = deps.draw
+    self.draw = draw
+    function self.notice_armor(mesh)
+        if draw and universal_selected() and deps.config.dissolve_style ~= "plain" then draw.notice(mesh) end
+    end
+    function self.notice_group(group,runtime)
+        if draw and universal_selected() and group and deps.config.dissolve_style ~= "plain" then
+            draw.armor(runtime.actors.local_player(), runtime, true)
+        end
+    end
+    function self.notice_character(character, runtime)
+        if draw and universal_selected() and deps.config.dissolve_style ~= "plain" then
+            draw.armor(character, runtime)
+        end
+    end
+    local in_use
+    local queue = deps.render_queue and require("ArmorVariantManager_Core.Games.Wilds.DissolveQueue").new(deps.valid_mesh)
+    local function defer()
+        return queue and not queue.executing and (universal or universal_selected() or queue.pending())
+    end
+    local function finish(matches)
+        if defer() then
+            if queue.pending() or core:busy() then queue.push(function() core:finish_all(matches) end) end
+            return true
+        end
+        return core:finish_all(matches)
+    end
+
+    function self.sync_mode()
+        local selected = universal_selected()
+        if selected == universal then return true end
+        if defer() then queue.push(self.sync_mode); return true end
+        local ok, reason = core:finish_all()
+        if ok then
+            if draw and universal then draw.clear() end
+            universal = selected
+        end
+        return ok, reason
+    end
 
     local function finish_character(key, conditions_only)
-        core:finish_all(function(a) return a.owner == key and (not conditions_only or not a.ui) end)
+        finish(function(a) return a.owner == key and (not conditions_only or not a.ui) end)
     end
 
     -- 首次应用只记下生效目标，不溶解。
@@ -108,8 +151,18 @@ function Dissolve.new(deps)
 
     -- 在指定过渡下执行一次写入，之后恢复为瞬间开关。
     function self.with(settings, fn, ...)
-        core:use(settings)
+        -- 两种模式共用同一份活动表。旧写入归还失败时保留收尾，下一帧重试。
+        if universal ~= universal_selected() and not self.sync_mode() then settings = nil end
+        local driver
+        if universal and settings and settings.duration > 0 then
+            settings.style = settings.style or deps.config.dissolve_style or "silver"
+            if settings.style ~= "plain" then driver = draw end
+        end
+        local previous = in_use
+        in_use = settings
+        core:use(settings, universal and "Dissolve" or nil, driver)
         local ok, result = pcall(fn, ...)
+        in_use = previous
         core:use(nil)
         if not ok then error(result, 0) end
         return result
@@ -129,6 +182,27 @@ function Dissolve.new(deps)
 
     -- 显隐读写入口：动画期间读取返回目标值，写入经过当前选定的过渡。
     function self.call(object, method, ...)
+        if defer() then
+            local material = method == "setMaterialsEnable" or method == "getMaterialsEnable"
+            if material or method == "set_Enabled" or method == "get_Enabled" then
+                local j, value = ...
+                local slot = material and j or -1
+                if method == "setMaterialsEnable" or method == "set_Enabled" then
+                    local want = value
+                    if not material then want = j end
+                    local settings = in_use
+                    if settings or queue.pending() or core:is_animating(object) or (material and core:is_animating(object,j)) then
+                        queue.write(object, slot, want, function()
+                            if material then self.with(settings, self.call, object, method, j, want)
+                            else self.with(settings, self.call, object, method, want) end
+                        end)
+                        return
+                    end
+                end
+                local pending = queue.target(object,slot)
+                if pending ~= nil then return pending end
+            end
+        end
         if method == "getMaterialsEnable" then
             local target = core:material_target(object, ...)
             if target ~= nil then return target end
@@ -148,30 +222,68 @@ function Dissolve.new(deps)
     -- 界面上的勾选：防具按界面设置溶解，编辑武器时瞬间切换。
     function self.ui_call(object, method, ...)
         if method == "setMaterialsEnable" or method == "set_Enabled" then
-            local settings = not (deps.weapon_mode and deps.weapon_mode()) and self.settings_for(deps.actor_key and deps.actor_key(), true) or nil
+            local settings
+            if not (deps.weapon_mode and deps.weapon_mode()) then
+                local key, equipment
+                -- Mode changes commit on the render queue. A click in that
+                -- same tick already needs the new mode's equipment identity.
+                if deps.actor_key then key, equipment = deps.actor_key(universal_selected()) end
+                settings = self.settings_for(key, true)
+                if settings then settings.equipment = equipment end
+            end
             return self.with(settings, self.call, object, method, ...)
         end
         return self.call(object, method, ...)
     end
 
-    function self.update() core:update() end
+    function self.update()
+        if defer() then return end
+        if universal and draw then draw.prepare() end
+        if universal == universal_selected() then core:update() else self.sync_mode() end
+    end
+
+    function self.render_update()
+        if queue and (universal or universal_selected() or queue.pending()) then
+            queue.flush(self.update)
+        end
+    end
 
     -- 每帧按实际处理的角色收敛，离场角色的过渡记录随之清除。
     function self.retain(seen)
         local function has_armor(key) return seen[key] and seen[key].armor end
-        core:finish_all(function(a) return a.owner and not has_armor(a.owner) end)
+        local checked, actor, equipment
+        finish(function(a)
+            if not a.owner or has_armor(a.owner) then return false end
+            -- 未建立预设的原版防具也能在面板中勾选。只让原角色穿着同一件防具时继续。
+            if a.equipment and seen[a.owner] then
+                if not checked then actor, equipment = deps.actor_key(true); checked = true end
+                return actor ~= a.owner or equipment ~= a.equipment
+            end
+            return true
+        end)
         for key in pairs(last_targets) do
             if not has_armor(key) then last_targets[key], transitions[key] = nil, nil end
         end
     end
 
     function self.reset()
-        core:abandon()
+        -- 快速旅行和菜单过渡可能保留原网格。通用模式只归还仍属于原资源的槽。
+        if universal then finish() else core:abandon() end
+        if draw then
+            if queue and queue.pending() then queue.push(draw.clear) else draw.clear() end
+        end
+
+
         transitions, last_targets = {}, {}
     end
 
-    function self.finish() return core:finish_all() end
-    function self.finish_ui() return core:finish_all(function(a) return a.ui end) end
+    function self.finish()
+        if queue then queue.flush(function() end) end
+        local ok, reason = core:finish_all()
+        if draw then draw.clear() end
+        return ok, reason
+    end
+    function self.finish_ui() return finish(function(a) return a.ui end) end
 
     return self
 end
