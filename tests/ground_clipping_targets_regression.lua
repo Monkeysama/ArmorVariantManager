@@ -107,6 +107,7 @@ sdk = {
             get_runtime_type = function() return type_name end,
             get_method = function(_, name)
                 return { name = name, type_name = type_name, call = function(_, target, arg)
+                    if name == "get_Valid" then return not target.invalid end
                     if type_name == "via.Transform" then assert(name == "getJointByName" and (arg == "root" or arg == "COG")); return target.root end
                     assert(type_name == "via.Joint")
                     if name == "get_Position" then assert(not target.fail, "isolated joint failure"); return copy(target.position) end

@@ -309,13 +309,17 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
             local is_valid = false
             -- 角色包装对象可能已随场景销毁；safe_get_game_object 失败时立即丢弃该条目，
             -- 避免之后每帧都对死对象重复 invoke。
-            local game_obj = data.char and safe_get_game_object(data.char, "character_cache_validate") or nil
-            if game_obj then
+            local fresh = current_time - data.last_seen <= cache_ttl
+            local game_obj = fresh and not seen_objs[key] and data.char
+                and safe_get_game_object(data.char, "character_cache_validate") or nil
+            if fresh and seen_objs[key] then
+                is_valid = true
+            elseif game_obj then
                 -- 检查角色是否被游戏原生隐藏
                 local draw_status, is_draw = pcall(function() return game_obj:call("get_Draw") end)
-                is_valid = not (draw_status and is_draw == false)
+                is_valid = draw_status and is_draw ~= false
             end
-            if is_valid and (current_time - data.last_seen <= cache_ttl) then
+            if is_valid then
                 -- 如果 PlayerManager 还没包含这个对象，则添加
                 if not seen_objs[key] then
                     table.insert(chars, data.char)
@@ -379,7 +383,8 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         else
             -- 如果当前没找到角色，但在宽限期内，且上一个角色仍然有效，则返回上一个角色
             if last_valid_local_player and (current_time - last_valid_local_player_time <= PLAYER_PERSISTENCE_TIME) then
-                if sdk.is_managed_object(last_valid_local_player) then
+                if sdk.is_managed_object(last_valid_local_player)
+                    and safe_get_game_object(last_valid_local_player, "local_player_grace") then
                     char = last_valid_local_player
                 else
                     -- 如果对象已失效，立即清除记录

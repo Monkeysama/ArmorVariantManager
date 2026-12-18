@@ -59,13 +59,20 @@ function GroundClippingFix.new(deps)
         return character, transform, object
     end
 
+    -- 托管引用和地址可能在骨架卸载后继续存在。访问骨骼前检查原生有效性。
+    local function root_joint(transform)
+        if not call(transform, "via.Component", "get_Valid") then return nil end
+        local root = call(transform, "via.Transform", "getJointByName", "root")
+        if root and call(root, "via.Joint", "get_Valid") then return root end
+    end
+
     local function restore(entry)
         local applied = entry.applied
         entry.applied = nil
         if not applied then return end
         local _, transform = resolve(entry)
         if not transform then return end
-        local root = call(transform, "via.Transform", "getJointByName", "root")
+        local root = root_joint(transform)
         if not root or root:get_address() ~= applied.joint then return end
         if applied.written and same_position(call(root, "via.Joint", "get_LocalPosition"), applied.written) then
             call(root, "via.Joint", "set_LocalPosition", applied.base)
@@ -97,7 +104,7 @@ function GroundClippingFix.new(deps)
             current.key = "heel_riding"
             return
         end
-        local root = call(transform, "via.Transform", "getJointByName", "root")
+        local root = root_joint(transform)
         if not root then current.key = "heel_no_root"; return end
         local base = copy_position(call(root, "via.Joint", "get_LocalPosition"))
         local position = copy_position(call(root, "via.Joint", "get_Position"))

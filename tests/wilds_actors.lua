@@ -28,6 +28,7 @@ env.sdk = {
         if name:sub(1, 4) == "app." then return nil end
         return { get_method = function(_, method)
             return { call = function(_, object, ...)
+                if method == "get_Valid" then return not object.destroyed end
                 if name == "via.Component" then
                     object_reads = object_reads + 1
                     if object.dead then error("destroyed component") end
@@ -109,6 +110,15 @@ assert(not actors.guard:update())
 assert(actors.tick() and resets == 1)
 
 local dead = actor("Pl003_00", "ch03_dead")
+dead.destroyed = true
+local reads = object_reads
+assert(not objects.game_object(dead) and object_reads == reads, "Do not invoke a detached component")
+dead.destroyed = false
+dead.go.destroyed = true
+objects.clear()
+assert(not objects.game_object(dead), "Ignore a destroyed owner even if its wrapper remains")
+objects.clear()
+dead.go.destroyed = false
 dead.dead = true
 local before = object_reads
 assert(objects.game_object(dead) == nil and object_reads == before + 1)

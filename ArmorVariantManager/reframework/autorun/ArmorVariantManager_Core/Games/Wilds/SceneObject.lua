@@ -2,7 +2,15 @@ local SceneObject = {}
 
 -- 每个运行实例独立记录失效对象；场景清理时解除冷却。
 function SceneObject.new()
-    local get_game_object_method = sdk.find_type_definition("via.Component"):get_method("get_GameObject")
+    local component_type = sdk.find_type_definition("via.Component")
+    local get_game_object_method = component_type:get_method("get_GameObject")
+    local valid_component = component_type:get_method("get_Valid")
+    local valid_object = sdk.find_type_definition("via.GameObject"):get_method("get_Valid")
+    local function valid(method, object)
+        if not method then return true end
+        local ok, result = pcall(method.call, method, object)
+        return ok and result == true
+    end
     -- 已确认销毁的托管包装对象 -> 下次允许再探测的时间。
     -- 目的：REFramework 的 invoke 层在抛异常前一定会写日志，日志无法被 pcall 抑制，
     -- 因此唯一有效的降噪手段是"不重复探测"。确认死掉的对象在 DEAD_OBJECT_RETRY_INTERVAL
@@ -42,8 +50,12 @@ function SceneObject.new()
     --   2. 首次判定失败即登记该对象，1 秒内不重复探测。
     -- origin 参数保留用于调用点自描述（当前不参与逻辑）。
     local function safe_get_game_object(component, origin)
-        if not component then return nil end
+        if not component or not sdk.is_managed_object(component) then return nil end
         if is_marked_dead(component) then return nil end
+        if not valid(valid_component, component) then
+            mark_dead_object(component)
+            return nil
+        end
         local ok, obj
         if get_game_object_method then
             ok, obj = pcall(get_game_object_method.call, get_game_object_method, component)
@@ -54,7 +66,7 @@ function SceneObject.new()
             mark_dead_object(component)
             return nil
         end
-        if not sdk.is_managed_object(obj) then
+        if not sdk.is_managed_object(obj) or not valid(valid_object, obj) then
             mark_dead_object(component)
             return nil
         end

@@ -11,6 +11,19 @@ function RuntimeGuard.new(clear_runtime)
     local flow_type = sdk.find_type_definition("app.GameFlowManager")
     local loading_getter = flow_type and (flow_type:get_method("get_Loading") or flow_type:get_method("get_Loading()"))
 
+    -- 初始化影片和存档加载之前已经存在 via.Scene，此时 get_Loading 也可为 false。
+    -- 首个 TITLE 场景真正接手前不枚举 Transform，也不沿用启动期间的角色。
+    local current_scene = flow_type and flow_type:get_method("get_CurrentGameScene")
+    local previous_scene = flow_type and flow_type:get_method("get_OldGameScene")
+    local startup = current_scene and previous_scene
+    local TITLE, INVALID = 0, 9 -- app.cFieldSceneParam.SCENE_TYPE
+    local function initializing()
+        local flow = sdk.get_managed_singleton("app.GameFlowManager")
+        if not flow then return true end
+        local scene = current_scene:call(flow)
+        return scene == INVALID or (scene == TITLE and previous_scene:call(flow) == INVALID)
+    end
+
     -- 只在场景过渡期间或已有扫描批次中读取场景原生地址，避免正常帧重复查询。
     function guard:get_scene()
         if not scene_type then return nil, "" end
@@ -89,6 +102,11 @@ function RuntimeGuard.new(clear_runtime)
     function guard:update()
         -- 展示骨架只受场景安全门禁约束；任务列表暂停材质扫描时仍可保持视觉高度。
         self.scene_suspended = true
+        if startup then
+            local success, waiting = pcall(initializing)
+            if not success or waiting then self.suspended = true; return true end
+            startup = false
+        end
         local ok, loading = pcall(function()
             local manager = loading_getter and sdk.get_managed_singleton("app.GameFlowManager")
             return manager and loading_getter:call(manager) == true or false

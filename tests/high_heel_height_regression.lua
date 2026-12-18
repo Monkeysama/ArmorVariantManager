@@ -76,12 +76,13 @@ sdk = {
         reflected = reflected + 1
         return { get_method = function(_, name)
             return { type_name = type_name, name = name, call = function(_, object, ...)
+                if name == "get_Valid" then return not object.invalid end
                 if type_name == "via.Transform" then
                     assert(name == "getJointByName" and object == transform and (...) == "root")
                     return root
                 end
                 assert(type_name == "via.Joint" and object == root)
-                if name == "get_LocalPosition" then return copy(root.position) end
+                if name == "get_LocalPosition" then assert(not root.invalid); return copy(root.position) end
                 if name == "get_Position" then
                     if fail_position then error("mock native failure") end
                     local p = root.position
@@ -153,7 +154,7 @@ for frame = 1, 1000 do
     near(root.position.y, 2 + frame / 1000 + 0.1, "No accumulation or duplicate callback")
 end
 run("pre"); near(root.position.y, 3)
-assert(reflected == 6, "Native methods and hunter hook should be resolved once")
+assert(reflected == 8, "Native methods and hunter hook should be resolved once")
 configs.armor_a.high_heel_height.height_cm = 25
 api.settings_changed(); run("post"); near(root.position.y, 3.25)
 configs.armor_a.high_heel_height.enabled = false
@@ -179,6 +180,9 @@ skeleton(200, 201); run("pre"); near(root.position.y, 2, "Never restore old scen
 run("post"); near(root.position.y, 2.25)
 root = { id = 202, position = { x = 4, y = 5, z = 6 }, get_address = function(self) return self.id end }
 run("pre"); near(root.position.y, 5, "Joint address change must not restore old joint")
+root.invalid = true
+run("post"); near(root.position.y, 5, "A detached root may have a managed wrapper")
+root.invalid = nil
 body_id = "armor_b"; run("post"); near(root.position.y, 5)
 assert(api.get_status().key == "heel_disabled", "Missing equipment JSON disables correction")
 configs.armor_b = { ground_clipping_fix = { enabled = true, height_cm = -5 } }

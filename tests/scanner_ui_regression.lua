@@ -24,6 +24,26 @@ local sdk_mock = {
 }
 local guard_env = setmetatable({ sdk = sdk_mock }, { __index = _G })
 local guard_module = assert(loadfile("ArmorVariantManager/reframework/autorun/ArmorVariantManager_Core/Games/Wilds/RuntimeGuard.lua", "t", guard_env))()
+do
+    local current, old, reads = 9, 9, 0
+    local original = sdk_mock.find_type_definition
+    sdk_mock.find_type_definition = function(name)
+        if name~="app.GameFlowManager" then return original(name) end
+        return {get_method=function(_, key)
+            if key=="get_CurrentGameScene" then return {call=function() reads=reads+1;return current end} end
+            if key=="get_OldGameScene" then return {call=function() return old end} end
+            return loading_method
+        end}
+    end
+    local boot=guard_module.new(function() error("unexpected scene reset") end)
+    assert(boot:update() and boot.scene_suspended)
+    current=0
+    assert(boot:update() and boot.suspended, "logo must not start the transform scanner")
+    old=0
+    assert(not boot:update() and not boot.suspended)
+    assert(not boot:update() and reads==3, "do not poll startup state during gameplay")
+    sdk_mock.find_type_definition=original
+end
 local preserved = { keep = true }
 local env = setmetatable({
     scanner = { state = "IDLE", force_rescan = true, last_scan_time = 0 },
