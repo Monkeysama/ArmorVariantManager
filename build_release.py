@@ -23,22 +23,11 @@ SOURCE_REFRAMEWORK = PROJECT / "reframework"
 RELEASE_ROOT = ROOT / "release"
 AUTORUN_SOURCE = SOURCE_REFRAMEWORK / "autorun"
 WILDS_BIN = PROJECT / "reframework/autorun/ArmorVariantManager_Core/Games/Wilds/bin"
-WILDS_DRAW = [
-    PROJECT / "reframework/plugins/AVM_WildsDraw.dll",
-    *(WILDS_BIN / "Draw" / name for name in (
-        "AVM_WildsDrawWorker.exe", "DxcRuntime.zst", "NOTICES.txt")),
-]
-RISE_DISSOLVE_DIR = Path("natives/STM/ArmorVariantManager/Rise/Dissolve")
-RISE_DISSOLVE_ASSETS = PROJECT / RISE_DISSOLVE_DIR
-RISE_CUTOUT_PATH = Path("reframework/autorun/ArmorVariantManager_Core/Games/Rise/bin/AVM_RiseCutout.dll")
-RISE_CUTOUT_DLL = PROJECT / RISE_CUTOUT_PATH
-RISE_SHADER_PATCH_PATH = RISE_CUTOUT_PATH.with_name("DissolveMaterials.avmdelta")
-RISE_SHADER_PATCH = PROJECT / RISE_SHADER_PATCH_PATH
-RISE_CUTOUT_NOTICES = RISE_CUTOUT_DLL.with_name("THIRD_PARTY_NOTICES.txt")
-RISE_DISSOLVE_FILES = tuple(
-    f"{style}/mask_{frame:02d}.tex.28"
-    for style in ("amber", "silver", "ink") for frame in range(33)
-) + tuple(f"{style}/order.tex.28" for style in ("amber", "silver", "ink"))
+WILDS_DRAW = [SOURCE_REFRAMEWORK / "plugins/AVM_WildsDraw.dll", WILDS_BIN / "Draw/AVM_WildsDrawWorker.exe"]
+RISE_DRAW = [SOURCE_REFRAMEWORK / "plugins/AVM_RiseDraw.dll",
+             AUTORUN_SOURCE / "ArmorVariantManager_Core/Games/Rise/bin/Draw/AVM_RiseDrawWorker.exe"]
+DRAW_RUNTIME = [WILDS_BIN / "Draw" / name for name in ("DxcRuntime.zst", "NOTICES.txt")]
+DRAW_LICENSE = ROOT / "tools/rise_material/LICENSE.txt"
 PORTRAIT_DLL = SOURCE_REFRAMEWORK / "plugins" / "ArmorVariantManager_Portrait.dll"
 PORTRAIT_ASSETS = PROJECT / "natives" / "STM" / "ArmorVariantManager" / "Portrait"
 PORTRAIT_FILES = ("portrait_camera.pfb.18", "portrait_resources.user.3", "portrait.rtex.6")
@@ -197,25 +186,22 @@ def ensure_inputs(game: str = "universal") -> None:
     required = [AUTORUN_SOURCE / "ArmorVariantManager.lua", LICENSE,
                 REFF_PLUGIN / "manifest.json", REFF_PLUGIN / "ui" / "dist" / "index.html",
                 REFF_PLUGIN / "ui" / "dist" / "REFF-LICENSE.txt",
-                RISE_DISSOLVE_ASSETS / "LICENSE.txt", RISE_CUTOUT_NOTICES]
+                DRAW_LICENSE, NATIVE_LICENSES, *DRAW_RUNTIME]
     if game in ("universal", "wilds"):
-        required.extend([PORTRAIT_DLL, NATIVE_LICENSES, *WILDS_DRAW,
+        required.extend([PORTRAIT_DLL, *WILDS_DRAW,
                          *(PORTRAIT_ASSETS / name for name in PORTRAIT_FILES)])
     if game in ("universal", "rise"):
-        required.extend([RISE_CUTOUT_DLL, RISE_SHADER_PATCH])
-        required.extend(RISE_DISSOLVE_ASSETS / name for name in RISE_DISSOLVE_FILES)
+        required.extend(RISE_DRAW)
     missing = [str(path) for path in required if not path.exists()]
     if missing:
         raise RuntimeError("Missing release inputs:\n" + "\n".join(missing))
-    if game in ("universal", "wilds"):
-        # Each native consumer embeds the SHA-256 of its private dependency.
-        # Catch incomplete rebuilds before shipping a pair that fails at launch.
-        sources = {p.name: p for p in WILDS_DRAW}
-        for consumer, dependency in (("AVM_WildsDraw.dll", "AVM_WildsDrawWorker.exe"),
-                                     ("AVM_WildsDrawWorker.exe", "DxcRuntime.zst")):
-            expected = hashlib.sha256(sources[dependency].read_bytes()).hexdigest().encode("ascii")
-            if expected not in sources[consumer].read_bytes():
-                raise RuntimeError(f"Mismatched Wilds release inputs: {consumer} and {dependency}")
+    for title, files in (("Wilds", WILDS_DRAW), ("Rise", RISE_DRAW)):
+        if game in ("universal", title.lower()):
+            plugin, worker = files
+            for consumer, dependency in ((plugin, worker), (worker, DRAW_RUNTIME[0])):
+                expected = hashlib.sha256(dependency.read_bytes()).hexdigest().encode("ascii")
+                if expected not in consumer.read_bytes():
+                    raise RuntimeError(f"Mismatched {title} release inputs: {consumer.name} and {dependency.name}")
     assert_no_duplicate_scripts()
 
 
@@ -227,9 +213,7 @@ def reff_files() -> list[Path]:
 def plugin_notices(game: str) -> str:
     manifest = json.loads((REFF_PLUGIN / "manifest.json").read_text(encoding="utf-8"))
     web_license = (REFF_PLUGIN / manifest["ui"]["entry"]).parent / "REFF-LICENSE.txt"
-    paths = [LICENSE, web_license, RISE_DISSOLVE_ASSETS / "LICENSE.txt", RISE_CUTOUT_NOTICES]
-    if game != "rise":
-        paths.append(NATIVE_LICENSES)
+    paths = [LICENSE, web_license, DRAW_LICENSE, NATIVE_LICENSES]
     return "\n\n".join(path.read_text(encoding="utf-8").strip() for path in paths)
 
 
@@ -254,6 +238,18 @@ def copy_reff_plugin(destination: Path, game: str = "universal", version: str | 
         else:
             shutil.copy2(source, output)
     subprocess.run(["node", str(ROOT / "web/scripts/strip-release-comments.mjs"), str(target)], check=True)
+
+
+def draw_files(game: str):
+    # A universal installation carries the pinned compiler and license once.
+    # A standalone Rise package can run with just its own plugin directory.
+    for target, files in (("wilds", WILDS_DRAW), ("rise", RISE_DRAW)):
+        if game in ("universal", target):
+            for source in files:
+                yield source, source.relative_to(PROJECT)
+    folder = (RISE_DRAW if game == "rise" else WILDS_DRAW)[1].parent.relative_to(PROJECT)
+    for source in DRAW_RUNTIME:
+        yield source, folder / source.name
 
 
 def copy_native_plugins(destination: Path, game: str = "universal") -> None:
@@ -318,7 +314,7 @@ def verify_release(release_directory: Path, game: str = "universal") -> None:
         release_directory / "reframework" / "autorun" / "ArmorVariantManager_Core" / "UI" / "VariantManagerUI.lua",
     ]
     if game == "rise":
-        forbidden.append(release_directory / "reframework" / "plugins")
+        forbidden.extend(release_directory / "reframework/plugins" / item.name for item in (PORTRAIT_DLL, WILDS_DRAW[0]))
     present = [str(path) for path in forbidden if path.exists()]
     if present:
         raise RuntimeError("Release verification failed: development content found:\n" + "\n".join(present))
@@ -329,24 +325,11 @@ def verify_release(release_directory: Path, game: str = "universal") -> None:
     if game in ("universal", "wilds"):
         expected.add("reframework/plugins/" + PORTRAIT_DLL.name)
         expected.update("natives/STM/ArmorVariantManager/Portrait/" + name for name in PORTRAIT_FILES)
-        for source in WILDS_DRAW:
-            relative = source.relative_to(PROJECT)
-            expected.add(relative.as_posix())
-            target = release_directory / relative
-            if not target.is_file() or target.read_bytes() != source.read_bytes():
-                raise RuntimeError(f"Release verification failed: missing or changed Wilds file: {relative}")
-    if game in ("universal", "rise"):
-        for relative, source in ((RISE_CUTOUT_PATH, RISE_CUTOUT_DLL), (RISE_SHADER_PATCH_PATH, RISE_SHADER_PATCH)):
-            expected.add(relative.as_posix())
-            native = release_directory / relative
-            if not native.is_file() or native.read_bytes() != source.read_bytes():
-                raise RuntimeError(f"Release verification failed: missing or changed Rise file: {relative.name}")
-        for name in RISE_DISSOLVE_FILES:
-            relative = RISE_DISSOLVE_DIR / name
-            expected.add(relative.as_posix())
-            asset = release_directory / relative
-            if not asset.is_file() or asset.read_bytes() != (RISE_DISSOLVE_ASSETS / name).read_bytes():
-                raise RuntimeError(f"Release verification failed: missing or changed Rise dissolve asset: {name}")
+    for source, relative in draw_files(game):
+        expected.add(relative.as_posix())
+        target = release_directory / relative
+        if not target.is_file() or target.read_bytes() != source.read_bytes():
+            raise RuntimeError(f"Release verification failed: missing or changed draw file: {relative}")
     actual = {path.relative_to(release_directory).as_posix() for path in release_directory.rglob("*") if path.is_file()}
     if actual != expected:
         raise RuntimeError(f"Release verification failed: plugin inventory differs: missing={sorted(expected - actual)}, extra={sorted(actual - expected)}")
@@ -378,24 +361,15 @@ def _build_release(output_root: Path, version: str, game: str) -> None:
         staging_autorun = staging_directory / "reframework" / "autorun"
         lua_count = copy_stripped_lua_files(staging_autorun, version)
         copy_native_plugins(staging_directory, game)
+        for source, relative in draw_files(game):
+            target = staging_directory / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
         if game in ("universal", "wilds"):
-            for source in WILDS_DRAW:
-                target = staging_directory / source.relative_to(PROJECT)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, target)
             asset_directory = staging_directory / "natives" / "STM" / "ArmorVariantManager" / "Portrait"
             asset_directory.mkdir(parents=True, exist_ok=True)
             for name in PORTRAIT_FILES:
                 shutil.copy2(PORTRAIT_ASSETS / name, asset_directory / name)
-        if game in ("universal", "rise"):
-            module = staging_directory / RISE_CUTOUT_PATH
-            module.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(RISE_CUTOUT_DLL, module)
-            shutil.copy2(RISE_SHADER_PATCH, staging_directory / RISE_SHADER_PATCH_PATH)
-            for name in RISE_DISSOLVE_FILES:
-                asset = staging_directory / RISE_DISSOLVE_DIR / name
-                asset.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(RISE_DISSOLVE_ASSETS / name, asset)
         copy_reff_plugin(staging_directory, game, version)
         verify_release(staging_directory, game)
         staging_archive = Path(temporary) / "package.zip"

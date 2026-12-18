@@ -466,7 +466,7 @@ test("saved dissolve disable retains failed materials across tick and retries wi
         local writes, saved = 0
         local transition = Dissolve.new({ clock = function() return 0 end, valid = function() return true end,
             vector = vector, store = {
-                load = function() return { enabled = true, duration = .355, extension = 7 } end,
+                load = function() return { enabled = true, duration = .355, style = "plain", extension = 7 } end,
                 save = function(_, value) writes = writes + 1; saved = S.copy(value); return true end,
             } })
         local global = session("Rise")

@@ -17,11 +17,23 @@ function Runtime.new(config, callbacks)
     runtime.part_view = require("ArmorVariantManager_Core.Games.Rise.PartView").new(runtime)
     runtime.find_preset = require("ArmorVariantManager_Core.Games.Rise.Finder").new(
         runtime.equipment, {fs = fs, load = require("ArmorVariantManager_Core.Config.Store").load})
-    runtime.transition = Dissolve.new({valid = SceneObject.is_alive})
+    local events, has_events, last_has_events = {}, false, nil
+    local draw = require("ArmorVariantManager_Core.Games.Rise.DrawDissolve")
+    runtime.transition = Dissolve.new({
+        valid = SceneObject.is_alive,
+        invalidate_mesh = runtime.materials.invalidate_mesh,
+        unique = function(mesh, path)
+            if has_events then
+                local entries = {}
+                for i,obj in ipairs(events) do entries[i] = {obj=obj} end
+                return draw.unique(entries, runtime.equipment, mesh, path)
+            end
+            return draw.unique(runtime.actors.get().entries, runtime.equipment, mesh, path)
+        end,
+    })
     SceneObject.material_transition = runtime.transition
     runtime.scheduler, runtime.cg_scheduler = Scheduler.new(), Scheduler.new()
     local frame, pending_reset = 0, false
-    local events, has_events, last_has_events = {}, false, nil
     local processed = {}
 
     -- 切场景只弃引用；过场切换和脚本退出仍可结束有效材质的动画。
@@ -79,7 +91,9 @@ function Runtime.new(config, callbacks)
         if entry.player and not SceneObject.is_alive(entry.player) then return false end
         Signals.bind_actor(entry.player, entry.obj)
         processed[entry.obj] = true
+        runtime.transition.owner = entry.obj
         callbacks.process(entry, is_event, runtime)
+        runtime.transition.owner = nil
         return true
     end
 

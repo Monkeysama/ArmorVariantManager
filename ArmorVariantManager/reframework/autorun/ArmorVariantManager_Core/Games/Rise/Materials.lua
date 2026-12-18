@@ -108,6 +108,17 @@ function Materials.new(equipment, capture_mesh)
         end
     end
 
+    -- Resource replacement can keep the managed component and preset version.
+    -- Let the next actor pass rediscover it and apply initial visibility once.
+    function api.invalidate_mesh(mesh)
+        for _,st in pairs(actors) do
+            if st.initialized[mesh] then
+                st.initialized[mesh]=nil
+                st.armor,st.weapon=nil,nil
+            end
+        end
+    end
+
     function api.clear(character)
         if character then actors[tostring(character)] = nil else actors = {} end
         Binding.reset()

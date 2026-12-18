@@ -1,0 +1,180 @@
+-- Rise has no public render instance ID. Give the native matcher a short-lived
+-- component generation and a material name. Never pass a managed pointer.
+local Draw = {}
+local styles = {silver=1, amber=2, ink=3}
+local function open()
+    return assert(package.loadlib("reframework/plugins/AVM_RiseDraw.dll", "luaopen_avm_rise_draw"))()
+end
+
+local function extend(box, bounds)
+    if not box then return {table.unpack(bounds)} end
+    for i=1,3 do
+        box[i] = math.min(box[i], bounds[i])
+        box[i+3] = math.max(box[i+3], bounds[i+3])
+    end
+    return box
+end
+
+local function overlaps(a, b, fraction)
+    for i=1,3 do
+        local extent = math.max(a[i+3],b[i+3])-math.min(a[i],b[i])
+        if math.min(a[i+3],b[i+3])-math.max(a[i],b[i]) < fraction*extent then return false end
+    end
+    return true
+end
+
+local function asset_path(mesh)
+    return (mesh:call("getMesh"):call("get_ResourcePath"):gsub("\\","/"):lower())
+end
+
+-- A second wearer may be off-screen or have all its materials disabled.
+-- Detect shared assets before enabling even the first incoming draw. The
+-- native side also rejects collisions between different files of equal layout.
+function Draw.unique(entries, equipment, subject, path)
+    if #entries<2 then return true end
+    for _,entry in ipairs(entries) do
+        local function shared(parts, first, last)
+            if not parts then return false end
+            for i=first,last do
+                local mesh=parts[i] and equipment.mesh(parts[i])
+                if mesh and mesh~=subject and asset_path(mesh)==path then return true end
+            end
+            return false
+        end
+        if shared(equipment.parts(entry.obj),0,4) or
+           shared(equipment.weapons(entry.obj,entry.player),1,8) then return false end
+    end
+    return true
+end
+
+function Draw.new(api, unique)
+    if api == nil then
+        local ok, result = pcall(open)
+        if ok then api = result end
+    end
+    local owners, serial = {}, 0
+    local self = {}
+    function self.stats() return api and api.stats() or {} end
+
+    function self.release(s)
+        if s.token then api.release(s.token); s.token=nil end
+        local owner = s.owner
+        s.hold=nil
+        if not owner then return end
+        s.owner = nil
+        owner.users = owner.users-1
+        if owner.users == 0 then
+            if owners[s.mesh] == owner then owners[s.mesh] = nil end
+            api.forget(owner.id)
+        end
+    end
+
+    function self.bind(s, style)
+        assert(api, "Rise DX12 draw plugin unavailable")
+        s.style = assert(styles[style])
+        local owner = owners[s.mesh]
+        if not owner or owner.asset ~= s.mesh_id or owner.material ~= s.material_id then
+            local path = asset_path(s.mesh)
+            assert(not unique or unique(s.mesh,path), "shared mesh on multiple actors")
+            local names = {}
+            for i=0,s.count-1 do
+                local name = assert(s.mesh:call("getMaterialName",i))
+                names[name] = (names[name] or 0)+1
+            end
+            serial = serial%0xffffff+1
+            owner = {id=serial, asset=s.mesh_id, material=s.material_id, users=0,
+                     names=names, path=path}
+            owners[s.mesh] = owner
+        end
+        s.owner = owner
+        owner.users = owner.users+1
+        assert(owner.names[s.name] == 1, "ambiguous material name")
+        s.token = assert(api.bind(owner.id,owner.path,s.name), "Rise draw binding unavailable")
+    end
+
+    function self.poll(s, now)
+        local state,x,y,z,u,v,w,forward = api.poll(s.token)
+        if not state or state=="failed" then error(x or "draw binding expired") end
+        if state~="loading" and not s.armed then
+            -- Hidden materials submit nothing. Suppress all their passes before
+            -- enabling submission, including while the first PSO is compiling.
+            assert(api.apply(s.token,s.from,s.style), "failed to arm draw")
+            if s.from==1 then s.mesh:call("setMaterialsEnable",s.index,true) end
+            s.armed = true
+        end
+        if s.box then return true end
+        -- An unmatched layout must not pretend to animate for the full duration.
+        assert(state~="unseen", "no matching Rise screen draw")
+        if state=="ready" then
+            s.bounds, s.forward = {x,y,z,u,v,w}, forward
+            return true
+        end
+        assert(now<s.group.deadline, "timeout waiting for "..state)
+        return false
+    end
+
+    -- A third preset can interrupt a swap while the outgoing layer is
+    -- still the only solid surface. Keep it until its successor covers it.
+    function self.guard(s, active)
+        s.hold = nil
+        if not s.target or s.box then return end
+        for _,old in pairs(active) do
+            if old.mesh==s.mesh and old.token and old.exchange and not old.target and old.position<=.5 then
+                old.hold=old.hold or {}
+                old.hold[s]=true
+            end
+        end
+    end
+    function self.advance(s, now)
+        local t=math.max(0,math.min(1,(now-s.start)/s.seconds))
+        local p=s.from+(s.to-s.from)*t
+        if s.hold then
+            for other in pairs(s.hold) do
+                if not other.token or not other.target or other.finishing or other.position<=.5
+                    or other.forward or (other.bounds and not overlaps(s.bounds,other.bounds,.55)) then
+                    s.hold[other]=nil
+                elseif other.bounds then other.exchange=true end
+            end
+            if not next(s.hold) then s.hold=nil
+            elseif p>.5 then
+                s.start=now-s.seconds*(.5-s.from)/(1-s.from)
+                return .5,false
+            end
+        end
+        return p,t>=1
+    end
+
+    function self.start(members, now)
+        local box
+        for _,s in ipairs(members) do box = extend(box,s.bounds) end
+        for _,s in ipairs(members) do
+            s.start, s.group, s.box = now, nil, box
+            -- For overlapping opaque replacements reveal first, then retire
+            -- the old layer. Keep a single reversible logical clock.
+            if s.target and not s.forward then
+                for _,old in ipairs(members) do
+                    local same = old.mesh==s.mesh
+                    if not old.target and not old.forward and (same or s.name==old.name)
+                        and overlaps(s.bounds,old.bounds,same and .55 or .9) then
+                        s.exchange, old.exchange = true,true
+                    end
+                end
+            end
+        end
+    end
+
+    function self.apply(s,p)
+        local eased = p*p*(3-2*p)
+        local rate = s.exchange and math.max(0,2*eased-1) or eased
+        assert(api.apply(s.token,rate,s.style,table.unpack(s.box)), "lost draw binding")
+        s.position = p
+    end
+
+    function self.clear()
+        if api then api.clear() end
+        owners = {}
+    end
+    return self
+end
+
+return Draw

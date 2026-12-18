@@ -50,17 +50,13 @@ def release_inputs(root):
         "AUTORUN_SOURCE": autorun,
         "REFF_PLUGIN": plugin,
         "PORTRAIT_DLL": root / "source/reframework/plugins/ArmorVariantManager_Portrait.dll",
-        "RISE_DISSOLVE_ASSETS": root / "source" / release.RISE_DISSOLVE_DIR,
-        "RISE_CUTOUT_DLL": root / "source" / release.RISE_CUTOUT_PATH,
-        "RISE_SHADER_PATCH": root / "source" / release.RISE_SHADER_PATCH_PATH,
-        "RISE_CUTOUT_NOTICES": root / "source/cutout-notices.txt",
+        "DRAW_LICENSE": root / "source/field-credit.txt",
         "PORTRAIT_ASSETS": root / "source/natives/STM/ArmorVariantManager/Portrait",
         "LICENSE": root / "source/LICENSE",
         "CHANGELOG": root / "source/CHANGELOG.md",
         "NATIVE_LICENSES": root / "source/reframework/plugins/source/THIRD_PARTY_LICENSES.txt",
     }
-    for key in ("PORTRAIT_DLL", "LICENSE", "CHANGELOG", "NATIVE_LICENSES", "RISE_CUTOUT_DLL", "RISE_SHADER_PATCH",
-                "RISE_CUTOUT_NOTICES"):
+    for key in ("PORTRAIT_DLL", "LICENSE", "CHANGELOG", "NATIVE_LICENSES"):
         paths[key].parent.mkdir(parents=True, exist_ok=True)
         paths[key].write_bytes(key.encode())
     paths["CHANGELOG"].write_text('# 更新日志\n\n## 未发布\n\nFuture\n\n## V1.2.3\n\n### 修复\n\n- Exact release.\n\n## V1.2.2\n\nOld\n', encoding="utf-8")
@@ -73,24 +69,21 @@ def release_inputs(root):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("not released", encoding="utf-8")
-    sample_frames = ("amber/order.tex.28", "amber/mask_01.tex.28", "silver/mask_16.tex.28", "ink/mask_31.tex.28")
-    for name in (*sample_frames, "silver/dye_16.tex.28", "ink/edge_31.tex.28", "ink/deposit_12.tex.28"):
-        path = paths["RISE_DISSOLVE_ASSETS"] / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(name.encode())
-    (paths["RISE_DISSOLVE_ASSETS"] / "LICENSE.txt").write_text("World dissolve credit", encoding="utf-8")
+    paths["DRAW_LICENSE"].write_text("World dissolve credit", encoding="utf-8")
     with ExitStack() as stack:
-        shaders = [root / "source" / p.relative_to(release.PROJECT) for p in release.WILDS_DRAW]
-        for source in shaders:
-            source.parent.mkdir(parents=True, exist_ok=True)
-            source.write_bytes(source.name.encode())
-        files = {p.name: p for p in shaders}
-        for consumer, dependency in (("AVM_WildsDrawWorker.exe", "DxcRuntime.zst"),
-                                     ("AVM_WildsDraw.dll", "AVM_WildsDrawWorker.exe")):
-            files[consumer].write_bytes(hashlib.sha256(files[dependency].read_bytes()).hexdigest().encode())
-        stack.enter_context(patch.object(release, "WILDS_DRAW", shaders))
+        files = {}
+        for field in ("WILDS_DRAW", "RISE_DRAW", "DRAW_RUNTIME"):
+            sources = [root / "source" / p.relative_to(release.PROJECT) for p in getattr(release, field)]
+            for source in sources:
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_bytes(source.name.encode())
+                files[source.name] = source
+            stack.enter_context(patch.object(release, field, sources))
+        for game in ("Wilds", "Rise"):
+            plugin, worker = f"AVM_{game}Draw.dll", f"AVM_{game}DrawWorker.exe"
+            for consumer, dependency in ((worker, "DxcRuntime.zst"), (plugin, worker)):
+                files[consumer].write_bytes(hashlib.sha256(files[dependency].read_bytes()).hexdigest().encode())
         stack.enter_context(patch.object(release, "PROJECT", root / "source"))
-        stack.enter_context(patch.object(release, "RISE_DISSOLVE_FILES", sample_frames))
         for name, path in paths.items():
             stack.enter_context(patch.object(release, name, path))
         stack.enter_context(redirect_stdout(io.StringIO()))
@@ -110,9 +103,10 @@ class ReleaseTests(unittest.TestCase):
                             for p in release.WILDS_DRAW)
             expected.update("natives/STM/ArmorVariantManager/Portrait/" + name for name in release.PORTRAIT_FILES)
         if game in ("universal", "rise"):
-            expected.add(release.RISE_CUTOUT_PATH.as_posix())
-            expected.add(release.RISE_SHADER_PATCH_PATH.as_posix())
-            expected.update((release.RISE_DISSOLVE_DIR / name).as_posix() for name in release.RISE_DISSOLVE_FILES)
+            expected.update(p.relative_to(release.PROJECT).as_posix() for p in release.RISE_DRAW)
+        folder = "Rise" if game == "rise" else "Wilds"
+        expected.update(f"reframework/autorun/ArmorVariantManager_Core/Games/{folder}/bin/Draw/{name}"
+                        for name in ("DxcRuntime.zst", "NOTICES.txt"))
         actual = {path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_file()}
         self.assertEqual(actual, expected)
         page = (directory / 'reframework/reff/plugins/monkeysama.avm/ui/dist/index.html').read_text(encoding='utf-8')
@@ -164,7 +158,7 @@ class ReleaseTests(unittest.TestCase):
         for name in ("AVM_WildsDrawWorker.exe", "DxcRuntime.zst"):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
                 with release_inputs(Path(temporary)):
-                    next(p for p in release.WILDS_DRAW if p.name == name).write_bytes(b"stale")
+                    next(p for p in release.WILDS_DRAW + release.DRAW_RUNTIME if p.name == name).write_bytes(b"stale")
                     with self.assertRaisesRegex(RuntimeError, "Mismatched Wilds release inputs"):
                         release.ensure_inputs()
 
@@ -172,7 +166,7 @@ class ReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             with release_inputs(root):
-                dependencies = [*release.WILDS_DRAW, release.PORTRAIT_DLL, release.NATIVE_LICENSES,
+                dependencies = [*release.WILDS_DRAW, release.PORTRAIT_DLL,
                                 *(release.PORTRAIT_ASSETS / name for name in release.PORTRAIT_FILES)]
                 for path in dependencies:
                     with self.subTest(path=path.name):
@@ -188,33 +182,37 @@ class ReleaseTests(unittest.TestCase):
                 directory, archive = release.release_paths(root / "out", "1.2.3", "rise")
                 self.assert_inventory(directory, archive, "rise")
 
-    def test_rise_shader_delta_is_required_and_verified_only_for_rise_targets(self):
+    def test_rise_ships_only_the_verified_draw_pair_and_shared_runtime(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             with release_inputs(root):
-                delta = release.RISE_SHADER_PATCH
-                delta.unlink()
-                release.ensure_inputs("wilds")
-                for game in ("rise", "universal"):
-                    with self.assertRaisesRegex(RuntimeError, delta.name):
-                        release.ensure_inputs(game)
-                delta.write_bytes(b"shader delta")
+                plugin, worker = release.RISE_DRAW
+                for source in (plugin, worker):
+                    original = source.read_bytes()
+                    source.unlink()
+                    release.ensure_inputs("wilds")
+                    for game in ("rise", "universal"):
+                        with self.assertRaisesRegex(RuntimeError, source.name):
+                            release.ensure_inputs(game)
+                    source.write_bytes(b"stale")
+                    with self.assertRaisesRegex(RuntimeError, "Mismatched Rise release inputs"):
+                        release.ensure_inputs("rise")
+                    source.write_bytes(original)
                 release.main(["--game", "rise", "--output-dir", str(root / "out")])
                 directory, _ = release.release_paths(root / "out", "1.2.3", "rise")
-                packaged = directory / release.RISE_SHADER_PATCH_PATH
-                packaged.write_bytes(b"truncated")
-                with self.assertRaisesRegex(RuntimeError, delta.name):
-                    release.verify_release(directory, "rise")
-                packaged.write_bytes(delta.read_bytes())
-                self.assertFalse(any("/edge_" in name or "/dye_" in name or "/deposit_" in name
-                                     for name in (path.relative_to(directory).as_posix()
-                                                  for path in directory.rglob("*") if path.is_file())))
+                self.assertFalse((directory / "natives").exists())
+                for source in (plugin, worker):
+                    packaged = directory / source.relative_to(release.PROJECT)
+                    packaged.write_bytes(b"truncated")
+                    with self.assertRaisesRegex(RuntimeError, source.name):
+                        release.verify_release(directory, "rise")
+                    packaged.write_bytes(source.read_bytes())
 
     def test_missing_shared_inputs_fail_before_creating_any_game_output(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             with release_inputs(root):
-                for path in (release.LICENSE, release.REFF_PLUGIN / "manifest.json",
+                for path in (release.LICENSE, release.NATIVE_LICENSES, release.REFF_PLUGIN / "manifest.json",
                              release.REFF_PLUGIN / "ui/dist/index.html", release.REFF_PLUGIN / "ui/dist/REFF-LICENSE.txt"):
                     with self.subTest(path=path):
                         content = path.read_bytes()

@@ -130,4 +130,16 @@ do
     assert(binding.apply(m,{materials={cloth=false}}))
     assert(m.values[0] and not m.values[1] and not m.values[2],"same-count rebind hid replacement skin")
 end
+do
+    local wearer=actor()
+    local garment=wearer.parts[0].mesh
+    local output={["0"]={materials={metal=false}}}
+    local opts={body_id="same_name",version=7}
+    api.armor(wearer,output,opts)
+    assert(not garment.values[2])
+    garment.values[2]=true
+    api.invalidate_mesh(garment)
+    api.armor(wearer,output,opts)
+    assert(not garment.values[2] and not garment.animated,"replacement must reapply initial visibility")
+end
 print("PASS: Rise material intent, duplicate bindings, cache invalidation, actor isolation and sparse weapons")
