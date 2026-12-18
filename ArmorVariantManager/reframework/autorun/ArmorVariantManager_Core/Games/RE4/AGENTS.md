@@ -613,6 +613,9 @@ HP 和瞄准乱跳,唯一办法是去删规则,删了还得重建。而没有规
 **`OnChangedBodyGameObject` 这条已经用另一种方式解决了,没有去挂委托** ——
 见下面「差分保持」。结论是:盯不变量比盯通知更稳,也更省事。
 
+找目标(傀儡、雕像、玩家与伙伴)改成了按事件:不挂委托,而是用 `sdk.hook` 挂方法(只记标记,查找放到之后的帧),
+见下面「CG 傀儡也是目标」末尾的「扫描的时机」。条件求值和网格身份比较仍是每帧的。
+
 ## 差分保持(v0.2)
 
 差分被游戏冲掉有两种情形,`on_frame` 里各有一道检查:
@@ -1208,9 +1211,39 @@ BodyUpdater 就 return,所以**一进 CG 差分全没了**。
 * `sdk.typeof(name)` 给的是 `System.Type` 实例(`getComponent` / `findComponents` 要的就是它),
   和 `sdk.find_type_definition` 给的 `RETypeDefinition` **不是一个东西**,别混用。
 
-`findComponents` 要扫全场景,**不能每帧跑**。傀儡的生灭以过场事件为单位(秒级),
-所以隔 60 帧重扫一次、中间沿用缓存。重扫结果**按名字排序**:`findComponents` 的返回
+`findComponents` 要扫全场景(约 1 ms),**不能每帧跑**。重扫结果**按名字排序**:`findComponents` 的返回
 顺序不保证,而面板的目标下拉是按下标选的,顺序一变用户选中的目标就会自己跳。
+
+#### 扫描的时机(2026-12-17 起,做法同 SKS 1.27.0 的 RE4R ActorSearch)
+
+原来每 60 帧全场景扫一次傀儡和雕像,玩家与伙伴每帧重建。现在(`Targets.lua`「扫描的时机」):
+
+- 钩子只记标记:`chainsaw.CharacterManager` 的 register / unregister / `requestCostumeChange` / `loadGameSaveData` 等、
+  `CharacterHeadUpdater.onChangedBodyGameObject`、`chainsaw.TimelineEventWork` 的 `play` / `skip` / `unload` /
+  `changeEventPhase`;过场开始(`setPuppetList`、`initializeSequenceForActor`)另记一种。
+- 第一次标记后 42 ms 再查,一串标记最多等 105 ms;之后 0.35 s、1 s 补查到变化后 1.6 s;过场补查到 12 s,
+  连续两次结果相同且已有傀儡就停;30 s 兜底。关键钩子挂不上时退回每秒定时扫描。
+- 傀儡**按 `get_Draw` 筛选**:过场之外也常有两三具一直隐藏的木偶,以前每帧给它们解算、写材质。
+  每帧对每具读 `get_Valid` / `get_Draw`(隐藏的显示出来当帧接住,失效的当帧不给并记一次变化)。
+- 雕像:鉴赏界面(`BonusContentsGuiManager`)在时每 0.25 s 问它要人偶,同一个控制器就沿用;
+  不在时全场景查找只在兜底时做。有些画面里管理器在、问它却每次抛错 —— 按「不在」处理。
+- 玩家与伙伴:事件与补查时重建,平时每帧只核对玩家 context,每秒整体重建一次兜底;
+  网格换实例时(Main 的网格身份比较)重算身份。
+
+2026-12-17 在游戏里同一次运行中新旧代码每 10 s 交替计时(普通游玩、换装、读档、过场、模型鉴赏、标题画面,
+连同下面「常驻开销」的几项):AVM 每帧 1139 → 487 µs,≥2 ms 的帧 196 → 9(约 9300 帧)。
+
+#### 常驻开销的其余几项
+
+- 材质名按网格缓存(`Utils.material_names`),遍历开关时布局只读一次(`Utils.visibility_layout`);
+  替换 mdf、要求重写、目标事件时清空,每 30 帧按网格资源路径核对。
+- 叠加结果复用(`TransformManager` 的 `build_or_reuse`):各层选择、各槛位材质名列表、配置都没变就沿用上一帧;
+  `save_config` / 要求重写时 `TransformManager.invalidate()`。
+- 应用循环内的帧内缓存:条件取值按 context(`Registry.begin_frame`),网格与布局按来源(`Utils.begin_frame`);
+  循环外(界面、网页)照旧现读。
+- 隐藏武器:什么都不藏、上一帧也没藏时整段跳过;隐藏期间照旧每帧写 `set_Enabled`。
+- 模型高度按身体网格实例缓存 root 关节与 IkLeg2,写入照旧每帧。
+- 快捷键的按键钩子(`share.hid.Device.isDown`,游戏每帧调用上百次)第一次有绑定时才装,绑定每帧算一次。
 
 ### 模型鉴赏的雕像:只借用,不登记(v0.4.0)
 

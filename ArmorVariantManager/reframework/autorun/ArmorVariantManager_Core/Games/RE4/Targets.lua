@@ -84,9 +84,7 @@ local function build_puppet_source(comp)
     return source
 end
 
--- findComponents 要扫全场景,**不能每帧跑**。傀儡的生灭以过场事件为单位(秒级),
--- 隔一秒重扫一次完全跟得上,中间沿用上次的结果。
-local RESCAN_INTERVAL = 60      -- 帧
+-- findComponents 要扫全场景(约 1 ms),**不能每帧跑**。什么时候扫见下面「扫描的时机」。
 
 local puppet_system_type = nil
 local figure_system_type = nil
@@ -99,7 +97,9 @@ local cached_figures = {}
 -- 旧闸门的下游,**恰好失败的那些永远看不见**(踩过:Figure10_010 指纹 0.292 被拒,
 -- 于是压根不产生目标,面板上一行都没有,看起来像"识别不出来")。
 local cached_figures_all = {}
-local frames_since_scan = RESCAN_INTERVAL   -- 首帧就扫一次
+-- 扫到的全部傀儡(含隐藏的、网格还没载入的):{ go, drawn, entry(网格解出来了才有) }。
+-- 应用只给画出来的(get_Draw);过场里木偶常一直藏着,画面上是同伴本身,它们显示出来时每帧的检查会接住
+local cached_puppets_all = {}
 
 -- 重扫**失败**(拿不到场景 / findComponents 报错或返回 nil)和"扫到 0 个"是两回事。
 -- 实测模型鉴赏页挂机时,每隔几秒就有一次重扫失败;以前失败也当成"0 个"把缓存清空,
@@ -134,10 +134,24 @@ local function rescan_puppets()
     end)
     if not ok or not comps then return nil end
 
+    local all = {}
     for _, comp in ipairs(comps) do
         if comp and sdk.is_managed_object(comp) then
             local ok_k, kind = pcall(function() return comp:call("get_CharacterKindID") end)
             local kind_id = ok_k and Utils.kind_id_name(kind) or nil
+            local ok_g, go = pcall(function() return comp:call("get_GameObject") end)
+            if not ok_g then go = nil end
+            -- 正在销毁的傀儡(GameObject 已失效)不收:收进来下一帧又判成「傀儡没了」,会反复触发扫描
+            if go then
+                local ok_v, valid = pcall(go.call, go, "get_Valid")
+                if not (ok_v and valid == true) then kind_id, go = nil, nil end
+            end
+            local row = nil
+            if go then
+                local ok_d, drawn = pcall(go.call, go, "get_Draw")
+                row = { go = go, drawn = ok_d and drawn == true }
+                all[#all + 1] = row
+            end
             if kind_id then
                 local source = build_puppet_source(comp)
                 -- 一个 mesh 都解不出来的先不算目标:傀儡刚生成、服装还没加载完时
@@ -145,10 +159,9 @@ local function rescan_puppets()
                 if source.body or source.head or source.hair then
                     local name = "?"
                     pcall(function()
-                        local go = comp:call("get_GameObject")
                         if go then name = go:call("get_Name") or "?" end
                     end)
-                    table.insert(out, {
+                    local entry = {
                         id = "puppet:" .. tostring(comp:get_address()),
                         kind_id = kind_id,
                         source = source,
@@ -158,7 +171,11 @@ local function rescan_puppets()
                         -- 在重扫时算一次而不是每帧算 —— mesh 换实例才可能变身份,
                         -- 而重扫周期本来就是跟着傀儡生灭走的。
                         ident = CharacterId.identify(source),
-                    })
+                        go = go,
+                    }
+                    -- 隐藏的也收进来:是否应用由每帧的 get_Draw 决定(visible_puppets)
+                    if row then row.entry = entry end
+                    table.insert(out, entry)
                 end
             end
         end
@@ -170,7 +187,7 @@ local function rescan_puppets()
         if a.label ~= b.label then return a.label < b.label end
         return a.id < b.id
     end)
-    return out
+    return out, all
 end
 
 -- ============================================================
@@ -282,6 +299,7 @@ local function rescan_figures()
     -- 2026-11-08 实测:鉴赏界面里 findComponents 大约一半的调用拿回的不是数组(没有 get_elements),
     -- 这一轮就算扫描失败;连续失败超过 SCAN_FAIL_LIMIT 次就清空缓存,面板随即显示「未找到当前控制角色」,
     -- 下一轮扫成功又回来 —— 这就是浏览人偶时反复丢失目标的原因。
+    -- 管理器在、问它却抛错时(有些画面里每次都抛)退回场景搜索
     local comps
     local manager = sdk.get_managed_singleton("chainsaw.BonusContentsGuiManager")
     if manager then
@@ -291,9 +309,9 @@ local function rescan_figures()
             local go = c and c:call("get_GameObject")
             return go and go:call("get_Valid") and c or nil
         end)
-        if not ok_m then return nil end
-        comps = { controller }
-    else
+        if ok_m then comps = { controller } end
+    end
+    if not comps then
         local scene = current_scene()
         if not scene then return nil end
         local ok, found = pcall(function()
@@ -307,10 +325,11 @@ local function rescan_figures()
     local all = {}
     for _, comp in ipairs(comps) do
         if comp and sdk.is_managed_object(comp) then
-            local source, label = {}, nil
+            local source, label, fig_go = {}, nil, nil
             pcall(function()
                 local go = comp:call("get_GameObject")
                 if not go then return end
+                fig_go = go
                 label = go:call("get_Name")
                 local tf = go:call("get_Transform")
                 if tf then collect_figure_meshes(tf, 0, source) end
@@ -347,6 +366,8 @@ local function rescan_figures()
                         -- 借用的目标:不登记、不建配置
                         borrowed = true,
                         ident = ident,
+                        go = fig_go,
+                        controller = comp:get_address(),
                     }
                     table.insert(all, entry)
                     -- **认出角色的雕像即使还没有配置也要进 out** ——
@@ -428,15 +449,9 @@ local function collect_partners(player_context)
     return out
 end
 
--- 返回当前所有目标。第一个恒为本地玩家(没有玩家时为空表)。
---
--- context:条件求值(HP、是否持枪…)要的东西。傀儡和伙伴自己没有 context
--- (伙伴技术上有,但暂不使用 —— 见上方注释),
--- **统一复用本地玩家的** —— CG 里那些数值仍然是"你现在这个角色"的数值,
--- 而且这样既有条件一条都不用改。
-function Targets.collect()
+-- 本地玩家 + 伙伴(第一个恒为本地玩家)。返回目标列表与玩家的 context
+local function build_players()
     local out = {}
-
     local context = Utils.get_local_player_context()
     if context then
         local body_updater = Utils.get_body_updater(context)
@@ -449,49 +464,316 @@ function Targets.collect()
                 context = context,
                 label = kind_id,
                 is_puppet = false,
-                -- 玩家这条每次 collect 都重建,所以这里是每帧算一次。
-                -- 实测 head 的两个路径 getter 合计 ~2.9 µs = 一帧的 0.017%,可以忽略;
-                -- 真要省的话得把它挂到 mesh_identity 的变化边沿上,现阶段没必要。
+                -- 网格换了实例时由 Targets.on_mesh_swapped 重算
                 ident = CharacterId.identify(body_updater),
             })
         end
     end
-
-    -- 伙伴 NPC:和玩家一样每帧重建(不缓存),因为只是从 List 读几个条目,不扫场景。
     for _, t in ipairs(collect_partners(context)) do
         t.context = context
         table.insert(out, t)
     end
+    return out, context
+end
 
-    frames_since_scan = frames_since_scan + 1
-    if frames_since_scan >= RESCAN_INTERVAL then
-        frames_since_scan = 0
-        local puppets = rescan_puppets()
-        if puppets then cached_puppets, scan_fails.puppets = puppets, 0
-        else
-            scan_fails.puppets = scan_fails.puppets + 1
-            if scan_fails.puppets > SCAN_FAIL_LIMIT then cached_puppets = {} end
-        end
-        local figures, figures_all = rescan_figures()
-        if figures then cached_figures, cached_figures_all, scan_fails.figures = figures, figures_all or {}, 0
-        else
-            scan_fails.figures = scan_fails.figures + 1
-            if scan_fails.figures > SCAN_FAIL_LIMIT then cached_figures, cached_figures_all = {}, {} end
-        end
+local function scan_puppets_now()
+    local puppets, all = rescan_puppets()
+    if puppets then
+        cached_puppets, cached_puppets_all, scan_fails.puppets = puppets, all or {}, 0
+        return true
     end
+    scan_fails.puppets = scan_fails.puppets + 1
+    if scan_fails.puppets > SCAN_FAIL_LIMIT then cached_puppets, cached_puppets_all = {}, {} end
+    return false
+end
 
-    for _, list in ipairs({ cached_puppets, cached_figures }) do
-        for _, t in ipairs(list) do
-            -- 缓存期内目标可能已经被销毁。用一次取值试探,取不到就跳过这一帧
-            -- (不从缓存里删 —— 下次重扫自然会没有它)。
-            local ok = pcall(function() return t.source.body or t.source.head end)
-            if ok then
-                t.context = context
-                table.insert(out, t)
+local function scan_figures_now()
+    local figures, figures_all = rescan_figures()
+    if figures then
+        cached_figures, cached_figures_all, scan_fails.figures = figures, figures_all or {}, 0
+        return true
+    end
+    scan_fails.figures = scan_fails.figures + 1
+    if scan_fails.figures > SCAN_FAIL_LIMIT then cached_figures, cached_figures_all = {}, {} end
+    return false
+end
+
+-- ============================================================
+-- 扫描的时机(做法同 SKS 1.27.0 的 RE4R ActorSearch,见 REE-Modding-Skill probe-skill 第六节)
+--
+-- 钩子只记一个变化标记,查找放到之后的帧:
+--   * 角色的生灭与换装(chainsaw.CharacterManager 的 register / unregister / costume / 读档,
+--     CharacterHeadUpdater.onChangedBodyGameObject)与过场(chainsaw.TimelineEventWork)记「变化」;
+--     过场开始(setPuppetList / initializeSequenceForActor)另记「过场」。
+--   * 第一次标记后 SETTLE_S 再查,一串连续的标记最多等 BURST_S(换装时部件接连重建,合并后只查一次)。
+--   * 查过之后在 FOLLOW_S[1]、再每 FOLLOW_S[2] 补查,只到变化后 FOLLOW_UNTIL 为止(新角色、新部件异步载入);
+--     过场开始后补查到 TIMELINE_UNTIL,连续两次查到的傀儡相同且已有傀儡时提前停。
+--   * 不论有无事件每 BACKUP_S 查一次(兜底:没挂上或没覆盖到的事件,别的 MOD 换网格)。
+-- 查的是什么:事件与补查扫傀儡(过场才有,平时扫到 0 个);雕像只在模型鉴赏里有 —— 鉴赏界面在时每
+-- FIGURE_POLL_S 直接问它要人偶(几次调用,人偶没换就沿用),不在时全场景查找只在兜底(和被要求立即查)时做。
+-- 傀儡每帧检查 get_Valid 与 get_Draw(每具两次调用):只应用画出来的,隐藏的木偶显示出来当帧就接住;
+-- 没解出网格的木偶显示出来、或傀儡失效时记一次变化。
+-- 玩家与伙伴:事件、补查时重建;平时每帧只核对玩家 context,另外每 PLAYER_REFRESH_S 重建一次。
+-- 网格换实例仍由 Main 每帧比较(Utils.get_mesh_identity),那时重算身份。
+-- 关键的钩子(registerHead / unregisterHead / TimelineEventWork.play)挂不上时整体退回定时:
+-- 玩家每帧重建,每 POLL_S 扫一次。
+-- ============================================================
+local SETTLE_S, BURST_S, BACKUP_S, FOLLOW_UNTIL, TIMELINE_UNTIL = 0.042, 0.105, 30, 1.6, 12
+local FOLLOW_S = { 0.35, 1.0 }
+local POLL_S = 1.0
+local FIGURE_POLL_S = 0.25
+local PLAYER_REFRESH_S = 1.0
+local FORCE_MIN_S = 1.0     -- 被要求立即查(目标出错、雕像失效)的最小间隔
+
+Targets.clock = os.clock    -- 测试替换
+
+local ev = { tried = false, hooked = false, n = {}, why = {}, pending = 0, settle = 0, deadline = 0, retry_until = 0,
+             next_check = nil, retried = false, timeline = false, stable = 0, last = nil, backup = 0,
+             forced = false, force_at = -math.huge, retry_at = nil, timed_next = 0, fig_next = 0 }
+
+local function ev_mark(kind, name)   -- kind 1:变化,2:过场开始
+    local now = Targets.clock()
+    if now >= ev.deadline then ev.deadline = now + BURST_S end
+    ev.settle = math.min(ev.deadline, now + SETTLE_S)
+    if kind == 2 then ev.timeline, ev.last, ev.stable = true, nil, 0 end
+    if kind > ev.pending then ev.pending = kind end
+    ev.n[name] = (ev.n[name] or 0) + 1
+end
+
+local function ev_hook(class, name, kind)
+    local ok, method = pcall(function()
+        local t = sdk.find_type_definition("chainsaw." .. class)
+        return t and t:get_method(name)
+    end)
+    if not ok or not method then return false end
+    local ok_h, r = pcall(sdk.hook, method, function() pcall(ev_mark, kind, name) end, nil)
+    return ok_h and r ~= false
+end
+
+local function ev_install()
+    ev.tried = true
+    if not (sdk and sdk.hook) then return end
+    if not (ev_hook("CharacterManager", "registerHead", 1) and ev_hook("CharacterManager", "unregisterHead", 1)
+        and ev_hook("TimelineEventWork", "play", 1)) then return end
+    for _, name in ipairs({ "registerBody", "unregisterBody", "registerContext", "unregisterContext", "restoreContext",
+                            "requestControl", "requestCostumeChange", "clearAll", "loadGameSaveData" }) do
+        ev_hook("CharacterManager", name, 1)
+    end
+    ev_hook("CharacterHeadUpdater", "onChangedBodyGameObject", 1)
+    for _, name in ipairs({ "skip", "unload", "changeEventPhase" }) do ev_hook("TimelineEventWork", name, 1) end
+    ev_hook("TimelineEventWork", "setPuppetList", 2)
+    ev_hook("TimelineEventWork", "initializeSequenceForActor", 2)
+    ev.hooked = true
+end
+
+-- 这一帧要不要查;返回原因(event / follow-up / retry / forced / backup)或 nil
+local function ev_due(now)
+    local why = nil
+    if ev.forced then ev.forced = false; why = "forced" end
+    if ev.pending > 0 and now >= ev.settle then
+        ev.retry_until = math.max(ev.retry_until, now + (ev.pending == 2 and TIMELINE_UNTIL or FOLLOW_UNTIL))
+        ev.pending, ev.deadline, ev.settle, ev.retried, ev.next_check = 0, 0, 0, false, now
+        why = why or "event"
+    end
+    if ev.next_check and now >= ev.next_check then
+        local nxt = now + (ev.retried and FOLLOW_S[2] or FOLLOW_S[1])
+        why = why or "follow-up"
+        if nxt <= ev.retry_until then ev.next_check, ev.retried = nxt, true
+        else ev.next_check, ev.retried, ev.timeline = nil, false, false end
+    end
+    if ev.retry_at and now >= ev.retry_at then ev.retry_at = nil; why = why or "retry" end
+    if not why and now >= ev.backup then why = "backup" end
+    if not why then return nil end
+    ev.backup = now + BACKUP_S
+    ev.why[why] = (ev.why[why] or 0) + 1
+    return why
+end
+
+-- 过场的补查中:连续两次查到的傀儡相同、且已有傀儡,就不再补查
+local function ev_scanned(now)
+    if not ev.timeline then return end
+    local rows = {}
+    for _, row in ipairs(cached_puppets_all) do
+        rows[#rows + 1] = tostring(row.go:get_address()) .. (row.entry and "+" or "-")
+    end
+    table.sort(rows)
+    local sig = table.concat(rows, ",")
+    if sig ~= ev.last then ev.stable = 0 end
+    ev.last, ev.stable = sig, ev.stable + 1
+    if ev.stable >= 2 and cached_puppets_all[1] then
+        ev.timeline, ev.next_check, ev.retried, ev.retry_until = false, nil, false, now
+    end
+end
+
+-- 要求尽快查一次(目标出错、雕像失效);两次至少隔 FORCE_MIN_S
+function Targets.request_scan()
+    local now = Targets.clock()
+    if now - ev.force_at < FORCE_MIN_S then return end
+    ev.force_at = now
+    ev.forced = true
+    ev.timed_next = now
+end
+
+-- 鉴赏界面在时直接问它要人偶;人偶没换(同一个控制器)就沿用。返回 true = 鉴赏界面在、能问
+--
+-- 有些画面里 BonusContentsGuiManager 在、问它要控制器却抛错(2026-12-17 实测,每次都抛)。这时按「鉴赏界面不在」
+-- 处理:不重建(沿用已有的雕像),1 s 后再问,雕像的全场景查找照常交给兜底
+local FIGURE_ERROR_RETRY_S = 1.0
+local fig_error = false
+local function poll_figures(now)
+    local manager = sdk.get_managed_singleton("chainsaw.BonusContentsGuiManager")
+    if not manager then return false end
+    if now < ev.fig_next then return not fig_error end
+    local ok, c = pcall(function()
+        local figures = manager:call("get_FigureManager")
+        local controller = figures and figures:call("get_ModelController")
+        local go = controller and controller:call("get_GameObject")
+        return go and go:call("get_Valid") and controller or nil
+    end)
+    fig_error = not ok
+    if not ok then
+        ev.fig_next = now + FIGURE_ERROR_RETRY_S
+        ev.why["figure poll error"] = (ev.why["figure poll error"] or 0) + 1
+        return false
+    end
+    ev.fig_next = now + FIGURE_POLL_S
+    local cur = cached_figures_all[1]
+    if c == nil and cur == nil then return true end
+    if c and cur and #cached_figures_all == 1 and cur.controller == c:get_address()
+        and (cached_figures[1] == cur or (borrow_misses[cur.label] or 0) >= BORROW_RETRY_LIMIT) then
+        return true
+    end
+    ev.why["figure poll"] = (ev.why["figure poll"] or 0) + 1
+    scan_figures_now()
+    return true
+end
+
+-- 玩家与伙伴的缓存:{ list, context, ctx_addr, at }
+local players = { list = {}, context = nil, at = -math.huge }
+
+local function rebuild_players(now)
+    local list, context = build_players()
+    players = { list = list, context = context, at = now, ctx_addr = context and context:get_address() or nil }
+end
+
+-- 每帧的核对:只看玩家 context 换没换(两次调用)。BodyUpdater 换了有 onChangedBodyGameObject、
+-- 伙伴进出有 register / unregister,都是事件;另外每 PLAYER_REFRESH_S 整个重建一次兜底
+local function players_unchanged(now)
+    if now >= players.at + PLAYER_REFRESH_S then return false end
+    local context = Utils.get_local_player_context()
+    return (context and context:get_address() or nil) == players.ctx_addr
+end
+
+-- 这一帧画出来的傀儡:失效的、隐藏的不给;没解出网格的木偶显示出来、或傀儡失效时记一次变化
+local function visible_puppets()
+    local alive = {}
+    for _, row in ipairs(cached_puppets_all) do
+        if not row.dead then
+            local ok, valid = pcall(row.go.call, row.go, "get_Valid")
+            if ok and valid == true then
+                local ok_d, drawn = pcall(row.go.call, row.go, "get_Draw")
+                drawn = ok_d and drawn == true
+                if drawn ~= row.drawn then
+                    row.drawn = drawn
+                    if drawn and not row.entry then ev_mark(1, "puppet shown") end
+                end
+                if drawn and row.entry then alive[row.entry] = true end
+            else
+                row.dead = true
+                ev_mark(1, "puppet gone")
             end
         end
     end
+    local out = {}
+    for _, t in ipairs(cached_puppets) do
+        if alive[t] then out[#out + 1] = t end
+    end
+    return out
+end
 
+-- 这一帧的傀儡与雕像(step 里算好,同一帧后面的 collect 直接用)
+local frame_puppets, frame_figures = {}, {}
+
+local function valid_figures()
+    local out = {}
+    for _, t in ipairs(cached_figures) do
+        local ok, valid = true, true
+        if t.go then ok, valid = pcall(t.go.call, t.go, "get_Valid") end
+        if ok and valid == true then out[#out + 1] = t else Targets.request_scan() end
+    end
+    return out
+end
+
+local function step()
+    local now = Targets.clock()
+    if not ev.tried then ev_install() end
+    local why = nil
+    if ev.hooked then
+        why = ev_due(now)
+        if why and why ~= "backup" and Utils.forget_material_names then
+            -- 读档、换装后新网格可能落在旧网格的地址上:材质名缓存整个重读
+            Utils.forget_material_names()
+        end
+        if why or not players_unchanged(now) then rebuild_players(now) end
+    else
+        rebuild_players(now)
+        if now >= ev.timed_next then
+            ev.timed_next = now + POLL_S
+            why = "timed"
+        end
+    end
+    local viewer = poll_figures(now)
+    if why then
+        local ok = scan_puppets_now()
+        if not viewer and (why == "backup" or why == "forced" or why == "retry" or why == "timed") then
+            ok = scan_figures_now() and ok
+        end
+        if not ok then ev.retry_at = now + FOLLOW_S[1] end
+        ev_scanned(now)
+    end
+    frame_puppets = visible_puppets()
+    frame_figures = valid_figures()
+end
+
+-- Main 每帧开头调一次:这一帧第一次 collect 时推进调度,之后的 collect(面板、网页)只取缓存
+local ticking, stepped = false, false
+function Targets.tick()
+    ticking, stepped = true, false
+end
+
+-- 网格换了实例:重算身份(换装可能换了 head 网格)
+function Targets.on_mesh_swapped(target)
+    if target and target.source then target.ident = CharacterId.identify(target.source) end
+end
+
+function Targets.diag()
+    if not ev.hooked then return "targets: timed every " .. POLL_S .. " s" .. (ev.tried and " (hooks not found)" or "") end
+    local n, w = {}, {}
+    for k, v in pairs(ev.n) do n[#n + 1] = k .. "=" .. v end
+    for k, v in pairs(ev.why) do w[#w + 1] = k .. "=" .. v end
+    table.sort(n); table.sort(w)
+    return "targets: events (" .. table.concat(n, " ") .. "); scans " .. table.concat(w, " ")
+end
+
+-- 返回当前所有目标。第一个恒为本地玩家(没有玩家时为空表)。
+--
+-- context:条件求值(HP、是否持枪…)要的东西。傀儡和伙伴自己没有 context
+-- (伙伴技术上有,但暂不使用 —— 见上方注释),
+-- **统一复用本地玩家的** —— CG 里那些数值仍然是"你现在这个角色"的数值,
+-- 而且这样既有条件一条都不用改。
+function Targets.collect()
+    if not (ticking and stepped) then
+        step()
+        stepped = true
+    end
+    local out, context = {}, players.context
+    for _, t in ipairs(players.list) do out[#out + 1] = t end
+    for _, list in ipairs({ frame_puppets, frame_figures }) do
+        for _, t in ipairs(list) do
+            t.context = context
+            out[#out + 1] = t
+        end
+    end
     return out
 end
 

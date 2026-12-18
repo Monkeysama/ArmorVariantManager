@@ -169,8 +169,11 @@ local function run(scenario)
     _G.sdk = {
         find_type_definition = function(name)
             if name == "chainsaw.CharacterKindID" then return {get_fields = function() return {kind_field} end} end
+            -- 快捷键的按键钩子:第一次有绑定时才装(面板测试中途会绑上)
+            if name == "share.hid.Device" then return {get_method = function(_, m) return m end} end
             return {get_fields = function() return {} end, get_method = function() return nil end}
         end,
+        hook = function() end,
         get_managed_singleton = function(name)
             if name == "chainsaw.CharacterManager" and scenario.player then return character_manager end
         end,

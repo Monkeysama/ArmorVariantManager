@@ -457,6 +457,43 @@ local function changed_since_last(char_addr, config, sig)
     return changed
 end
 
+-- ============================================================
+-- 叠加结果的复用
+--
+-- 叠加(全启用底层 + 整套造型 + 稀疏层 + 镜像)每帧要建几十个材质的表,而它的输入很少变:
+-- 各层的选择、各槛位当前的材质名列表(Utils.material_names 的缓存对象,网格换实例 / 材质数变了 /
+-- 缓存被清空时换成新的)、配置本身。三者都没变就沿用上一帧的 resolved / owner / usable。
+-- 配置被改(Main 的 commit、要求重写、替换 mdf)时调用方 TransformManager.invalidate()。
+-- 复用的结果只读:调用方不能改 resolved / owner。info.build 照旧可用(血量驱动要按别的选择重算)。
+-- ============================================================
+local reuse = {}
+local epoch = 0
+function TransformManager.invalidate() epoch = epoch + 1; reuse = {} end
+
+local function reuse_key(config, picks, sparse, body_updater)
+    local live, slots = Utils.live_material_names(body_updater)
+    local parts = { tostring(epoch), tostring(config.armor_mirrors_body), tostring(picks.base) }
+    for _, slot in ipairs(slots) do parts[#parts + 1] = slot .. "=" .. tostring(live[slot]) end
+    for _, layer in ipairs(sparse) do parts[#parts + 1] = tostring(picks[layer.key]) end
+    return table.concat(parts, "|")
+end
+
+-- 返回 resolved, owner, usable, build
+local function build_or_reuse(char_addr, config, base, sparse, picks, body_updater)
+    local slot_key = char_addr .. "_" .. tostring(config)
+    local key = reuse_key(config, picks, sparse, body_updater)
+    local hit = reuse[slot_key]
+    local real = nil
+    local function build(p)
+        real = real or make_build(base, sparse, config.armor_mirrors_body, body_updater)
+        return real(p)
+    end
+    if hit and hit.key == key then return hit.resolved, hit.owner, hit.usable, build end
+    local resolved, owner, usable = build(picks)
+    reuse[slot_key] = { key = key, resolved = resolved, owner = owner, usable = usable }
+    return resolved, owner, usable, build
+end
+
 -- v3:各层的选择来自条件状态表(ModelV3.resolve),叠加和 v2 共用 make_build。
 -- 状态组的叠加顺序就是 groups 的顺序:几个组可以写同一个材质,靠后的组覆盖靠前的。
 -- 复选组的每个选项各是一层(ModelV3.group_layers),组内按选项顺序叠加。
@@ -468,9 +505,8 @@ local function resolve_v3(char_addr, config, context, body_updater)
         end
     end
     local r = ModelV3.resolve(config, context)
-    local build = make_build(config.base or {}, sparse, config.armor_mirrors_body, body_updater)
     for key, d in pairs(r.drives) do d.base_name = r.picks[key] end
-    local resolved, owner, usable = build(r.picks)
+    local resolved, owner, usable, build = build_or_reuse(char_addr, config, config.base or {}, sparse, r.picks, body_updater)
     local changed = changed_since_last(char_addr, config, signature(r.picks, usable, sparse))
     return resolved, changed, { layers = r.layers, owner = owner, picks = r.picks, drives = r.drives,
         build = build, v3 = r }
@@ -492,8 +528,6 @@ function TransformManager.resolve(char_addr, config, context, body_updater)
     for _, name in ipairs(axis_names) do
         sparse[#sparse + 1] = { key = "axis:" .. name, presets = config.axes[name].presets }
     end
-    local build = make_build(base, sparse, config.armor_mirrors_body, body_updater)
-
     -- 各层这一帧的选择(血量驱动的规则不参与,见 pick_active_preset)
     local layers, picks, drives = {}, {}, {}
     local function pick_layer(key, layer)
@@ -509,7 +543,7 @@ function TransformManager.resolve(char_addr, config, context, body_updater)
     pick_layer("base", base)
     for _, name in ipairs(axis_names) do pick_layer("axis:" .. name, config.axes[name]) end
 
-    local resolved, owner, usable = build(picks)
+    local resolved, owner, usable, build = build_or_reuse(char_addr, config, base, sparse, picks, body_updater)
     local changed = changed_since_last(char_addr, config, signature(picks, usable, sparse))
     return resolved, changed, { layers = layers, owner = owner, picks = picks, drives = drives, build = build }
 end

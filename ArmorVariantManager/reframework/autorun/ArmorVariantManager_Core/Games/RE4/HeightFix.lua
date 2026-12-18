@@ -22,6 +22,9 @@
 -- 用法:local hf = HeightFix.new({ skeleton_of = fn(source) -> via.Transform })
 --       deps.ik_of(source) -> via.motion.IkLeg2 可选,默认取骨架所在对象上的 IkLeg2
 --       每帧 hf.set_targets({ { source = ..., cm = 8 }, ... })(cm 为 0 / nil 的不用传)
+--       deps.key_of(source) -> 字符串 可选:骨架的缓存键(身体网格实例)。给了就按它缓存 root 关节和 IkLeg2,
+--       每帧的两次抬高(LateUpdateBehavior、PrepareRendering)不再沿 SameJointsConstraint 往上找;
+--       写入照旧每帧做。键变了(换装、重生)或这个目标不再要抬时丢掉缓存
 local HeightFix = {}
 
 local function same(a, b)
@@ -40,6 +43,7 @@ function HeightFix.new(deps)
     local reported = {}
     local pending_locks = {}  -- IK 地址 -> { ik, dy }:上一帧抬过的骨架,本帧要修它的脚锁定点
     local lock_written = {}   -- IK 地址 -> { [0] = vec, [1] = vec }:上次改好的锁定点
+    local skeletons = {}      -- deps.key_of 的键 -> { root, ik }(ik = false:没有)
 
     local function report(err)
         local msg = tostring(err)
@@ -48,7 +52,7 @@ function HeightFix.new(deps)
         if deps.on_error then pcall(deps.on_error, msg) end
     end
 
-    local function root_of(source)
+    local function find_root(source)
         local tr = deps.skeleton_of(source)
         return tr and tr:call("getJointByName", "root")
     end
@@ -101,9 +105,21 @@ function HeightFix.new(deps)
         end
     end
 
+    -- entry.key 有值时按它缓存;找不到 root 不缓存(网格刚载入时下一帧再找)
+    local function root_of(entry)
+        local cached = entry.key and skeletons[entry.key]
+        if cached then return cached.root, cached end
+        local root = find_root(entry.source)
+        if root and entry.key then
+            cached = { root = root }
+            skeletons[entry.key] = cached
+        end
+        return root, cached
+    end
+
     -- 抬一个目标;同一副骨架只抬一次(两个目标共用骨架时不叠加)
     local function lift(entry, only_missing)
-        local root = root_of(entry.source)
+        local root, cached = root_of(entry)
         if not root then return end
         local key = root:get_address()
         local a = applied[key]
@@ -116,8 +132,15 @@ function HeightFix.new(deps)
         local p = root:call("get_Position")
         local dy = entry.cm / 100.0
         root:call("set_Position", Vector3f.new(p.x, p.y + dy, p.z))
-        local ok_ik, ik = pcall(ik_of, entry.source)
-        if not ok_ik then report(ik); ik = nil end
+        local ik
+        if cached and cached.ik ~= nil then
+            ik = cached.ik or nil
+        else
+            local ok_ik
+            ok_ik, ik = pcall(ik_of, entry.source)
+            if not ok_ik then report(ik); ik = nil
+            elseif cached then cached.ik = ik or false end
+        end
         applied[key] = { joint = root, base = base, written = vec(root:call("get_LocalPosition")),
                          dy = dy, ik = ik, ik_key = ik and ik:get_address() }
     end
@@ -130,17 +153,27 @@ function HeightFix.new(deps)
     end
 
     function api.set_targets(list)
-        local out = {}
+        local out, keep = {}, {}
         for _, e in ipairs(type(list) == "table" and list or {}) do
             local cm = tonumber(e.cm)
-            if e.source and cm and math.abs(cm) >= 0.05 then out[#out + 1] = { source = e.source, cm = cm } end
+            if e.source and cm and math.abs(cm) >= 0.05 then
+                local key = nil
+                if deps.key_of then
+                    local ok, k = pcall(deps.key_of, e.source)
+                    if ok then key = k end
+                end
+                if key then keep[key] = skeletons[key] end
+                out[#out + 1] = { source = e.source, cm = cm, key = key }
+            end
         end
         wanted = out
+        skeletons = keep
     end
 
     function api.shutdown()
         alive = false
         wanted = {}
+        skeletons = {}
         restore_all()
         fix_locks()  -- 抬高撤掉了,最后一帧记下的锁定点也拉回来
     end

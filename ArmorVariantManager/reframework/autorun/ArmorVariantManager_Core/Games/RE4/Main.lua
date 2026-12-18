@@ -554,6 +554,8 @@ function Main.start(ctx)
         json.dump_file(get_config_path(kind_id), loaded_configs[key])
         -- 新建了文件的话,键解析的结果可能变(比如 Leon.json 从"不存在"变"存在")
         invalidate_key_cache()
+        -- 配置改过:解算不能再沿用上一帧的叠加结果
+        TransformManager.invalidate()
     end
 
     -- 溶解预设改名(全局库):登记过的每份角色配置里的引用跟着改,有改动的存盘。共用同一份配置的只处理一次
@@ -846,21 +848,21 @@ function Main.start(ctx)
     --   drive[mat] = { on = 终点外观里的开关, p = 进度 }:血量驱动中、两种外观里开关不同的材质
     -- 只处理传进来的材质名,没提到的材质保持原状(同 Utils.apply_preset_to_slot)。
     local function apply_slot(mesh, slot, slot_data, owner_of, trans, drive)
-        local ok, count = pcall(Utils.visibility_count, mesh)
-        if not ok or not count or count <= 0 then return end
-        for i = 0, count - 1 do
-            local ok_n, name = pcall(Utils.visibility_name, mesh, i)
+        local ok, lay = pcall(Utils.visibility_layout, mesh)
+        if not ok or not lay or lay.count <= 0 then return end
+        for i = 0, lay.count - 1 do
+            local ok_n, name = pcall(Utils.visibility_name, mesh, i, lay)
             if ok_n and name then
                 local d = drive and drive[name]
                 local want = slot_data.materials[name]
                 if d or want ~= nil then
-                    local ok_c, cur = pcall(Utils.visibility_get, mesh, i)
+                    local ok_c, cur = pcall(Utils.visibility_get, mesh, i, lay)
                     -- 可见性组没有溶解参数,瞬间切换;血量驱动时到区间一半切。
                     -- 材质走溶解(Dissolve.lua;RE9 的开关在那里改走材质位图),没有 Dissolve_Rate 的材质也是瞬间切
-                    if ok_c and Utils.visibility_kind(mesh, i) == "group" then
+                    if ok_c and Utils.visibility_kind(mesh, i, lay) == "group" then
                         local enabled = d and ((d.p >= 0.5) == d.on)
                         if not d then enabled = want end
-                        if cur ~= enabled then pcall(Utils.visibility_set, mesh, i, enabled) end
+                        if cur ~= enabled then pcall(Utils.visibility_set, mesh, i, enabled, lay) end
                     elseif ok_c then
                         if d then
                             pcall(Dissolve.drive_material, mesh, i, d.on, d.p, cur)
@@ -1111,7 +1113,10 @@ function Main.start(ctx)
         for _, e in pairs(fade.plans) do Palette.fade_step(e.mesh, e.plan, p, on_palette_write) end
         return false
     end
-    local function request_reapply() force_reapply = true end
+    -- 材质名缓存(Utils.material_names)在要求重写时清空:网格上的材质可能刚被换掉(替换 mdf、热重载)
+    -- (放在 Main 上:Main.start 的局部变量已到 200 个上限)
+    function Main.forget_material_caches() Utils.forget_material_names(); TransformManager.invalidate() end
+    local function request_reapply() force_reapply = true; Main.forget_material_caches() end
 
     -- Ops 的返回值 → 存盘 / 重写。ImGui 和 REFF 改配置都走这里。
     local function commit(kind_id, changed, reapply)
@@ -1371,11 +1376,17 @@ function Main.start(ctx)
     -- mode 来自玩家配置里胜出的条件状态(ModelV3.resolve 的 weapons):
     --   "stowed" = 隐藏收纳武器;"all" = 收纳武器和手上那把都隐藏;nil = 没有状态管,按全局开关。
     -- 实测 MountWeaponIDs 里包括小刀(wp5000,chainsaw.Melee)和身上的雷,手上的雷也有自己的 Mesh。
+    --
+    -- 什么都不藏、上一帧也没藏过时整段跳过(平时的常态,省掉每帧读写全部武器)。Main.weapons_hidden 初值为真:
+    -- 加载后先走一遍,把上次运行(Reset Scripts 前)藏起来的武器放回来
+    Main.weapons_hidden = true
     local function apply_weapon_hide_storage(context, mode)
         local hide = (mode == "stowed" or mode == "all") or (mode == nil and global_config.weapon_hide_storage == true)
         local hide_held = mode == "all"
+        if not hide and not hide_held and not Main.weapons_hidden then return end
         local equip = get_equipment(context)
         if not equip then return end
+        Main.weapons_hidden = hide or hide_held
 
         local ok, ids = pcall(function() return context:call("get_MountWeaponIDs") end)
         if ok and ids then
@@ -1525,6 +1536,7 @@ function Main.start(ctx)
         -- 一:mesh 实例被换掉 —— 之前写的开关必然全丢,无条件重新应用。每帧四次指针比较,很便宜。
         local identity = Utils.get_mesh_identity(source)
         local mesh_swapped = (last_mesh_identity[target.id] ~= identity)
+        if mesh_swapped and last_mesh_identity[target.id] ~= nil and Targets.on_mesh_swapped then Targets.on_mesh_swapped(target) end
         last_mesh_identity[target.id] = identity
 
         -- 溶解:各层选择的变化 → 这一层的过渡;首次 / mesh 换实例时清空(瞬间应用)
@@ -1761,6 +1773,9 @@ function Main.start(ctx)
         frame_heights = {}
         frame_sks = {}
         hotkey_ctx = nil
+        Main.hotkey_bound = nil
+        if Registry.end_frame then Registry.end_frame() end   -- 上一帧中途出错时没关掉的条件缓存
+        if Utils.end_frame then Utils.end_frame() end
         frame_weapons = nil
         local targets = Targets.collect()
         if #targets == 0 then
@@ -1773,6 +1788,10 @@ function Main.start(ctx)
         -- "上次掉血距今多久"这类量会按目标数成倍走快。
         local context = targets[1].context
         if context then Registry.tick(context) end
+        -- 同一帧里各目标共用玩家的 context,条件取值按 context 记一份(Registry.begin_frame)
+        if Registry.begin_frame then Registry.begin_frame() end
+        -- 网格与开关布局同理(Utils.begin_frame),帧内只取一次
+        if Utils.begin_frame then Utils.begin_frame() end
 
         -- 定位预览:过期就清掉并强制恢复一次
         local preview_active = false
@@ -1797,15 +1816,29 @@ function Main.start(ctx)
             end
             local ok_v, err_v = pcall(Utils.Viscon.refresh, seen)
             if not ok_v then note_error("viscon", err_v) end
+            Utils.prune_material_names(seen)
         end
 
         for _, target in ipairs(targets) do
             local ok, err = pcall(apply_target, target, preview_active)
             Dissolve.effect_scope(nil)   -- apply_target 中途抛错时 apply_resolved 来不及清
             -- 一个目标炸掉(傀儡正好这一帧被销毁之类)不该让其它目标也停掉
-            if not ok then note_error("apply_target " .. tostring(target.label), err) end
+            if not ok then
+                note_error("apply_target " .. tostring(target.label), err)
+                -- 傀儡 / 雕像出错多半是对象没了:尽快重新查一次(Targets 限制了频率)
+                if (target.is_puppet or target.is_figure) and Targets.request_scan then Targets.request_scan() end
+            end
         end
+        if Registry.end_frame then Registry.end_frame() end
         if height_fix then height_fix.set_targets(frame_heights) end
+        if Utils.end_frame then Utils.end_frame() end
+        -- 快捷键绑了哪些数字:每帧在这里算一次,按键钩子只读结果。
+        -- 钩子第一次有绑定时才装:游戏每帧问 isDown 上百次,没绑快捷键的用户不该为它付钩子的开销
+        Main.hotkey_bound = Main.hotkey_bound_of and Main.hotkey_bound_of() or nil
+        if Main.hotkey_bound and Main.nf and not Main.hotkeys_installed and Main.install_hotkeys then
+            Main.hotkeys_installed = true
+            pcall(Main.install_hotkeys)
+        end
         -- RE9 改过材质位的网格在这里各重建一次(面板上的点击在下一帧这里生效)
         local ok_vf, err_vf = pcall(Utils.Viscon.flush)
         if not ok_vf then note_error("viscon_flush", err_vf) end
@@ -3410,7 +3443,7 @@ function Main.start(ctx)
             local ok, v = pcall(function() return reframework:is_key_down(vk) end)
             return ok and v == true
         end
-        local function bound()
+        local function bound_now()
             local keys = hotkey_ctx and hotkey_ctx.config.hotkeys
             if type(keys) ~= "table" or next(keys) == nil then return nil end
             local out = {}
@@ -3420,6 +3453,9 @@ function Main.start(ctx)
             end
             return out
         end
+        Main.hotkey_bound_of = bound_now
+        -- 按键钩子每帧会被问很多次:读帧循环里算好的结果
+        local function bound() return Main.hotkey_bound end
         local zh = function() return global_config.language == "zh" end
         local lang = function() return zh() and "zh" or "en" end
         hotkey_logic = Hotkeys.new({
@@ -3479,7 +3515,7 @@ function Main.start(ctx)
                 Hotkeys.toast(lines)
             end,
         })
-        -- 按键钩子按需安装(见 Main.features_on):新版特性一直关着就不装
+        -- 按键钩子按需安装(见 Main.features_on):新版特性开着、且第一次有绑定时才装
         Main.install_hotkeys = function()
             Hotkeys.install(hotkey_logic, function() return Main.nf == true and bound() ~= nil end, function(msg) log.warn(msg) end)
         end
@@ -3492,6 +3528,11 @@ function Main.start(ctx)
         local ok_hf, err_hf = pcall(function()
             height_fix = require("ArmorVariantManager_Core.Games.RE4.HeightFix").new({
                 skeleton_of = Utils.get_skeleton_transform,
+                -- 按身体网格实例缓存骨架的 root 与 IkLeg2
+                key_of = function(source)
+                    local mesh = Utils.get_mesh(source, "body")
+                    return mesh and tostring(mesh) or nil
+                end,
                 on_error = function(msg) note_error("height_fix", msg) end,
             })
         end)
@@ -3621,8 +3662,9 @@ function Main.start(ctx)
                 local key = tostring(mesh)
                 for _, state in pairs(palette_state) do state[key] = nil end
                 mdf2_cache = {}
+                Main.forget_material_caches()
             end,
-            forget_mdf2 = function() mdf2_cache = {} end,
+            forget_mdf2 = function() mdf2_cache = {}; Main.forget_material_caches() end,
         })
     end)
     if not reff_ok then note_error("reff", reff_err) end
@@ -3631,7 +3673,7 @@ function Main.start(ctx)
     function Main.ensure_extras()
         if Main.extras_installed then return end
         Main.extras_installed = true
-        if Main.install_hotkeys then pcall(Main.install_hotkeys) end
+        -- 快捷键的按键钩子不在这里装:等第一次真有绑定时由帧循环装(见 frame_logic)
         if Main.install_height_fix then Main.install_height_fix() end
         if Main.install_portrait then pcall(Main.install_portrait) end
     end

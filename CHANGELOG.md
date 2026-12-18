@@ -17,6 +17,7 @@
 
 ### 调整
 
+- RE4：常驻开销降低。过场傀儡与模型鉴赏雕像改为在读档、换装、过场等事件后查找（另有 30 秒兜底），不再每秒扫描整个场景；隐藏中的过场木偶不再每帧处理；材质列表与叠加结果在没有变化时沿用；没有隐藏武器、没有绑定快捷键时不再做相应的每帧处理。切换、条件和面板改动照常即时生效。
 - REF 原生菜单继续独立可用，REFF 不是必装依赖。
 - 从旧 RE4 版（0.4.x）升级：直接覆盖安装，`reframework/data/ArmorVariantManager/` 下的角色配置与备份原样沿用。旧版留在 `ArmorVariantManager_Core/` 根下的 `Utils.lua`、`Targets.lua`、`CharacterId.lua` 与 `Conditions/` 中的 RE4 条件文件不再加载，可以删除。
 - 移除旧 Home 弹窗及专属 D2D/输入框架。升级时移出旧 `ArmorVariantManager_UI`、`ArmorVariantManager_UI.dll` 和 `AVM_InputBridge.dll`，保留用户配置与其他 MOD 的共享依赖。

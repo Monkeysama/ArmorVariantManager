@@ -21,11 +21,33 @@ local function group_ids(mesh)
     return ids
 end
 
--- index → "material", 材质下标 | "group", 组号 | nil
-local function locate(mesh, index)
+-- 帧内缓存:Main 的应用循环里(begin_frame 到 end_frame)同一个来源的同一个槛位只取一次网格,同一个网格
+-- 只读一次布局 —— 解算、网格身份、调色、高度在同一帧里各自都要取。循环外(界面、网页)照旧每次现读
+local frame_memo = nil
+function Utils.begin_frame()
+    frame_memo = { meshes = setmetatable({}, { __mode = "k" }), layouts = {} }
+end
+function Utils.end_frame() frame_memo = nil end
+
+-- 一个网格的开关布局:{ m = 材质数, ids = 组号列表或 nil, count = 总数 }。遍历全部开关的循环先取一次
+-- 布局再把它传给 visibility_*,不用每个下标都重读一遍材质数
+function Utils.visibility_layout(mesh)
+    local memo = frame_memo and frame_memo.layouts
+    local key = memo and mesh:get_address()
+    if memo and memo[key] then return memo[key] end
     local m = material_count(mesh)
-    if index < m then return "material", index end
     local ids = group_ids(mesh)
+    local lay = { m = m, ids = ids, count = m + (ids and #ids or 0) }
+    if memo then memo[key] = lay end
+    return lay
+end
+
+-- index → "material", 材质下标 | "group", 组号 | nil。lay 可省(省了就现读)
+local function locate(mesh, index, lay)
+    local m = lay and lay.m or material_count(mesh)
+    if index < m then return "material", index end
+    local ids
+    if lay then ids = lay.ids else ids = group_ids(mesh) end
     local id = ids and ids[index - m + 1]
     if id ~= nil then return "group", id end
 end
@@ -35,18 +57,18 @@ function Utils.visibility_count(mesh)
     return material_count(mesh) + (ids and #ids or 0)
 end
 
-function Utils.visibility_kind(mesh, index)
-    return (locate(mesh, index))
+function Utils.visibility_kind(mesh, index, lay)
+    return (locate(mesh, index, lay))
 end
 
-function Utils.visibility_name(mesh, index)
-    local kind, i = locate(mesh, index)
+function Utils.visibility_name(mesh, index, lay)
+    local kind, i = locate(mesh, index, lay)
     if kind == "material" then return mesh:call("getMaterialName", i) end
     if kind == "group" then return Viscon.name(i) end
 end
 
-function Utils.visibility_get(mesh, index)
-    local kind, i = locate(mesh, index)
+function Utils.visibility_get(mesh, index, lay)
+    local kind, i = locate(mesh, index, lay)
     if kind == "material" then
         if GameProfile.material_bits then return Viscon.get_material(mesh, i) end
         return mesh:call("getMaterialsEnable", i)
@@ -54,8 +76,8 @@ function Utils.visibility_get(mesh, index)
     if kind == "group" then return Viscon.get(mesh, i) end
 end
 
-function Utils.visibility_set(mesh, index, enabled)
-    local kind, i = locate(mesh, index)
+function Utils.visibility_set(mesh, index, enabled, lay)
+    local kind, i = locate(mesh, index, lay)
     if kind == "material" then
         if GameProfile.material_bits then Viscon.set_material(mesh, i, enabled)
         else mesh:call("setMaterialsEnable", i, enabled) end
@@ -175,8 +197,7 @@ local SLOT_GETTER = {
 --   * 纯 Lua 表 { [slot] = mesh } —— CG 傀儡。傀儡**没有 BodyUpdater**
 --     (它是 TimelineEventPuppetChara 直接挂 mesh),所以只能预先解好塞进表里。
 -- 区分靠 `type()`:REManagedObject 在 Lua 里是 userdata,不会和表混淆。
-function Utils.get_mesh(source, slot)
-    if not source then return nil end
+local function read_mesh(source, slot)
     if type(source) == "table" then
         local mesh = source[slot]
         if mesh and sdk.is_managed_object(mesh) then return mesh end
@@ -184,9 +205,23 @@ function Utils.get_mesh(source, slot)
     end
     local getter = SLOT_GETTER[slot]
     if not getter then return nil end
-    local ok, mesh = pcall(function() return source:call(getter) end)
+    local ok, mesh = pcall(source.call, source, getter)
     if ok and mesh and sdk.is_managed_object(mesh) then return mesh end
     return nil
+end
+
+function Utils.get_mesh(source, slot)
+    if not source then return nil end
+    local memo = frame_memo and frame_memo.meshes
+    if not memo then return read_mesh(source, slot) end
+    local per = memo[source]
+    if not per then per = {}; memo[source] = per end
+    local mesh = per[slot]
+    if mesh == nil then
+        mesh = read_mesh(source, slot) or false
+        per[slot] = mesh
+    end
+    return mesh or nil
 end
 
 -- 驱动骨架的 Transform(模型高度要抬它的 root)。身体网格所在对象通常是 SameJointsConstraint
@@ -236,14 +271,46 @@ end
 
 function Utils.get_material_names(mesh)
     if not mesh then return {} end
-    local ok, count = pcall(function() return Utils.visibility_count(mesh) end)
-    if not ok or not count or count <= 0 then return {} end
+    local ok, lay = pcall(Utils.visibility_layout, mesh)
+    if not ok or not lay or lay.count <= 0 then return {} end
     local names = {}
-    for i = 0, count - 1 do
-        local ok_n, name = pcall(function() return Utils.visibility_name(mesh, i) end)
+    for i = 0, lay.count - 1 do
+        local ok_n, name = pcall(Utils.visibility_name, mesh, i, lay)
         if ok_n and name then table.insert(names, name) end
     end
     return names
+end
+
+-- 每帧解算要的材质名列表,按网格缓存:{ [网格地址] = { count = 开关数, names = 名字列表, path = 网格资源路径 } }。
+-- 命中要求开关数没变;名字读全了才缓存。返回的列表是共用的,调用方不能改它。
+-- 失效:MdfReplace 换了 mdf2、界面要求重写、目标的事件(读档、换装、过场)时整个清空;
+-- 每 30 帧按这一轮仍是目标的网格核对一次(Utils.prune_material_names),地址不在或网格资源换了的丢掉
+local names_cache = {}
+function Utils.material_names(mesh)
+    if not mesh then return {} end
+    local ok, lay = pcall(Utils.visibility_layout, mesh)
+    if not ok or not lay or lay.count <= 0 then return {} end
+    local key = mesh:get_address()
+    local hit = names_cache[key]
+    if hit and hit.count == lay.count then return hit.names end
+    local names, complete = {}, true
+    for i = 0, lay.count - 1 do
+        local ok_n, name = pcall(Utils.visibility_name, mesh, i, lay)
+        if ok_n and name then names[#names + 1] = name else complete = false end
+    end
+    if complete then names_cache[key] = { count = lay.count, names = names } end
+    return names
+end
+
+function Utils.forget_material_names() names_cache = {} end
+
+-- seen = { [网格地址] = 网格资源路径 }(同 Viscon.refresh)
+function Utils.prune_material_names(seen)
+    for key, entry in pairs(names_cache) do
+        local path = seen[key]
+        if path == nil or (entry.path ~= nil and entry.path ~= path) then names_cache[key] = nil
+        else entry.path = path end
+    end
 end
 
 -- 材质名 -> 当前是否显示。读不到的材质不写(调用方按"显示"处理);同名材质以后出现的为准。
@@ -338,7 +405,7 @@ function Utils.preset_match_ratio(source, preset)
         local mesh = Utils.get_mesh(source, slot)
         local live, live_n = {}, 0
         if mesh then
-            for _, name in ipairs(Utils.get_material_names(mesh)) do
+            for _, name in ipairs(Utils.material_names(mesh)) do
                 if not live[name] then live[name] = true; live_n = live_n + 1 end
             end
         end
@@ -393,17 +460,15 @@ end
 --   head 0.909   hair 0.692
 -- 聚合出来 0.292,整份预设被判不可用;而 head/hair 明明完好。
 -- 同一个病还表现为 v0.3.7 的「穿上护甲所有造型都被判不匹配」和 Jacket→armor 那次。
-function Utils.preset_slot_ratios(source, preset)
+-- live = { [slot] = 当前网格的材质名列表 }(没有网格的槛位为 nil)。preset_slot_ratios 和每帧解算共用
+function Utils.slot_ratios_of(live_names, slots, preset)
     local out = {}
     if not preset then return out end
-    for _, slot in ipairs(Utils.slots(source)) do
-        local mesh = Utils.get_mesh(source, slot)
+    for _, slot in ipairs(slots) do
         local live = {}
         local live_n = 0
-        if mesh then
-            for _, name in ipairs(Utils.get_material_names(mesh)) do
-                if not live[name] then live[name] = true; live_n = live_n + 1 end
-            end
+        for _, name in ipairs(live_names[slot] or {}) do
+            if not live[name] then live[name] = true; live_n = live_n + 1 end
         end
         local stored, stored_n = {}, 0
         local sd = preset[slot]
@@ -429,6 +494,22 @@ function Utils.preset_slot_ratios(source, preset)
     return out
 end
 
+-- { [slot] = 材质名列表 }, 槛位列表
+function Utils.live_material_names(source)
+    local slots, live = Utils.slots(source), {}
+    for _, slot in ipairs(slots) do
+        local mesh = Utils.get_mesh(source, slot)
+        if mesh then live[slot] = Utils.material_names(mesh) end
+    end
+    return live, slots
+end
+
+function Utils.preset_slot_ratios(source, preset)
+    if not preset then return {} end
+    local live, slots = Utils.live_material_names(source)
+    return Utils.slot_ratios_of(live, slots, preset)
+end
+
 -- "(无)"选项用的兜底:引擎里没找到 VisibleCondition / 材质分组这类概念
 -- (via.render.Mesh 上的 MaterialsEnableIndices/PartsEnableIndices 实测是固定 256
 -- 容量的位图辅助数组,不是材质分组),所以"不选预设"就无脑全启用,不做分组限定。
@@ -438,7 +519,7 @@ function Utils.all_enabled_preset(source)
         preset[slot] = { materials = {} }
         local mesh = Utils.get_mesh(source, slot)
         if mesh then
-            for _, name in ipairs(Utils.get_material_names(mesh)) do
+            for _, name in ipairs(Utils.material_names(mesh)) do
                 preset[slot].materials[name] = true
             end
         end
@@ -461,12 +542,12 @@ end
 -- 只核对预设里点名过的材质,没点名的本来就该保持原状。
 function Utils.slot_state_drifted(mesh, slot_data)
     if not mesh or not slot_data or not slot_data.materials then return false end
-    local ok, count = pcall(function() return Utils.visibility_count(mesh) end)
-    if not ok or not count or count <= 0 then return false end
-    for i = 0, count - 1 do
-        local ok_n, name = pcall(function() return Utils.visibility_name(mesh, i) end)
+    local ok, lay = pcall(Utils.visibility_layout, mesh)
+    if not ok or not lay or lay.count <= 0 then return false end
+    for i = 0, lay.count - 1 do
+        local ok_n, name = pcall(Utils.visibility_name, mesh, i, lay)
         if ok_n and name and slot_data.materials[name] ~= nil then
-            local ok_c, cur = pcall(function() return Utils.visibility_get(mesh, i) end)
+            local ok_c, cur = pcall(Utils.visibility_get, mesh, i, lay)
             if ok_c and cur ~= slot_data.materials[name] then return true end
         end
     end

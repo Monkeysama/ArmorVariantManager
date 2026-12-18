@@ -19,9 +19,34 @@ local Registry = {}
 local defs = {}
 local order = {}
 
+-- 同一帧里的条件取值按 context 记一份:玩家、伙伴、傀儡共用玩家的 context,各条件状态也常读同一个条件,
+-- 不记的话每个目标、每条规则都重读一遍引擎。只在 Main 的应用循环里打开(begin_frame / end_frame),
+-- 界面上的实时值与离线测试照旧每次现读。
+local memo, memo_on = nil, false
+local NIL = {}
+function Registry.begin_frame() memo, memo_on = setmetatable({}, { __mode = "k" }), true end
+function Registry.end_frame() memo, memo_on = nil, false end
+
+local function memoized(id, get)
+    return function(context, ...)
+        if not memo_on or context == nil or select("#", ...) > 0 then return get(context, ...) end
+        local per = memo[context]
+        if not per then per = {}; memo[context] = per end
+        local v = per[id]
+        if v == nil then
+            v = get(context)
+            per[id] = v == nil and NIL or v
+            return v
+        end
+        if v == NIL then return nil end
+        return v
+    end
+end
+
 function Registry.register(def)
     if not def or not def.id then return end
     if defs[def.id] then return end
+    if type(def.get) == "function" then def.get = memoized(def.id, def.get) end
     defs[def.id] = def
     table.insert(order, def)
 end
