@@ -177,22 +177,27 @@ void create(Pipeline &v, const Bytes &vs, const Bytes &ps) {
 } // namespace
 void prestart() noexcept try {
     auto &p = pool();
-    std::lock_guard guard(p.lock);
-    if (!p.worker) {
 #ifdef AVM_RISE_DRAW
-        auto start = Clock::now();
+    Handle ready;
+    auto start = Clock::now();
+    {
+        std::lock_guard guard(p.lock);
+        if (p.worker)
+            return;
         auto &w = acquire(p, fs::current_path(), p.startup);
-        HANDLE handles[]{w.readyEvent.value, w.process.value};
-        if (WaitForMultipleObjects(2, handles, FALSE, 15000) == WAIT_OBJECT_0) {
-            rise::traffic.prepareUs = elapsed(start);
-            rise::traffic.preparedFrame = frame.load();
-        } else {
-            p.worker.reset();
-        }
+        std::swap(ready.value, w.readyEvent.value);
+    }
+    // The start event is latched even before the worker opens it. Release
+    // the session lock so build() can prepare input during DXC startup.
+    if (WaitForSingleObject(ready.value, 15000) == WAIT_OBJECT_0) {
+        rise::traffic.prepareUs = elapsed(start);
+        rise::traffic.preparedFrame = frame.load();
+    }
 #else
+    std::lock_guard guard(p.lock);
+    if (!p.worker)
         acquire(p, fs::current_path(), p.startup);
 #endif
-    }
 } catch (...) {
     // Real requests perform the same checks and report errors to their own slots.
 }

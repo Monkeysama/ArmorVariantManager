@@ -298,6 +298,12 @@ void loadNext() {
 void link(std::vector<Plan> jobs) {
     BuildStats t;
     auto began = frame.load();
+#ifdef AVM_RISE_DRAW
+    // Send expensive stages first so that worker lanes do not finish with
+    // multiple large colour shaders queued behind small depth-only jobs.
+    auto size = [](const Plan &p) { return p->vs->size() + (p->ps ? p->ps->size() : 0); };
+    std::sort(jobs.begin(), jobs.end(), [&](auto &a, auto &b) { return size(a) > size(b); });
+#endif
     build(jobs, t);
     auto &d = db();
     std::lock_guard g(d.lock);
@@ -412,7 +418,18 @@ void tick(ID3D12CommandQueue *queue) {
     }
     // Bound coalescing latency when a busy scene keeps discovering new draws.
 #ifdef AVM_RISE_DRAW
-    const bool flush = (!d.loading && frame - d.lastNew >= 1) || frame - d.firstNew >= 4;
+    // The first mesh of a group can draw while its siblings are loading.
+    // Give late registrants one recording pass, with a hard four-frame bound
+    // for hidden, off-screen or unmatchable siblings.
+    const bool flush = !d.jobs.empty() && (frame - d.firstNew >= 4 ||
+        (!d.loading && frame - d.lastNew >= 1 && std::all_of(d.effects.begin(), d.effects.end(),
+            [](const auto &item) {
+                const auto &e = item.second;
+                if (!e.slot)
+                    return false;
+                const auto &binding = e.actor->slots.at(e.slot->material);
+                return !binding.plans.empty() || e.outside;
+            })));
 #else
     const bool flush = frame - d.lastNew >= 2 || frame - d.firstNew >= 5;
 #endif
