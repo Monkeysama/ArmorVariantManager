@@ -58,6 +58,7 @@ struct Model {
     rise::FileStamp stamp;
     std::string digest;
     std::shared_ptr<Model> previous;
+    bool reused{};
 #endif
 };
 using ModelPtr = std::shared_ptr<Model>;
@@ -90,6 +91,10 @@ struct Effect {
     const DrawSlot *slot{};
     float hidden{};
     bool concealed{};
+#ifdef AVM_RISE_DRAW
+    bool outside{}, classified{}, awaitPasses{};
+    U modifiedFrame{};
+#endif
     std::shared_ptr<Buffer> constants;
     std::array<float, 8> parameter{};
     U index{};
@@ -116,6 +121,7 @@ struct Registry {
     V loads{}, readUs{}, parseUs{}, uploadUs{}, uploadedBytes{};
     std::deque<CachedModel> recent;
     V cachedBytes{}, modelHits{}, modelEvictions{}, staleModels{}, checkUs{};
+    V unverified{}, offscreen{}, resumed{}, immediate{}, returningHeld{}, mixed{};
 #endif
     std::map<std::string, std::weak_ptr<Model>> models;
     std::map<std::array<float, 8>, std::weak_ptr<Buffer>> ramps;
@@ -213,6 +219,7 @@ void load(const ModelPtr &asset) try {
     if (hit) {
         // Position vectors were released after upload. Copy only metadata
         // and ComPtr references, never the old subject or mutable slot state.
+        asset->reused = true;
         asset->mesh = prior->mesh;
         asset->gpu = prior->gpu;
         auto &d = db();
@@ -280,14 +287,11 @@ void loadNext() {
         }
         if (m.use_count() > 1) {
             load(m);
-            if (m->status == 1 && enabled) {
-#ifdef AVM_RISE_DRAW
-                prepareCompiler();
-#else
-                static std::once_flag started;
+#ifndef AVM_RISE_DRAW
+            static std::once_flag started;
+            if (m->status == 1 && enabled)
                 std::call_once(started, prestart);
 #endif
-            }
         }
     }
 }
@@ -574,7 +578,19 @@ bool select(const State &state, Override &out) noexcept try {
         ++d.late;
         b.pending = true;
     }
+#ifdef AVM_RISE_DRAW
+    // After complete culling, discover the returning set as a unit. A
+    // previously linked depth PSO must not get ahead of a new colour PSO.
+    if (fx->awaitPasses) {
+        ++d.returningHeld;
+        b.pending = true;
+    }
+#endif
     if (b.pending) {
+#ifdef AVM_RISE_DRAW
+        if (fx->modifiedFrame == f)
+            ++d.mixed;
+#endif
         ++d.held;
         return fx->concealed;
     }
@@ -584,6 +600,9 @@ bool select(const State &state, Override &out) noexcept try {
         b.failure = "slot does not reference active vertex stream";
         return fx->concealed;
     }
+#ifdef AVM_RISE_DRAW
+    fx->modifiedFrame = f;
+#endif
     fx->concealed = false;
     out.pso = plan->derived.Get();
     out.slot = plan->slot;
@@ -656,6 +675,9 @@ std::shared_ptr<Subject> watch(U uid, const std::string &path, U instance, U gen
     d.actors[uid] = a;
     enabled = true;
 #ifdef AVM_RISE_DRAW
+    // If the user acts before the stable local sample, overlap compiler
+    // startup with the first mesh read. No programs are requested here.
+    prepareCompiler();
     // The first binding still waits for the render hook. Subsequent requests
     // can verify the file generation without losing a Present to queueing.
     if (d.queue && !d.loading) {
@@ -731,9 +753,9 @@ int poll(lua_State *L) {
     if (!b.failure.empty())
         return failure(L, b.failure);
 #ifdef AVM_RISE_DRAW
-    // One complete submission plus the pass checks below. Do not wait two
-    // more Presents for an already-linked set of colour and depth passes.
-    bool ready = frame - b.changed >= 1;
+    // On a verified generation the current colour/depth submissions can
+    // prove readiness without another Present. Never reuse old pass plans.
+    bool anyPass = false, ready = true;
 #else
     bool ready = frame - b.changed >= 3;
 #endif
@@ -745,6 +767,9 @@ int poll(lua_State *L) {
         // never submitted this part. Keep its binding for later discovery.
         if (now - seen >= 8)
             continue;
+#ifdef AVM_RISE_DRAW
+        anyPass = true;
+#endif
         auto status = p->status.load();
         if (status < 0)
             return failure(L, p->failure);
@@ -768,14 +793,47 @@ int poll(lua_State *L) {
     // enables submission. Let it see several presents before deciding the
     // current LOD has no screen draw. Lua chooses whether to retain it.
     bool unseen = !screen && now - e.mappedAt >= 8;
+#ifdef AVM_RISE_DRAW
+    // A matching sibling draw or a generation-checked model with a previous
+    // full layout match identifies a temporarily occluded component. Neither
+    // an unobserved new component nor a changed layout can use this path.
+    const bool verified = m.reused || (!e.actor->addresses.empty() && e.actor->addresses.begin()->second);
+    bool outside = unseen && verified;
+    if (unseen && !verified) {
+        ++d.unverified;
+        ++d.unseen;
+    }
+    if (outside && !anyPass)
+        e.awaitPasses = true;
+    if (outside && !e.outside && ready) {
+        ++d.offscreen;
+        e.outside = true;
+    }
+    if (now == b.changed && !(m.reused && depth && (forward || color)))
+        ready = false;
+    ready = ready && (outside || forward || (color && depth));
+    // A light can see the mesh even while the camera remains occluded.
+    if (ready && anyPass)
+        e.awaitPasses = false;
+    if (ready && !e.classified) {
+        if (now == b.changed && !outside)
+            ++d.immediate;
+        e.classified = true;
+    }
+    if (ready && screen && e.outside) {
+        ++d.resumed;
+        e.outside = false;
+    }
+    // A forward-only shader can still be fully opaque on Rise.
+    forward = forward && !depth;
+    lua_pushstring(L, ready ? (outside ? "offscreen" : "ready") :
+                       unseen && !verified ? "unseen" : "mapped");
+#else
     if (unseen)
         ++d.unseen;
     ready = ready && (forward || (color && depth));
-#ifdef AVM_RISE_DRAW
-    // A forward-only shader can still be fully opaque on Rise.
-    forward = forward && !depth;
-#endif
     lua_pushstring(L, ready ? "ready" : unseen ? "unseen" : "mapped");
+#endif
     for (auto v : s->bounds)
         lua_pushnumber(L, v);
     lua_pushboolean(L, forward && !color);
@@ -901,6 +959,12 @@ int stats(lua_State *L) {
     field("prepareFrame", rise::traffic.prepareFrame);
     field("preparedFrame", rise::traffic.preparedFrame);
     field("prepareUs", rise::traffic.prepareUs);
+    field("unverified", d.unverified);
+    field("offscreen", d.offscreen);
+    field("resumed", d.resumed);
+    field("returningHeld", d.returningHeld);
+    field("mixedPasses", d.mixed);
+    field("immediate", d.immediate);
     field("modelHits", d.modelHits);
     field("modelCheckUs", d.checkUs);
     field("modelEvictions", d.modelEvictions);

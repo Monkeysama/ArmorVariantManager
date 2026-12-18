@@ -234,6 +234,28 @@ set(0,false)
 assert(live[serial].generation==live[serial].id)
 live[serial].state="ready";step(.01);step(1.1);clean(m)
 
+-- No screen draw at the start, then reenter and reverse at a variety of
+-- frame intervals. A sibling can be visible the whole time.
+for _,fps in ipairs({30,60,144}) do
+    m=mesh()
+    set(0,false); set(1,true)
+    a,b=live[serial-1],live[serial]
+    a.state,b.state,b.forward="offscreen","ready",true
+    local dt=1/fps
+    step(dt)
+    for i=1,math.floor(fps*.4) do step(dt) end
+    assert(a.p>0 and a.p<.5 and math.abs(a.p+b.p-1)<.0001)
+    a.state="ready"
+    local prior=a.p
+    step(dt);assert(a.p>prior and math.abs(a.p+b.p-1)<.0001)
+    a.state="offscreen"
+    set(0,true);set(1,false)
+    step(dt);step(dt)
+    a.state="ready"
+    for i=1,fps do step(dt) end
+    assert(m.visible[0] and not m.visible[1]);clean(m)
+end
+
 -- A stalled holder cannot stop another slot's clock indefinitely.
 m=mesh();other=mesh()
 set(0,false);st:set_material_enabled(other,0,false)

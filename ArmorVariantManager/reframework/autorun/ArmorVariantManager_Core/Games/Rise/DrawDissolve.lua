@@ -164,7 +164,9 @@ function Draw.new(api, unique)
         if s.box then return true end
         -- An unmatched layout must not pretend to animate for the full duration.
         assert(state~="unseen", "no matching Rise screen draw")
-        if state=="ready" then
+        -- A verified off-screen slot shares the same clock. On return every
+        -- pass reads the current value, including a reversal made out of view.
+        if state=="ready" or state=="offscreen" then
             s.bounds, s.forward = {x,y,z,u,v,w}, forward
             return true
         end
