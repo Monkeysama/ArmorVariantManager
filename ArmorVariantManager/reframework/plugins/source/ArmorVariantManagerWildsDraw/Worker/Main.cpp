@@ -40,7 +40,15 @@ Path runtime(const Path &bin, const Path &cache) {
     require(ZSTD_getFrameContentSize(packed.data(), packed.size()) == raw.size() &&
                 ZSTD_decompress(raw.data(), raw.size(), packed.data(), packed.size()) == raw.size(),
             "cannot unpack private DXC");
+#ifdef AVM_RISE_DRAW
+    // Keep the 17 MiB compiler in the decompression allocation. Only the
+    // small validator needs to be split off before checking both hashes.
+    Bytes second(raw.begin() + compiler_size, raw.end());
+    raw.resize(compiler_size);
+    auto &first = raw;
+#else
     Bytes first(raw.begin(), raw.begin() + compiler_size), second(raw.begin() + compiler_size, raw.end());
+#endif
     require(sha(first) == compiler_sha && sha(second) == validator_sha, "corrupt DXC files");
     publish(compiler, first);
     publish(validator, second);

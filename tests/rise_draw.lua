@@ -17,7 +17,7 @@ end
 function api.poll(token)
     local e=assert(live[token])
     if e.state=="failed" then return "failed","ambiguous instance" end
-    return e.state,0,e.low or 0,0,1,1,1,e.forward
+    return e.state,0,e.low or 0,0,1,1,1,e.forward,e.age
 end
 function api.apply(token,p,style,...)
     local e=assert(live[token])
@@ -255,6 +255,40 @@ for _,fps in ipairs({30,60,144}) do
     for i=1,fps do step(dt) end
     assert(m.visible[0] and not m.visible[1]);clean(m)
 end
+
+-- A confirmed warm pass has a measured native age. Never substitute
+-- a guessed frame interval or advance the faster sibling independently.
+for _,fps in ipairs({30,60,144}) do
+    m=mesh()
+    local dt=1/fps
+    set(0,false);set(1,true)
+    a,b=live[serial-1],live[serial]
+    a.state,b.state,b.forward="mapped","mapped",true
+    st:prepare_rendering()
+    assert(a.p==0 and b.p==1 and m.visible[1],"incoming geometry must be suppressed")
+    a.state,b.state="ready","ready"
+    a.age,b.age=dt*800000,dt*400000
+    step(dt)
+    assert(math.abs(a.p-dt*.4)<1e-6 and math.abs(a.p+b.p-1)<1e-6)
+    local prev=a.p
+    set(0,true);set(1,false);step(0)
+    assert(math.abs(prev-a.p)<1e-6)
+    step(dt);clean(m)
+
+    set(0,false)
+    a=live[serial]
+    a.state,a.age="ready",1000000
+    step(dt)
+    assert(a.p==0,"must not skip the opening after a stall")
+    step(.1);assert(math.abs(a.p-.1)<1e-6)
+    step(1);clean(m)
+end
+m=mesh()
+local incompatible=Transition.new({clock=function()return now end,valid=Scene.is_alive,
+    draw={layoutError="unknown version",stats=function()return {}end}})
+incompatible:set_material_enabled(m,0,false)
+assert(not m.visible[0] and not next(incompatible.active))
+assert(incompatible.last_failure:find("unknown version",1,true) and incompatible.stats().unknownInstances==1)
 
 -- A stalled holder cannot stop another slot's clock indefinitely.
 m=mesh();other=mesh()

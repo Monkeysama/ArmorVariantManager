@@ -11,9 +11,10 @@ inline bool sameInstance(U expected, U key) noexcept {
     return expected && expected < 0xffff && (key & 0xffffff) == expected;
 }
 struct Traffic {
+    std::atomic_bool compatible{};
     std::atomic<V> indirect{}, eligible{}, candidates{};
     std::atomic<U> prepareFrame{}, preparedFrame{};
-    std::atomic<V> prepareUs{};
+    std::atomic<V> prepareUs{}, restarts{}, restartUs{};
     std::atomic_bool watched[65536]{};
 };
 extern Traffic traffic;

@@ -2,10 +2,32 @@
 #include <reframework/API.h>
 #include "indices.hpp"
 #include <cstring>
+#include <winver.h>
 
 namespace avm_draw {
 namespace {
 const REFrameworkPluginInitializeParam *info{};
+// A future game build may reuse the same component size for other fields.
+// Only enable the measured layout for an executable with this file version.
+bool knownLayout() {
+    wchar_t exe[32768];
+    auto n = GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)));
+    if (!n || n >= std::size(exe))
+        return false;
+    DWORD ignored{};
+    auto size = GetFileVersionInfoSizeW(exe, &ignored);
+    if (!size || size > (4u << 20))
+        return false;
+    std::vector<BYTE> data(size);
+    void *value{};
+    UINT length{};
+    if (!GetFileVersionInfoW(exe, 0, size, data.data()) ||
+        !VerQueryValueW(data.data(), L"\\", &value, &length) || length < sizeof(VS_FIXEDFILEINFO))
+        return false;
+    const auto &v = *static_cast<const VS_FIXEDFILEINFO *>(value);
+    return v.dwSignature == VS_FFI_SIGNATURE && v.dwFileVersionMS == MAKELONG(0,16) &&
+           v.dwFileVersionLS == MAKELONG(0,2);
+}
 using Queue = ID3D12CommandQueue;
 template <class F> bool tap(void *obj, unsigned slot, F replacement, F &original) {
     auto loc = *reinterpret_cast<void ***>(obj) + slot;
@@ -231,12 +253,19 @@ reframework_plugin_initialize(const REFrameworkPluginInitializeParam *p) try {
     if (!p || !p->version || !p->version->game_name || _stricmp(p->version->game_name, "MHRISE") ||
         !p->renderer_data || p->renderer_data->renderer_type != REFRAMEWORK_RENDERER_D3D12)
         return false;
+    if (!knownLayout()) {
+        p->functions->log_warn("[AVM Rise Draw] Unknown executable version. Expected 16.0.2.0. Using final visibility.");
+        return false;
+    }
     HMODULE mod{};
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                             reinterpret_cast<LPCWSTR>(&present), &mod))
         return false;
     info = p;
-    return p->functions->on_lua_state_destroyed(destroy) && p->functions->on_present(present);
+    if (!p->functions->on_lua_state_destroyed(destroy) || !p->functions->on_present(present))
+        return false;
+    rise::traffic.compatible = true;
+    return true;
 } catch (...) {
     return false;
 }

@@ -182,7 +182,8 @@ void prestart() noexcept try {
     auto start = Clock::now();
     {
         std::lock_guard guard(p.lock);
-        if (p.worker)
+        if (p.worker && Clock::now() - p.worker->touched < std::chrono::seconds(25) &&
+            WaitForSingleObject(p.worker->process.value, 0) == WAIT_TIMEOUT)
             return;
         auto &w = acquire(p, fs::current_path(), p.startup);
         std::swap(ready.value, w.readyEvent.value);
@@ -190,8 +191,14 @@ void prestart() noexcept try {
     // The start event is latched even before the worker opens it. Release
     // the session lock so build() can prepare input during DXC startup.
     if (WaitForSingleObject(ready.value, 15000) == WAIT_OBJECT_0) {
-        rise::traffic.prepareUs = elapsed(start);
-        rise::traffic.preparedFrame = frame.load();
+        const auto us = elapsed(start);
+        if (!rise::traffic.preparedFrame) {
+            rise::traffic.prepareUs = us;
+            rise::traffic.preparedFrame = frame.load();
+        } else {
+            ++rise::traffic.restarts;
+            rise::traffic.restartUs += us;
+        }
     }
 #else
     std::lock_guard guard(p.lock);

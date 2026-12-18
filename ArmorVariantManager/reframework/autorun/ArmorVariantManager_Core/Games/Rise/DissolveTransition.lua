@@ -91,9 +91,27 @@ function Module.new(deps)
         end
         return info
     end
-    -- Rise updates ForceAlphaTest during character/camera updates. Select the
-    -- alpha-tested pass after those updates and before draw lists are prepared.
+    local function arm_pending(s,meshes,now)
+        local info=alive(s,meshes)
+        if info and s.mesh:call('get_Enabled')~=false then
+            draw.poll(s,now)
+        end
+    end
     function st:prepare_rendering()
+        -- After an on_frame request, this can run before the next Lua tick.
+        -- Arm suppression before revealing new geometry. Only the normal
+        -- tick starts clocks, resolves failures or commits final visibility.
+        if self.arm_pending then
+            self.arm_pending=nil
+            local meshes,now={},clock()
+            for _,s in pairs(self.active) do
+                if s.token and s.group and not s.armed and not s.finishing then
+                    local ok,err=pcall(arm_pending,s,meshes,now)
+                    if not ok then s.arm_error=err end
+                end
+            end
+        end
+        -- Select the engine alpha-test pass after the camera update.
         for mesh, lease in pairs(alpha_users) do
             if valid(mesh) then
                 local ok,err=pcall(function()
@@ -285,6 +303,7 @@ function Module.new(deps)
                 s.batch=group
             else
                 s.group=group
+                self.arm_pending=true
                 s.position=p
             end
             draw.guard(s,self.active)
@@ -315,7 +334,7 @@ function Module.new(deps)
     -- Poll all slots before advancing a group. A late shader must not let one
     -- part of an outfit run ahead of another. Keep different actors separate.
     function st:tick()
-        batch,pending=nil,{}
+        batch,pending,self.arm_pending=nil,{},nil
         if not next(self.active) then return end
         if not self.enabled then self:finish_all(); return end
         local now,meshes,groups=clock(),{},{}
@@ -350,13 +369,15 @@ function Module.new(deps)
             else
                 s.read_error=nil
                 local usable,ready=true,true
-                if s.token then usable,ready=pcall(draw.poll,s,now) end
+                if s.arm_error then usable,ready=false,s.arm_error
+                elseif s.token then usable,ready=pcall(draw.poll,s,now) end
                 if not usable then
                     failed(ready)
                     settle(s,k,true)
                 elseif group then
                     group[#group+1]=s
-                    if not ready then group.ready=false end
+                    if ready then s.readyAt=s.readyAge>0 and clock()-s.readyAge or nil
+                    else group.ready=false end
                 else
                     local p,done=position(s,now)
                     if done then
@@ -369,12 +390,22 @@ function Module.new(deps)
             end
         end
         for _,members in pairs(groups) do
-            if members.ready then draw.start(members,now) end
+            if members.ready and #members>0 then
+                local at=clock()
+                draw.start(members,at)
+                if members[1].start<at then
+                    for _,s in ipairs(members) do
+                        local p=position(s,at)
+                        local ok,err=pcall(draw.apply,s,p)
+                        if not ok then failed(err); settle(s,key(s.mesh,s.index),true) end
+                    end
+                end
+            end
         end
     end
 
     function st:abandon()
-        batch,pending=nil,{}
+        batch,pending,self.arm_pending=nil,{},nil
         local meshes={}
         for k,s in pairs(self.active) do
             if s.token then

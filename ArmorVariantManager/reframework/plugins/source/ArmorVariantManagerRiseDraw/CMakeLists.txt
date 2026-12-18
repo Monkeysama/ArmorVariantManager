@@ -27,7 +27,7 @@ target_compile_definitions(AVM_RiseDraw PRIVATE AVM_RISE_DRAW NOMINMAX WIN32_LEA
 target_compile_options(AVM_RiseDraw PRIVATE /utf-8)
 target_include_directories(AVM_RiseDraw PRIVATE . ${common}/Draw ${CMAKE_CURRENT_BINARY_DIR} ../Shared/reframework/include
     ${zstd_SOURCE_DIR}/lib ${zlib_SOURCE_DIR} ${zlib_BINARY_DIR})
-target_link_libraries(AVM_RiseDraw PRIVATE avm_lua zlibstatic libzstd_static bcrypt user32 d3d12 dxgi)
+target_link_libraries(AVM_RiseDraw PRIVATE avm_lua zlibstatic libzstd_static bcrypt user32 d3d12 dxgi version)
 include(CTest)
 if(BUILD_TESTING)
     add_executable(AVM_RiseMeshTests tests/Mesh.cpp RiseMesh.cpp ../Shared/Pak.cpp)

@@ -59,18 +59,29 @@ struct Model {
     std::string digest;
     std::shared_ptr<Model> previous;
     bool reused{};
+    // Forward-only slots have no depth pass to signal completeness. Remember
+    // weak identities only, never revive an old draw, address or binding.
+    std::map<U, std::vector<std::weak_ptr<Pipeline>>> forwardSets;
 #endif
 };
 using ModelPtr = std::shared_ptr<Model>;
 struct Pass {
     Plan plan;
     U seen;
+#ifdef AVM_RISE_DRAW
+    // Timestamp of a real draw with this linked pass, never the time of
+    // a speculative request. Reset it after a culling gap.
+    V readySince{};
+#endif
 };
 struct Binding {
     std::vector<Pass> plans;
     U decisionFrame{};
     bool pending{};
     U changed{}, active{};
+#ifdef AVM_RISE_DRAW
+    bool forwardOnly{};
+#endif
     std::string failure;
 };
 struct Subject {
@@ -94,6 +105,8 @@ struct Effect {
 #ifdef AVM_RISE_DRAW
     bool outside{}, classified{}, awaitPasses{};
     U modifiedFrame{};
+    V boundUs{};
+    bool armed{};
 #endif
     std::shared_ptr<Buffer> constants;
     std::array<float, 8> parameter{};
@@ -110,6 +123,17 @@ struct CachedModel {
     ModelPtr model;
     Clock::time_point until;
 };
+V micros() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count();
+}
+struct Stamp {
+    V us{};
+    U at{};
+    void mark() { us = micros(); at = frame.load(); }
+};
+struct Timing {
+    Stamp bind, checked, registered, mapped, armed, ready, write, hit;
+};
 #endif
 struct Registry {
     std::mutex lock;
@@ -119,9 +143,11 @@ struct Registry {
     std::map<U, U> instances; // render instance to live binding generation
     V conflicts{}, expired{}, layoutRejected{}, slotRejected{}, addressChanged{}, targetDraws{};
     V loads{}, readUs{}, parseUs{}, uploadUs{}, uploadedBytes{};
+    V reads{}, readBytes{}, assetUs{};
+    Timing action;
     std::deque<CachedModel> recent;
     V cachedBytes{}, modelHits{}, modelEvictions{}, staleModels{}, checkUs{};
-    V unverified{}, offscreen{}, resumed{}, immediate{}, returningHeld{}, mixed{};
+    V unverified{}, offscreen{}, resumed{}, immediate{}, forwardMatches{}, returningHeld{}, mixed{};
 #endif
     std::map<std::string, std::weak_ptr<Model>> models;
     std::map<std::array<float, 8>, std::weak_ptr<Buffer>> ramps;
@@ -162,7 +188,17 @@ void remember(Registry &d, const Subject &a) {
     if (!a.registered || !a.failure.empty() || a.addresses.empty() || !a.addresses.begin()->second ||
         m->status != 1 || (!m->stamp && m->digest.empty()))
         return;
-    d.recent.push_back({m, Clock::now() + std::chrono::seconds(20)});
+    m->forwardSets.clear();
+    for (const auto &[slot, b] : a.slots) {
+        if (!b.forwardOnly || !b.failure.empty() || b.plans.empty())
+            continue;
+        auto &set = m->forwardSets[slot];
+        for (const auto &pass : b.plans)
+            set.push_back(pass.plan);
+    }
+    // Keep recently drawn armour through a short hunt or menu visit. Only
+    // another confirmed use renews this lease. reset() still clears it.
+    d.recent.push_back({m, Clock::now() + std::chrono::minutes(6)});
     d.cachedBytes += m->gpu.front().view.SizeInBytes;
     trim(d);
 }
@@ -204,7 +240,16 @@ void load(const ModelPtr &asset) try {
     bool hit = prior && asset->stamp && asset->stamp == prior->stamp;
     Bytes bytes;
     if (!hit) {
+        auto readStart = Clock::now();
         bytes = ::read_asset(root, rel);
+        const auto readTime = Clock::now() - readStart;
+        {
+            auto &d = db();
+            std::lock_guard guard(d.lock);
+            ++d.reads;
+            d.readBytes += bytes.size();
+            d.assetUs += std::chrono::duration_cast<std::chrono::microseconds>(readTime).count();
+        }
         if (asset->stamp != rise::stamp(file))
             throw std::runtime_error("Rise mesh changed while loading");
         if (!asset->stamp) {
@@ -221,11 +266,14 @@ void load(const ModelPtr &asset) try {
         // and ComPtr references, never the old subject or mutable slot state.
         asset->reused = true;
         asset->mesh = prior->mesh;
+        asset->forwardSets = prior->forwardSets;
         asset->gpu = prior->gpu;
         auto &d = db();
         std::lock_guard guard(d.lock);
         ++d.modelHits;
         d.checkUs += std::chrono::duration_cast<Us>(Clock::now() - start).count();
+        if (!d.action.hit.us)
+            d.action.checked.mark();
         asset->status = 1;
         return;
     }
@@ -253,6 +301,8 @@ void load(const ModelPtr &asset) try {
     d.parseUs += std::chrono::duration_cast<Us>(uploading - parsed).count();
     d.uploadUs += std::chrono::duration_cast<Us>(done - uploading).count();
     d.uploadedBytes += asset->gpu.front().view.SizeInBytes;
+    if (!d.action.hit.us)
+        d.action.checked.mark();
 #endif
     asset->status = 1;
 } catch (const std::exception &e) {
@@ -262,12 +312,20 @@ void load(const ModelPtr &asset) try {
 #ifdef AVM_RISE_DRAW
 // Verify the private compiler once after two stable local equipment samples
 // or on first demand. No speculative mesh reads or program generation.
-void prepareCompiler() noexcept try {
-    static std::once_flag started;
-    std::call_once(started, [] {
-        rise::traffic.prepareFrame = frame.load();
+void prepareCompiler(bool fresh = false) noexcept try {
+    // A real request for a new component can arrive long after the initial
+    // compiler expired. Overlap its startup with the background mesh read.
+    // Never keep it alive with a timer or wake it for repeated cached edits.
+    static std::atomic<V> next{};
+    auto prior = next.load();
+    auto now = micros();
+    if (prior && (!fresh || now < prior))
+        return;
+    if (next.compare_exchange_strong(prior, now + 25000000)) {
+        if (!prior)
+            rise::traffic.prepareFrame = frame.load();
         std::thread(prestart).detach();
-    });
+    }
 } catch (...) {
     // A real request retries startup through the guarded build path.
 }
@@ -363,6 +421,10 @@ const DrawSlot *locate(U token, Effect &e) {
             return nullptr;
         e.slot = &s->second;
         e.mappedAt = frame.load();
+#ifdef AVM_RISE_DRAW
+        if (!d.action.hit.us)
+            d.action.mapped.mark();
+#endif
         a.slots[e.slot->material].active = token;
     }
     return e.slot;
@@ -410,6 +472,8 @@ void tick(ID3D12CommandQueue *queue) {
         if (!actor->registered && actor->model->status == 1) {
             rise::traffic.watched[actor->instance] = true;
             actor->registered = true;
+            if (!d.action.hit.us)
+                d.action.registered.mark();
         }
 #endif
     if (!d.loading && !d.assets.empty()) {
@@ -559,10 +623,19 @@ bool select(const State &state, Override &out) noexcept try {
         }
         b.plans.push_back({plan, f});
         b.changed = f;
+#ifdef AVM_RISE_DRAW
+        pass = std::prev(b.plans.end());
+#endif
     } else {
+#ifdef AVM_RISE_DRAW
+        if (f - pass->seen >= 8)
+            pass->readySince = 0;
+#endif
         pass->seen = f;
     }
 #ifdef AVM_RISE_DRAW
+    if (!pass->readySince && plan->status == 1)
+        pass->readySince = micros();
     if (!fx)
         return false;
     ++d.targetDraws;
@@ -619,6 +692,8 @@ bool select(const State &state, Override &out) noexcept try {
     }
 #ifdef AVM_RISE_DRAW
     fx->modifiedFrame = f;
+    if (!d.action.hit.us)
+        d.action.hit.mark();
 #endif
     fx->concealed = false;
     out.pso = plan->derived.Get();
@@ -694,7 +769,7 @@ std::shared_ptr<Subject> watch(U uid, const std::string &path, U instance, U gen
 #ifdef AVM_RISE_DRAW
     // If the user acts before the stable local sample, overlap compiler
     // startup with the first mesh read. No programs are requested here.
-    prepareCompiler();
+    prepareCompiler(uid == generation && d.effects.empty());
     // The first binding still waits for the render hook. Subsequent requests
     // can verify the file generation without losing a Present to queueing.
     if (d.queue && !d.loading) {
@@ -718,6 +793,12 @@ int bind(lua_State *L) {
 #endif
     auto &d = db();
     std::lock_guard g(d.lock);
+#ifdef AVM_RISE_DRAW
+    if (d.effects.empty()) {
+        d.action = {};
+        d.action.bind.mark();
+    }
+#endif
     auto a = watch(uid, path, instance, generation);
     if (!a)
         return 0;
@@ -730,6 +811,9 @@ int bind(lua_State *L) {
     e.actor = a;
     e.name = name;
     e.uid = uid;
+#ifdef AVM_RISE_DRAW
+    e.boundUs = micros();
+#endif
     lua_pushinteger(L, token);
     return 1;
 }
@@ -738,6 +822,22 @@ int failure(lua_State *L, const std::string &why) {
     lua_pushstring(L, why.c_str());
     return 2;
 }
+#ifdef AVM_RISE_DRAW
+bool sameForwardSet(const Model &m, U slot, const Binding &b, U now) {
+    auto it = m.forwardSets.find(slot);
+    if (it == m.forwardSets.end() || it->second.size() != b.plans.size())
+        return false;
+    // Reordering is allowed. All unique plans must still be live and have
+    // been observed again in this frame, including any auxiliary passes.
+    for (const auto &pass : b.plans) {
+        if (pass.seen != now || pass.plan->status != 1 ||
+            std::none_of(it->second.begin(), it->second.end(),
+                [&](const auto &weak) { return weak.lock() == pass.plan; }))
+            return false;
+    }
+    return true;
+}
+#endif
 int poll(lua_State *L) {
     U token = U(luaL_checkinteger(L, 1));
     auto &d = db();
@@ -762,6 +862,8 @@ int poll(lua_State *L) {
     if (!e.actor->registered) {
         rise::traffic.watched[e.actor->instance] = true;
         e.actor->registered = true;
+        if (!d.action.hit.us)
+            d.action.registered.mark();
     }
 #endif
     auto &b = e.actor->slots[s->material];
@@ -773,19 +875,25 @@ int poll(lua_State *L) {
     // On a verified generation the current colour/depth submissions can
     // prove readiness without another Present. Never reuse old pass plans.
     bool anyPass = false, ready = true;
+    V latest = 0;
+    bool witnessed = !e.outside;
 #else
     bool ready = frame - b.changed >= 3;
 #endif
     bool color = false, forward = false, depth = false;
     auto now = frame.load();
     bool screen = false;
-    for (auto &[p, seen] : b.plans) {
+    for (const auto &pass : b.plans) {
+        auto &p = pass.plan;
+        auto seen = pass.seen;
         // Do not wait on a retired LOD or a sun shadow when the camera has
         // never submitted this part. Keep its binding for later discovery.
         if (now - seen >= 8)
             continue;
 #ifdef AVM_RISE_DRAW
         anyPass = true;
+        witnessed = witnessed && pass.readySince >= e.boundUs;
+        latest = std::max(latest, pass.readySince);
 #endif
         auto status = p->status.load();
         if (status < 0)
@@ -826,16 +934,24 @@ int poll(lua_State *L) {
         ++d.offscreen;
         e.outside = true;
     }
-    if (now == b.changed && !(m.reused && depth && (forward || color)))
+    const bool matched = ready && now == b.changed && m.reused && forward && !color && !depth &&
+                         sameForwardSet(m, s->material, b, now);
+    if (now == b.changed && !(matched || (m.reused && depth && (forward || color))))
         ready = false;
     ready = ready && (outside || forward || (color && depth));
     // A light can see the mesh even while the camera remains occluded.
     if (ready && anyPass)
         e.awaitPasses = false;
+    if (ready && screen)
+        b.forwardOnly = forward && !depth && !color;
     if (ready && !e.classified) {
+        if (matched)
+            ++d.forwardMatches;
         if (now == b.changed && !outside)
             ++d.immediate;
         e.classified = true;
+        if (!d.action.hit.us)
+            d.action.ready.mark();
     }
     if (ready && screen && e.outside) {
         ++d.resumed;
@@ -854,6 +970,14 @@ int poll(lua_State *L) {
     for (auto v : s->bounds)
         lua_pushnumber(L, v);
     lua_pushboolean(L, forward && !color);
+#ifdef AVM_RISE_DRAW
+    // Only credit the time since the last actual, linked draw required
+    // for this slot. Never advance past compilation or a missing pass.
+    if (ready && !outside && witnessed && latest) {
+        lua_pushinteger(L, static_cast<lua_Integer>(micros() - latest));
+        return 9;
+    }
+#endif
     return 8;
 }
 int set(lua_State *L) {
@@ -906,8 +1030,17 @@ int set(lua_State *L) {
             e.constants = std::move(buffer);
             e.parameter = p;
         }
+#ifdef AVM_RISE_DRAW
+        if (!d.action.write.us)
+            d.action.write.mark();
+#endif
         e.index = std::clamp(U((1 - hidden) * 1024 + .5f), 1u, 1023u);
     }
+#ifdef AVM_RISE_DRAW
+    if (!e.armed && !d.action.hit.us)
+        d.action.armed.mark();
+    e.armed = true;
+#endif
     if (hidden == 0.f || hidden == 1.f)
         e.concealed = hidden == 1.f;
     e.hidden = hidden;
@@ -969,6 +1102,22 @@ int stats(lua_State *L) {
     field("addressChanged", d.addressChanged);
     field("targetDraws", d.targetDraws);
     field("modelLoads", d.loads);
+    field("assetReads", d.reads);
+    field("assetBytes", d.readBytes);
+    field("assetUs", d.assetUs);
+    field("sampleUs", micros());
+    auto mark = [&](const char *name, Stamp value) {
+        field((std::string(name) + "Us").c_str(), value.us);
+        field((std::string(name) + "Frame").c_str(), value.at);
+    };
+    mark("bind", d.action.bind);
+    mark("checked", d.action.checked);
+    mark("registered", d.action.registered);
+    mark("mapped", d.action.mapped);
+    mark("armed", d.action.armed);
+    mark("groupReady", d.action.ready);
+    mark("firstWrite", d.action.write);
+    mark("replaced", d.action.hit);
     field("modelReadUs", d.readUs);
     field("modelParseUs", d.parseUs);
     field("modelUploadUs", d.uploadUs);
@@ -976,12 +1125,15 @@ int stats(lua_State *L) {
     field("prepareFrame", rise::traffic.prepareFrame);
     field("preparedFrame", rise::traffic.preparedFrame);
     field("prepareUs", rise::traffic.prepareUs);
+    field("prestarts", rise::traffic.restarts);
+    field("prestartUs", rise::traffic.restartUs);
     field("unverified", d.unverified);
     field("offscreen", d.offscreen);
     field("resumed", d.resumed);
     field("returningHeld", d.returningHeld);
     field("mixedPasses", d.mixed);
     field("immediate", d.immediate);
+    field("forwardMatches", d.forwardMatches);
     field("modelHits", d.modelHits);
     field("modelCheckUs", d.checkUs);
     field("modelEvictions", d.modelEvictions);
@@ -1055,8 +1207,13 @@ extern "C" __declspec(dllexport) int luaopen_avm_wilds_draw(lua_State *L) {
                                    {nullptr, nullptr}};
     luaL_newlib(L, api);
 #ifdef AVM_RISE_DRAW
-    lua_pushinteger(L, 1);
-    lua_setfield(L, -2, "instanceABI");
+    if (!rise::traffic.compatible) {
+        lua_pushliteral(L, "Unsupported Rise executable or renderer (expected 16.0.2.0, DX12)");
+        lua_setfield(L, -2, "layoutError");
+    } else {
+        lua_pushinteger(L, 1);
+        lua_setfield(L, -2, "instanceABI");
+    }
 #endif
     client = true;
     return 1;

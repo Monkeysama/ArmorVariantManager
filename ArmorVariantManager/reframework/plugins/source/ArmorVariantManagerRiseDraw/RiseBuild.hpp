@@ -1,1 +1,1 @@
-constexpr char worker_sha[] = "dc16f600f6757aa48bea30bde3146bfe2ad7540558bcf47cd0b6bd8b9483bbac";
+constexpr char worker_sha[] = "616c1278cdabd469bc4495cee5ac50dde439fdec763b056bc294f585cd122ecb";

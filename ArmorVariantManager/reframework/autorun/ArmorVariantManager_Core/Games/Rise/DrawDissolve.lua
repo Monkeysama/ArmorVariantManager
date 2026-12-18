@@ -114,6 +114,10 @@ function Draw.new(api, unique)
     end
 
     function self.bind(s, style)
+        if api and api.layoutError then
+            unknown=unknown+1
+            error(api.layoutError)
+        end
         assert(api and api.instanceABI==1, "Rise DX12 draw plugin missing or outdated")
         s.style = assert(styles[style])
         local owner = owners[s.mesh]
@@ -152,7 +156,7 @@ function Draw.new(api, unique)
     end
 
     function self.poll(s, now)
-        local state,x,y,z,u,v,w,forward = api.poll(s.token)
+        local state,x,y,z,u,v,w,forward,age = api.poll(s.token)
         if not state or state=="failed" then error(x or "draw binding expired") end
         if state~="loading" and not s.armed then
             -- Hidden materials submit nothing. Suppress all their passes before
@@ -168,6 +172,7 @@ function Draw.new(api, unique)
         -- pass reads the current value, including a reversal made out of view.
         if state=="ready" or state=="offscreen" then
             s.bounds, s.forward = {x,y,z,u,v,w}, forward
+            s.readyAge = state=="ready" and age and age/1000000 or 0
             return true
         end
         assert(now<s.group.deadline, "timeout waiting for "..state)
@@ -207,9 +212,21 @@ function Draw.new(api, unique)
 
     function self.start(members, now)
         local box
-        for _,s in ipairs(members) do box = extend(box,s.bounds) end
+        local start=0
         for _,s in ipairs(members) do
-            s.start, s.group, s.box = now, nil, box
+            box = extend(box,s.bounds)
+            start=math.max(start,s.readyAt or now)
+        end
+        -- Queue stalls and very short transitions use the regular clock.
+        -- Every member uses the last verified pass of the slowest sibling.
+        if now-start>.04 then start=now end
+        for _,s in ipairs(members) do
+            if now-start>=s.seconds*.25 then start=now; break end
+            start=math.max(start,s.start)
+        end
+        for _,s in ipairs(members) do
+            s.start, s.group, s.box = start, nil, box
+            s.readyAt,s.readyAge=nil,nil
             -- For overlapping opaque replacements reveal first, then retire
             -- the old layer. Keep a single reversible logical clock.
             if s.target and not s.forward then
@@ -225,8 +242,9 @@ function Draw.new(api, unique)
     end
 
     function self.apply(s,p)
-        local eased = p*p*(3-2*p)
-        local rate = s.exchange and math.max(0,2*eased-1) or eased
+        -- The DX12 mask already shapes the visible edge. A second ease
+        -- here delays both entry and exit, particularly on narrow pieces.
+        local rate = s.exchange and math.max(0,2*p-1) or p
         assert(api.apply(s.token,rate,s.style,table.unpack(s.box)), "lost draw binding")
         s.position = p
     end
