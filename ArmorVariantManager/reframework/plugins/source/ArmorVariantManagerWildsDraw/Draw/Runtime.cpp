@@ -252,6 +252,19 @@ void load(const ModelPtr &asset) try {
     asset->error = e.what();
     asset->status = -1;
 }
+#ifdef AVM_RISE_DRAW
+// Verify the private compiler once after two stable local equipment samples
+// or on first demand. No speculative mesh reads or program generation.
+void prepareCompiler() noexcept try {
+    static std::once_flag started;
+    std::call_once(started, [] {
+        rise::traffic.prepareFrame = frame.load();
+        std::thread(prestart).detach();
+    });
+} catch (...) {
+    // A real request retries startup through the guarded build path.
+}
+#endif
 void loadNext() {
     auto &d = db();
     for (;;) {
@@ -267,10 +280,14 @@ void loadNext() {
         }
         if (m.use_count() > 1) {
             load(m);
-            // No pipeline speculation. Start only after a real character mesh is verified.
-            static std::once_flag started;
-            if (m->status == 1 && enabled)
+            if (m->status == 1 && enabled) {
+#ifdef AVM_RISE_DRAW
+                prepareCompiler();
+#else
+                static std::once_flag started;
                 std::call_once(started, prestart);
+#endif
+            }
         }
     }
 }
@@ -390,7 +407,12 @@ void tick(ID3D12CommandQueue *queue) {
         d.loading = true;
     }
     // Bound coalescing latency when a busy scene keeps discovering new draws.
-    if (!d.linking && !d.jobs.empty() && (frame - d.lastNew >= 2 || frame - d.firstNew >= 5)) {
+#ifdef AVM_RISE_DRAW
+    const bool flush = (!d.loading && frame - d.lastNew >= 1) || frame - d.firstNew >= 4;
+#else
+    const bool flush = frame - d.lastNew >= 2 || frame - d.firstNew >= 5;
+#endif
+    if (!d.linking && !d.jobs.empty() && flush) {
         auto n = std::min<size_t>(d.jobs.size(), 128);
         std::vector<Plan> list(d.jobs.begin(), d.jobs.begin() + n);
         std::thread(link, std::move(list)).detach();
@@ -876,6 +898,9 @@ int stats(lua_State *L) {
     field("modelParseUs", d.parseUs);
     field("modelUploadUs", d.uploadUs);
     field("uploadedBytes", d.uploadedBytes);
+    field("prepareFrame", rise::traffic.prepareFrame);
+    field("preparedFrame", rise::traffic.preparedFrame);
+    field("prepareUs", rise::traffic.prepareUs);
     field("modelHits", d.modelHits);
     field("modelCheckUs", d.checkUs);
     field("modelEvictions", d.modelEvictions);
@@ -933,6 +958,7 @@ extern "C" __declspec(dllexport) int luaopen_avm_wilds_draw(lua_State *L) {
 #endif
     static const luaL_Reg api[] = {
 #ifdef AVM_RISE_DRAW
+                                   {"prepare", [](lua_State *) { prepareCompiler(); return 0; }},
                                    {"forget", call<forget>},
 #endif
                                    {"bind", call<bind>},

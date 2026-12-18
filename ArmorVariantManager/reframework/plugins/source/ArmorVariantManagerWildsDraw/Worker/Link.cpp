@@ -394,8 +394,18 @@ Bytes Linker::stage(const Bytes &source, string_view kind, unsigned reg) {
     // Draw/Compiler.cpp namespaces this directory by worker executable hash.
     auto id = format("{}/{}/{}/{}", abi, kind, reg, sha(source));
     auto key = sha(Bytes(id.begin(), id.end()));
+#ifdef AVM_RISE_DRAW
+    auto &entry = batch.get(key);
+    std::call_once(entry.once, [&] { entry.bytes = resolve(source, kind, reg, key); });
+    return entry.bytes;
+#else
     if (auto it = stages.find(key); it != stages.end())
         return it->second;
+    return stages[key] = resolve(source, kind, reg, key);
+#endif
+}
+
+Bytes Linker::resolve(const Bytes &source, string_view kind, unsigned reg, const string &key) {
     Path path = cache / key;
     auto checksum = [&](const Bytes &program) {
         Bytes data(key.begin(), key.end());
@@ -409,7 +419,7 @@ Bytes Linker::stage(const Bytes &source, string_view kind, unsigned reg) {
             if (string(data.begin(), data.begin() + 64) == checksum(payload) &&
                 dx.validate(payload) == payload) {
                 ++reused;
-                return stages[key] = std::move(payload);
+                return payload;
             }
         }
     } catch (const std::exception &) {
@@ -430,7 +440,7 @@ Bytes Linker::stage(const Bytes &source, string_view kind, unsigned reg) {
         publish(path, data);
     } catch (const std::exception &) {
     } // A non-writable cache must not invalidate the result.
-    return stages[key] = std::move(result);
+    return result;
 }
 
 Result Linker::link(const Bytes &vs, const Bytes &ps, unsigned role) {

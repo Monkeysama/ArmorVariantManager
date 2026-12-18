@@ -1,4 +1,7 @@
 #include "Pipeline.hpp"
+#ifdef AVM_RISE_DRAW
+#include "RiseMesh.hpp"
+#endif
 #include "../../Shared/GeneratedAssets.hpp"
 #include <filesystem>
 #include <sstream>
@@ -52,6 +55,9 @@ V elapsed(Clock::time_point start) {
 // one fixed directory, no shell, arbitrary path requests or inherited handles.
 struct Worker {
     Handle job, process, startEvent, doneEvent;
+#ifdef AVM_RISE_DRAW
+    Handle readyEvent;
+#endif
     fs::path path;
     Clock::time_point touched{};
 };
@@ -83,6 +89,9 @@ Worker &acquire(Pool &pool, const fs::path &root, BuildStats &stats) {
         h.value = CreateEventW(nullptr, FALSE, FALSE, (name + suffix).c_str());
         require(h.value && GetLastError() != ERROR_ALREADY_EXISTS, "cannot allocate worker event");
     };
+#ifdef AVM_RISE_DRAW
+    event(L".ready", w->readyEvent);
+#endif
     event(L".start", w->startEvent);
     event(L".done", w->doneEvent);
     auto start = Clock::now();
@@ -169,8 +178,21 @@ void create(Pipeline &v, const Bytes &vs, const Bytes &ps) {
 void prestart() noexcept try {
     auto &p = pool();
     std::lock_guard guard(p.lock);
-    if (!p.worker)
+    if (!p.worker) {
+#ifdef AVM_RISE_DRAW
+        auto start = Clock::now();
+        auto &w = acquire(p, fs::current_path(), p.startup);
+        HANDLE handles[]{w.readyEvent.value, w.process.value};
+        if (WaitForMultipleObjects(2, handles, FALSE, 15000) == WAIT_OBJECT_0) {
+            rise::traffic.prepareUs = elapsed(start);
+            rise::traffic.preparedFrame = frame.load();
+        } else {
+            p.worker.reset();
+        }
+#else
         acquire(p, fs::current_path(), p.startup);
+#endif
+    }
 } catch (...) {
     // Real requests perform the same checks and report errors to their own slots.
 }
@@ -185,20 +207,34 @@ void build(std::vector<Plan> &list, BuildStats &stats) try {
     fs::create_directories(job.parent_path());
     require(fs::create_directory(job), "cannot open pipeline workspace");
     Stage cleanup{job};
+#ifdef AVM_RISE_DRAW
+    // Nothing reads the unique, private job directory until the start event.
+    // Avoid flushing an atomic rename per scratch file. Persistent programs
+    // and the private runtime still use the verified publication path.
+    auto input = [](const fs::path &path, const Bytes &bytes) {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        if (!bytes.empty())
+            file.write(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+        file.close();
+        require(bool(file), "cannot write pipeline input");
+    };
+#else
+    auto input = publish;
+#endif
     Bytes roles;
     auto path = [&](size_t i, const char *suffix) { return job / (std::to_string(i) + suffix); };
     for (size_t i = 0; i < list.size(); ++i) {
         auto &p = *list[i];
         roles.push_back(uint8_t(p.role));
-        publish(path(i, ".vin"), *p.vs);
+        input(path(i, ".vin"), *p.vs);
         if (p.ps)
-            publish(path(i, ".pin"), *p.ps);
+            input(path(i, ".pin"), *p.ps);
         else {
             std::ofstream file(path(i, ".pin"), std::ios::binary);
             require(bool(file), "empty shadow stage");
         }
     }
-    publish(job / "roles", roles);
+    input(job / "roles", roles);
     stats.inputUs = elapsed(start);
     dispatch(p, stats);
     std::ifstream(job / "reused") >> stats.cachedStages;

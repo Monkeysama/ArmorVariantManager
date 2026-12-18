@@ -12,6 +12,8 @@ inline bool sameInstance(U expected, U key) noexcept {
 }
 struct Traffic {
     std::atomic<V> indirect{}, eligible{}, candidates{};
+    std::atomic<U> prepareFrame{}, preparedFrame{};
+    std::atomic<V> prepareUs{};
     std::atomic_bool watched[65536]{};
 };
 extern Traffic traffic;

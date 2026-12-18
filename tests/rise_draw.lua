@@ -265,5 +265,27 @@ assert(not m.visible[0] and not m.visible[1]);clean(m)
 local no_plugin=Transition.new({clock=function() return now end,valid=Scene.is_alive,draw=false})
 m=mesh(); no_plugin:set_material_enabled(m,0,false)
 assert(not m.visible[0] and not m.unexpected and not next(no_plugin.active))
+-- Only two matching observations of a local equipped body may prepare
+-- the compiler. This must never bind a slot or change material visibility.
+local prepares=0
+api.prepare=function() prepares=prepares+1 end
+sdk={typeof=function(t) return t end}
+local observed=Transition.new({clock=function() return now end,valid=Scene.is_alive,draw=api})
+local body=mesh()
+local actor={call=function(_,k,i)
+    assert(k=="getPartsGameObject" and i==0)
+    return {call=function(_,method,kind)
+        assert(method=="getComponent(System.Type)" and kind=="via.render.Mesh")
+        return body
+    end}
+end}
+local count=serial
+observed.enabled=false; observed:observe_local(actor)
+observed.enabled=true;observed.style="plain";observed:observe_local(actor)
+observed.style="silver";observed:observe_local(actor)
+body.instance=501;observed:observe_local(actor)
+assert(prepares==0)
+observed:observe_local(actor)
+assert(prepares==1 and not observed.observe_local and serial==count and body.visible[0])
 assert(st.stats().bound==serial)
 print("PASS: Rise DX12 first visibility, suppression, actor groups, exchange, reversal, invalidation and recovery")

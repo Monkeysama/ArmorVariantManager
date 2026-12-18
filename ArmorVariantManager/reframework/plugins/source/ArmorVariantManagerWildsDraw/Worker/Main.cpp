@@ -9,6 +9,10 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#ifdef AVM_RISE_DRAW
+#include <atomic>
+#include <thread>
+#endif
 
 namespace draw_link {
 namespace {
@@ -127,10 +131,9 @@ template <class T> void write(const Path &path, const T &data) {
     f.close();
     require(bool(f), "cannot write report");
 }
-void run(Compiler &dx, const Path &job, const std::string &abi) {
-    Linker linker(dx, job.parent_path() / "programs", abi);
+void run(Compiler &dx, const Path &dir, const Path &job, const std::string &abi) {
     auto roles = read(job / "roles", 128);
-    for (size_t i = 0; i < roles.size(); ++i) {
+    auto process = [&](Linker &linker, size_t i) {
         auto file = [&](const char *ext) { return job / (std::to_string(i) + ext); };
         try {
             auto vs = read(file(".vin"), 4u << 20);
@@ -143,8 +146,50 @@ void run(Compiler &dx, const Path &job, const std::string &abi) {
         } catch (const std::exception &error) {
             write(file(".err"), std::string(error.what()).substr(0, 256));
         }
+    };
+    auto cache = job.parent_path() / "programs";
+#ifdef AVM_RISE_DRAW
+    StageBatch batch;
+    std::atomic<size_t> next{};
+    std::atomic<unsigned> reused{};
+    auto consume = [&](Compiler &local) {
+        Linker linker(local, cache, abi, batch);
+        for (;;) {
+            auto i = next.fetch_add(1);
+            if (i >= roles.size())
+                break;
+            process(linker, i);
+        }
+        reused += linker.reused;
+    };
+    {
+        // Keep DXC objects thread-local. Limit parallelism inside the existing
+        // low-priority, memory-bounded child. The main lane always participates.
+        auto lanes = std::min<size_t>({4, roles.size(), std::max(1u, std::thread::hardware_concurrency()/3)});
+        std::vector<std::jthread> pool;
+        for (size_t i = 1; i < lanes; ++i) {
+            try {
+                pool.emplace_back([&] {
+                    try {
+                        Dxc local(dir);
+                        consume(local);
+                    } catch (...) {
+                        // Other lanes continue. Missing reports fail validation.
+                    }
+                });
+            } catch (const std::system_error &) {
+                break;
+            }
+        }
+        consume(dx);
     }
+    write(job / "reused", std::to_string(reused.load()));
+#else
+    Linker linker(dx, cache, abi);
+    for (size_t i = 0; i < roles.size(); ++i)
+        process(linker, i);
     write(job / "reused", std::to_string(linker.reused));
+#endif
 }
 struct Event {
     HANDLE handle;
@@ -165,20 +210,25 @@ int wmain(int argc, wchar_t **argv) try {
     auto job = std::filesystem::absolute(argv[1]);
     // Include the version in the key without adding a second long directory name.
     auto abi = sha(read(path, 32u << 20));
-    Dxc compiler(runtime(Path(path).parent_path(), job.parent_path()));
+    auto dir = runtime(Path(path).parent_path(), job.parent_path());
+    Dxc compiler(dir);
     if (argc == 2) {
         // Unlike game sessions, standalone jobs can share a directory across builds.
-        run(compiler, job, abi);
+        run(compiler, dir, job, abi);
         return 0;
     }
     std::wstring token(argv[2]);
     Event start(token + L".start", SYNCHRONIZE), done(token + L".done", EVENT_MODIFY_STATE);
+#ifdef AVM_RISE_DRAW
+    Event ready(token + L".ready", EVENT_MODIFY_STATE);
+    require(SetEvent(ready.handle), "cannot signal worker startup");
+#endif
     for (;;) {
         auto status = WaitForSingleObject(start.handle, 30000);
         if (status == WAIT_TIMEOUT)
             return 0;
         require(status == WAIT_OBJECT_0, "cannot wait for work");
-        run(compiler, job, abi);
+        run(compiler, dir, job, abi);
         require(SetEvent(done.handle), "cannot signal completion");
     }
 } catch (const std::exception &error) {

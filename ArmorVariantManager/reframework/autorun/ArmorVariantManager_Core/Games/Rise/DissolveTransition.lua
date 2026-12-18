@@ -205,6 +205,13 @@ function Module.new(deps)
         st.last_failure=message
     end
     st.stats=draw.stats
+    if draw.observe then
+        function st:observe_local(player)
+            if not self.enabled or self.style=="plain" then return end
+            local ok,ready=pcall(draw.observe,player,valid)
+            if ok and ready then self.observe_local=nil end
+        end
+    end
     -- 动画期间返回目标显隐，避免绑定层将暂时可见误认为应用失败。
     function st:get_material_enabled(mesh,index)
         local k=key(mesh,index)

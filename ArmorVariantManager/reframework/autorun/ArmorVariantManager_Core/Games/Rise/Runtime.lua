@@ -188,7 +188,10 @@ function Runtime.new(config, callbacks)
                 end
             end
             local started = os.clock()
-            if entry then process(entry, false) end
+            if entry and process(entry, false) and entry.is_local and entry.player
+                and runtime.transition.observe_local and frame%12==0 then
+                runtime.transition:observe_local(entry.player)
+            end
             local cost = os.clock() - started
             if config.enable_multiplayer ~= false then
                 runtime.scheduler:run(directory.others, function(other) process(other, false) end,

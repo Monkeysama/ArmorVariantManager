@@ -70,6 +70,21 @@ function Draw.new(api, unique)
     local generations=setmetatable({}, {__mode="k"})
     local self = {}
     local unknown,conflicts,changed=0,0,0
+    if api and api.instanceABI==1 and api.prepare then
+        local previous
+        function self.observe(player, valid)
+            -- Sample only the local body component. No roster/scene scan,
+            -- no binding, no renderer mutation and no guessed shaders.
+            local go=player:call("getPartsGameObject",0)
+            local mesh=valid(go) and go:call("getComponent(System.Type)",sdk.typeof("via.render.Mesh"))
+            local id=mesh and valid(mesh) and mesh:call("get_Enabled") and instance(mesh)
+            if id and id==previous and mesh:call("get_MaterialNum")>0 and asset_path(mesh):match("%.mesh$") then
+                api.prepare()
+                return true
+            end
+            previous=id
+        end
+    end
     function self.stats()
         local stats=api and api.stats() or {}
         stats.unknownInstances,stats.rosterConflicts,stats.instanceChanges=unknown,conflicts,changed
