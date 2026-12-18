@@ -109,9 +109,21 @@ OBS(void, ExecuteIndirect, L *c, ID3D12CommandSignature *sig, U n, ID3D12Resourc
     ID3D12Resource *counts, V pos) {
     auto draw = [&] { prevExecuteIndirect(c, sig, n, args, offset, counts, pos); };
     // Shadow maps and the depth-equal auxiliary pass may omit the count buffer.
-    auto *s = enabled && n && args ? lookup(c) : nullptr;
-    if (s && s->constant && s->pso && s->root && s->depth && s->top == D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST &&
-        watched[rise::bucket(s->ib.SizeInBytes)].load(std::memory_order_relaxed)) {
+    if (!enabled.load(std::memory_order_relaxed)) {
+        draw();
+        return;
+    }
+    auto &traffic = rise::traffic;
+    traffic.indirect.fetch_add(1, std::memory_order_relaxed);
+    auto *s = n && args ? lookup(c) : nullptr;
+    if (s && s->constant && s->pso && s->root && s->depth && s->top == D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+        traffic.eligible.fetch_add(1, std::memory_order_relaxed);
+        const U id = s->key & 0xffffff;
+        if (id >= 0xffff || !traffic.watched[id].load(std::memory_order_relaxed)) {
+            draw();
+            return;
+        }
+        traffic.candidates.fetch_add(1, std::memory_order_relaxed);
         s->drawCount = n;
         Override change{};
         if (select(*s, change)) {

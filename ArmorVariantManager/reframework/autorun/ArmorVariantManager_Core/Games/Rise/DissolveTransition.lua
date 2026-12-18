@@ -82,6 +82,12 @@ function Module.new(deps)
                 info.material,info.asset=resource_identity(s.mesh,'get_Material'),resource_identity(s.mesh,'getMesh')
             end
             if info.material~=s.material_id or info.asset~=s.mesh_id then return false end
+            if s.owner then
+                if info.owner~=s.owner then
+                    info.owner,info.current=s.owner,draw.current(s)
+                end
+                if not info.current then return false end
+            end
         end
         return info
     end

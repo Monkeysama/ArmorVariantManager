@@ -4,11 +4,13 @@ local Scene=require("ArmorVariantManager_Core.Games.Rise.SceneObject")
 local Binding=require("ArmorVariantManager_Core.Games.Rise.MeshBinding")
 local now,serial=0,0
 local api,live,owners,events={},{},{},{}
-function api.bind(id,path,name)
+api.instanceABI=1
+function api.bind(id,path,name,instance)
+    assert(instance>0 and instance<0xffff)
     assert(path=="player/cloth.mesh" and type(id)=="number")
     serial=serial+1
     owners[id]=true
-    live[serial]={id=id,name=name,state="loading"}
+    live[serial]={id=id,name=name,state="loading",instance=instance}
     return serial
 end
 function api.poll(token)
@@ -31,8 +33,19 @@ function api.forget(id)
 end
 function api.clear() assert(not next(live) and not next(owners)) end
 function api.stats() return {bound=serial} end
+local nextInstance=1710
 local function mesh()
+    nextInstance=nextInstance+1
     local m={visible={[0]=true,false},names={[0]="a","b"},generation=1}
+    m.instance=nextInstance
+    function m:get_type_definition()
+        return {get_full_name=function() return "via.render.Mesh" end,
+                get_size=function() return self.size or 0x410 end}
+    end
+    function m:read_dword(offset)
+        assert(offset==0x124 and not self.dead and not self.size)
+        return self.instance | (1700<<16)
+    end
     function m:call(method,i,v)
         assert(not self.dead)
         if method==self.fail then error("busy") end
@@ -171,13 +184,38 @@ local second=mesh()
 local entries={{obj={parts={[0]=m}}},{obj={weapons={[2]=second}}}}
 local equipment={mesh=function(x) return x end,parts=function(o) return o.parts end,
     weapons=function(o) return o.weapons end}
-local function unique(subject,path) return Draw.unique(entries,equipment,subject,path) end
+local function unique(subject,path,id) return Draw.unique(entries,equipment,subject,path,id) end
 local shared=Transition.new({clock=function() return now end,valid=Scene.is_alive,draw=api,unique=unique})
 local before=serial
+second.instance=m.instance
 shared:set_material_enabled(second,0,false)
 assert(serial==before and not second.visible[0] and not next(shared.active))
+assert(shared.stats().rosterConflicts==1)
+second.instance=m.instance+1
+shared:set_material_enabled(second,0,true)
+assert(live[serial].instance==second.instance and serial==before+1)
+shared:set_material_enabled(m,2,false)
+assert(live[serial].instance==m.instance and serial==before+2)
+live[serial-1].state,live[serial].state="ready","ready"
+shared:tick()
+now=now+.3
+shared:tick()
+assert(live[serial-1].p>.5 and live[serial].p<.5)
+-- A changed render index invalidates the old token even with identical
+-- resource generations. Never apply the outgoing goal to its successor.
+m.instance=m.instance+2
+now=now+1
+shared:tick()
+assert(not next(shared.active) and m.visible[2] and second.visible[0])
+assert(shared.stats().instanceChanges==1)
 entries[1].obj.parts=nil
-assert(unique(second,"player/cloth.mesh"))
+for _,id in ipairs({0,65535,99}) do
+    second.instance=id
+    second.size=id==99 and 0x420 or nil
+    shared:set_material_enabled(second,0,not second.visible[0])
+    assert(not next(shared.active) and serial==before+2)
+end
+assert(shared.stats().unknownInstances==3)
 
 -- A stalled holder cannot stop another slot's clock indefinitely.
 m=mesh();other=mesh()

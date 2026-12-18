@@ -1,5 +1,5 @@
--- Rise has no public render instance ID. Give the native matcher a short-lived
--- component generation and a material name. Never pass a managed pointer.
+-- A Lua generation owns the binding. Only a numeric render index, never a
+-- managed address, crosses the plugin boundary.
 local Draw = {}
 local styles = {silver=1, amber=2, ink=3}
 local function open()
@@ -27,17 +27,30 @@ local function asset_path(mesh)
     return (mesh:call("getMesh"):call("get_ResourcePath"):gsub("\\","/"):lower())
 end
 
--- A second wearer may be off-screen or have all its materials disabled.
--- Detect shared assets before enabling even the first incoming draw. The
--- native side also rejects collisions between different files of equal layout.
-function Draw.unique(entries, equipment, subject, path)
+-- MHRISE 16.0.2.0, via.render.Mesh size 0x410. At 0x124 the low word
+-- follows ExecuteIndirect root[0] across scene changes. The adjacent high
+-- word is a different index, even on the same component. Reject unknown layouts.
+local function instance(mesh)
+    local td=mesh:get_type_definition()
+    if not td or td:get_size()~=0x410 or td:get_full_name()~="via.render.Mesh" then return end
+    local id=mesh:read_dword(0x124)&0xffff
+    if id~=0 and id~=0xffff then return id end
+end
+
+-- A second wearer may be off-screen. Sharing is safe only when the actors
+-- have distinct rendering indices. Retain the guard on incomplete rosters.
+function Draw.unique(entries, equipment, subject, path, id)
     if #entries<2 then return true end
     for _,entry in ipairs(entries) do
         local function shared(parts, first, last)
             if not parts then return false end
             for i=first,last do
                 local mesh=parts[i] and equipment.mesh(parts[i])
-                if mesh and mesh~=subject and asset_path(mesh)==path then return true end
+                if mesh and mesh~=subject then
+                    local other=instance(mesh)
+                    if other and other==id then return true end
+                    if (not other or not id) and asset_path(mesh)==path then return true end
+                end
             end
             return false
         end
@@ -54,7 +67,17 @@ function Draw.new(api, unique)
     end
     local owners, serial = {}, 0
     local self = {}
-    function self.stats() return api and api.stats() or {} end
+    local unknown,conflicts,changed=0,0,0
+    function self.stats()
+        local stats=api and api.stats() or {}
+        stats.unknownInstances,stats.rosterConflicts,stats.instanceChanges=unknown,conflicts,changed
+        return stats
+    end
+    function self.current(s)
+        local ok=s.owner.instance==instance(s.mesh)
+        if not ok then changed=changed+1 end
+        return ok
+    end
 
     function self.release(s)
         if s.token then api.release(s.token); s.token=nil end
@@ -70,12 +93,20 @@ function Draw.new(api, unique)
     end
 
     function self.bind(s, style)
-        assert(api, "Rise DX12 draw plugin unavailable")
+        assert(api and api.instanceABI==1, "Rise DX12 draw plugin missing or outdated")
         s.style = assert(styles[style])
         local owner = owners[s.mesh]
         if not owner or owner.asset ~= s.mesh_id or owner.material ~= s.material_id then
             local path = asset_path(s.mesh)
-            assert(not unique or unique(s.mesh,path), "shared mesh on multiple actors")
+            local id=instance(s.mesh)
+            if not id then
+                unknown=unknown+1
+                error("unverified Rise mesh instance")
+            end
+            if unique and not unique(s.mesh,path,id) then
+                conflicts=conflicts+1
+                error("ambiguous Rise mesh instance")
+            end
             local names = {}
             for i=0,s.count-1 do
                 local name = assert(s.mesh:call("getMaterialName",i))
@@ -83,13 +114,13 @@ function Draw.new(api, unique)
             end
             serial = serial%0xffffff+1
             owner = {id=serial, asset=s.mesh_id, material=s.material_id, users=0,
-                     names=names, path=path}
+                     names=names, path=path, instance=id}
             owners[s.mesh] = owner
         end
         s.owner = owner
         owner.users = owner.users+1
         assert(owner.names[s.name] == 1, "ambiguous material name")
-        s.token = assert(api.bind(owner.id,owner.path,s.name), "Rise draw binding unavailable")
+        s.token = assert(api.bind(owner.id,owner.path,s.name,owner.instance), "Rise draw binding unavailable")
     end
 
     function self.poll(s, now)

@@ -1,6 +1,7 @@
 #include "Pipeline.hpp"
 #ifdef AVM_RISE_DRAW
 #include "RiseMesh.hpp"
+#include <chrono>
 #include "../../Shared/Pak.hpp"
 #else
 #include "../WildsAssets.hpp"
@@ -70,8 +71,9 @@ struct Subject {
     std::map<U, V> addresses;
     std::map<U, Binding> slots;
 #ifdef AVM_RISE_DRAW
-    U bucket{}, instance{};
-    bool registered{}, ambiguous{};
+    U instance{};
+    bool registered{};
+    std::string failure;
 #endif
 };
 struct Effect {
@@ -94,6 +96,11 @@ struct Registry {
     std::mutex lock;
     std::map<U, std::shared_ptr<Subject>> actors;
     std::map<U, Effect> effects;
+#ifdef AVM_RISE_DRAW
+    std::map<U, U> instances; // render instance to live binding generation
+    V conflicts{}, expired{}, layoutRejected{}, slotRejected{}, addressChanged{}, targetDraws{};
+    V loads{}, readUs{}, parseUs{}, uploadUs{}, uploadedBytes{};
+#endif
     std::map<std::string, std::weak_ptr<Model>> models;
     std::map<std::array<float, 8>, std::weak_ptr<Buffer>> ramps;
     std::vector<Release> retired;
@@ -122,8 +129,9 @@ void drop(U uid) {
     if (i != d.actors.end()) {
         release(i->second);
 #ifdef AVM_RISE_DRAW
-        if (i->second->registered)
-            --watched[i->second->bucket];
+        auto instance = i->second->instance;
+        rise::traffic.watched[instance] = false;
+        d.instances.erase(instance);
 #else
         --watched[uid & 8191];
 #endif
@@ -134,7 +142,12 @@ void load(const ModelPtr &asset) try {
     auto root = fs::current_path();
 #ifdef AVM_RISE_DRAW
     auto rel = "natives/stm/" + asset->path + ".2109148288";
-    asset->mesh = rise::parse(::read_asset(root, rel));
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    auto bytes = ::read_asset(root, rel);
+    const auto parsed = Clock::now();
+    asset->mesh = rise::parse(bytes);
+    const auto uploading = Clock::now();
 #else
     auto rel = asset->path + ".241111606";
     auto mesh = avm_wilds::read_asset(root, "natives/stm/" + rel);
@@ -146,6 +159,17 @@ void load(const ModelPtr &asset) try {
         asset->gpu.push_back(upload(buffer.positions.data(), buffer.positions.size(), 12));
         Bytes{}.swap(buffer.positions);
     }
+#ifdef AVM_RISE_DRAW
+    auto done = Clock::now();
+    auto &d = db();
+    std::lock_guard guard(d.lock);
+    ++d.loads;
+    using Us = std::chrono::microseconds;
+    d.readUs += std::chrono::duration_cast<Us>(parsed - start).count();
+    d.parseUs += std::chrono::duration_cast<Us>(uploading - parsed).count();
+    d.uploadUs += std::chrono::duration_cast<Us>(done - uploading).count();
+    d.uploadedBytes += asset->gpu.front().view.SizeInBytes;
+#endif
     asset->status = 1;
 } catch (const std::exception &e) {
     asset->error = e.what();
@@ -272,8 +296,7 @@ void tick(ID3D12CommandQueue *queue) {
 #ifdef AVM_RISE_DRAW
     for (auto &[id, actor] : d.actors)
         if (!actor->registered && actor->model->status == 1) {
-            actor->bucket = rise::bucket(actor->model->mesh.buffers.front().indexBytes);
-            ++watched[actor->bucket];
+            rise::traffic.watched[actor->instance] = true;
             actor->registered = true;
         }
 #endif
@@ -306,36 +329,35 @@ bool select(const State &state, Override &out) noexcept try {
     auto &d = db();
     std::lock_guard guard(d.lock);
 #ifdef AVM_RISE_DRAW
-    // Rise exposes no component index to Lua. Infer one only for an
-    // unambiguous mesh layout, then pin both it and the index allocation.
     const U slot = state.key >> 24, instance = state.key & 0xffffff;
-    auto it = d.actors.end();
-    for (auto candidate = d.actors.begin(); candidate != d.actors.end(); ++candidate) {
-        auto &owner = *candidate->second;
-        if (!owner.registered || !rise::matches(owner.model->mesh, state))
-            continue;
-        if (it != d.actors.end()) {
-            it->second->ambiguous = owner.ambiguous = true;
-            return false;
-        }
-        it = candidate;
+    auto owner = d.instances.find(instance);
+    auto it = owner == d.instances.end() ? d.actors.end() : d.actors.find(owner->second);
+    if (it == d.actors.end() || !it->second->registered ||
+        !rise::sameInstance(it->second->instance, state.key)) {
+        ++d.expired;
+        return false;
     }
-    if (it == d.actors.end())
-        return false;
     auto &a = *it->second;
-    if (a.ambiguous)
+    if (!a.failure.empty())
         return false;
-    if (a.instance && (a.instance != instance || a.addresses[0] != state.ib.BufferLocation)) {
-        a.ambiguous = true;
+    const auto &m = a.model->mesh;
+    constexpr U index = 0;
+    if (!rise::matches(m, state)) {
+        a.failure = "Rise instance layout changed";
+        ++d.layoutRejected;
         ++d.misses;
         return false;
     }
-    if (a.model->mesh.buffers.front().maxDraws.count(slot) == 0)
+    if (!m.buffers.front().maxDraws.count(slot)) {
+        ++d.slotRejected;
         return false;
-    a.instance = instance;
-    const auto &m = a.model->mesh;
-    constexpr U index = 0;
-    a.addresses[index] = state.ib.BufferLocation;
+    }
+    if (a.addresses[index] && a.addresses[index] != state.ib.BufferLocation) {
+        a.failure = "Rise instance index allocation changed";
+        ++d.addressChanged;
+        ++d.misses;
+        return false;
+    }
 #else
     U uid = state.key & 0xffffff, slot = state.key >> 24;
     auto it = d.actors.find(uid);
@@ -413,9 +435,9 @@ bool select(const State &state, Override &out) noexcept try {
         pass->seen = f;
     }
 #ifdef AVM_RISE_DRAW
-    // Remember observed passes while idle, but link only requested slots.
     if (!fx)
         return false;
+    ++d.targetDraws;
 #endif
     if (!plan->requested.exchange(true)) {
         if (d.jobs.empty())
@@ -470,7 +492,7 @@ bool select(const State &state, Override &out) noexcept try {
 }
 
 namespace {
-std::shared_ptr<Subject> watch(U uid, const std::string &path) {
+std::shared_ptr<Subject> watch(U uid, const std::string &path, U instance) {
     if (!uid || uid > 0xffffff || path.empty() || path.size() > 512 || !path.ends_with(".mesh") ||
         path.find("..") != path.npos || path.find(':') != path.npos || path.front() == '/' ||
         path.front() == '\\')
@@ -478,9 +500,22 @@ std::shared_ptr<Subject> watch(U uid, const std::string &path) {
     auto &d = db();
     if (!d.firstSubject)
         d.firstSubject = frame.load();
-    enabled = true;
+#ifdef AVM_RISE_DRAW
+    auto previous = d.instances.find(instance);
+    if (!instance || instance >= 0xffff ||
+        (previous != d.instances.end() && previous->second != uid)) {
+        ++d.conflicts;
+        if (previous != d.instances.end())
+            d.actors.at(previous->second)->failure = "duplicate Rise instance";
+        return {};
+    }
+#endif
     auto i = d.actors.find(uid);
     if (i != d.actors.end() && i->second->model->path == path) {
+#ifdef AVM_RISE_DRAW
+        if (i->second->instance != instance)
+            return {};
+#endif
         i->second->touched = frame.load();
         return i->second;
     }
@@ -489,6 +524,8 @@ std::shared_ptr<Subject> watch(U uid, const std::string &path) {
         return {};
     auto a = std::make_shared<Subject>();
 #ifdef AVM_RISE_DRAW
+    a->instance = instance;
+    d.instances.emplace(instance, uid);
     // A new logical component generation can refer to different bytes at the
     // same path. Never revive a retired model by filename on Rise.
     a->model = std::make_shared<Model>();
@@ -508,15 +545,21 @@ std::shared_ptr<Subject> watch(U uid, const std::string &path) {
 #endif
     a->touched = frame.load();
     d.actors[uid] = a;
+    enabled = true;
     return a;
 }
 int bind(lua_State *L) {
     U uid = U(luaL_checkinteger(L, 1));
     auto *path = luaL_checkstring(L, 2);
     auto *name = luaL_optstring(L, 3, nullptr);
+#ifdef AVM_RISE_DRAW
+    U instance = U(luaL_checkinteger(L, 4));
+#else
+    U instance = 0;
+#endif
     auto &d = db();
     std::lock_guard g(d.lock);
-    auto a = watch(uid, path);
+    auto a = watch(uid, path, instance);
     if (!a)
         return 0;
     if (!name) {
@@ -555,8 +598,8 @@ int poll(lua_State *L) {
     if (!s)
         return failure(L, "missing mesh slot or expired subject");
 #ifdef AVM_RISE_DRAW
-    if (e.actor->ambiguous)
-        return failure(L, "ambiguous Rise draw instance");
+    if (!e.actor->failure.empty())
+        return failure(L, e.actor->failure);
     if (!e.actor->registered) {
         lua_pushstring(L, "loading");
         return 1;
@@ -697,6 +740,22 @@ int stats(lua_State *L) {
     };
     field("subjects", d.actors.size());
     field("effects", d.effects.size());
+#ifdef AVM_RISE_DRAW
+    field("indirect", rise::traffic.indirect);
+    field("eligible", rise::traffic.eligible);
+    field("candidates", rise::traffic.candidates);
+    field("instanceConflicts", d.conflicts);
+    field("expiredCandidates", d.expired);
+    field("layoutRejected", d.layoutRejected);
+    field("slotRejected", d.slotRejected);
+    field("addressChanged", d.addressChanged);
+    field("targetDraws", d.targetDraws);
+    field("modelLoads", d.loads);
+    field("modelReadUs", d.readUs);
+    field("modelParseUs", d.parseUs);
+    field("modelUploadUs", d.uploadUs);
+    field("uploadedBytes", d.uploadedBytes);
+#endif
     field("commands", d.commands);
     field("ready", d.compiled);
     field("rejected", d.rejected);
@@ -771,6 +830,10 @@ extern "C" __declspec(dllexport) int luaopen_avm_wilds_draw(lua_State *L) {
                                     }},
                                    {nullptr, nullptr}};
     luaL_newlib(L, api);
+#ifdef AVM_RISE_DRAW
+    lua_pushinteger(L, 1);
+    lua_setfield(L, -2, "instanceABI");
+#endif
     client = true;
     return 1;
 }

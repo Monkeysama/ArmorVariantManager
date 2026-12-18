@@ -110,9 +110,7 @@ avm_wilds::DrawMesh parse(const Bytes &bytes) {
     return mesh;
 }
 
-unsigned bucket(unsigned n) noexcept {
-    return ((n >> 2) ^ (n >> 15)) & 8191;
-}
+Traffic traffic;
 
 bool matches(const avm_wilds::DrawMesh &mesh, const State &s) noexcept {
     const auto &b = mesh.buffers.front();

@@ -22,13 +22,13 @@ function Runtime.new(config, callbacks)
     runtime.transition = Dissolve.new({
         valid = SceneObject.is_alive,
         invalidate_mesh = runtime.materials.invalidate_mesh,
-        unique = function(mesh, path)
+        unique = function(mesh, path, instance)
             if has_events then
                 local entries = {}
                 for i,obj in ipairs(events) do entries[i] = {obj=obj} end
-                return draw.unique(entries, runtime.equipment, mesh, path)
+                return draw.unique(entries, runtime.equipment, mesh, path, instance)
             end
-            return draw.unique(runtime.actors.get().entries, runtime.equipment, mesh, path)
+            return draw.unique(runtime.actors.get().entries, runtime.equipment, mesh, path, instance)
         end,
     })
     SceneObject.material_transition = runtime.transition

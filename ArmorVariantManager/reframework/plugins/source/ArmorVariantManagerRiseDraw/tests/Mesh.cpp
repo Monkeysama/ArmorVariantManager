@@ -38,6 +38,11 @@ int main(int argc,char **argv) try {
     expect(m.indexWidth==2 && m.slots.at("A").material==0 && m.slots.at("B").bounds[3]==2 &&
            m.slots.at("A").bounds[0]==3 && m.buffers[0].positions.size()==72);
     State state{};
+    // Equal buffers and layout are common for two actors in the same outfit.
+    // Neither the upper tag nor a match on the low word alone grants ownership.
+    expect(rise::sameInstance(1726,0x020006be) && !rise::sameInstance(1716,0x020006be));
+    expect(!rise::sameInstance(1726,0x020106be) && !rise::sameInstance(0,0) &&
+           !rise::sameInstance(0xffff,0xffff));
     state.key=11;
     state.ib={0x1000,12,DXGI_FORMAT_R16_UINT};
     state.vb[0]={0x2000,120,12}; state.vb[1]={0x2048,48,8};
