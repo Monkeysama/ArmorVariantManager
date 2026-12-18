@@ -5,12 +5,13 @@ local Binding=require("ArmorVariantManager_Core.Games.Rise.MeshBinding")
 local now,serial=0,0
 local api,live,owners,events={},{},{},{}
 api.instanceABI=1
-function api.bind(id,path,name,instance)
+function api.bind(id,path,name,instance,generation)
+    assert(type(generation)=="number" and generation>0)
     assert(instance>0 and instance<0xffff)
     assert(path=="player/cloth.mesh" and type(id)=="number")
     serial=serial+1
     owners[id]=true
-    live[serial]={id=id,name=name,state="loading",instance=instance}
+    live[serial]={id=id,name=name,state="loading",instance=instance,generation=generation}
     return serial
 end
 function api.poll(token)
@@ -27,7 +28,9 @@ function api.apply(token,p,style,...)
     return true
 end
 function api.release(token) assert(live[token]); live[token]=nil end
-function api.forget(id)
+local saved={}
+function api.forget(id,keep)
+    saved[id]=keep
     for _,e in pairs(live) do assert(e.id~=id) end
     assert(owners[id]); owners[id]=nil
 end
@@ -150,12 +153,13 @@ step(.1);step(1.1)
 assert(not other.visible[0] and m.visible[0] and not get(0))
 set(0,true); clean(m)
 set(0,false); b=live[serial]
-assert(a.id~=b.id)
+assert(a.id~=b.id and a.generation==b.generation and saved[a.id])
 b.state="ready";step(.2);step(.2)
 m.fail="getMesh";step(.3);assert(not get(0))
 m.fail=nil;m.generation=2;step(.1)
 assert(m.visible[0] and invalidated==m);clean(m)
 set(0,false);assert(b.id~=live[serial].id)
+assert(not saved[b.id] and live[serial].generation~=b.generation)
 m.dead=true; step(.1);clean(m)
 
 -- A third selection can arrive while A is still covering B. C has a slow
@@ -216,6 +220,19 @@ for _,id in ipairs({0,65535,99}) do
     assert(not next(shared.active) and serial==before+2)
 end
 assert(shared.stats().unknownInstances==3)
+
+-- Scene resets must invalidate even the short-lived model-generation key.
+m=mesh()
+set(0,false); local previousGeneration=live[serial].generation
+live[serial].state="ready"; step(.01);step(1.1);clean(m)
+st:abandon();set(0,true)
+assert(live[serial].generation~=previousGeneration)
+live[serial].state="ready";step(.01);step(1.1);clean(m)
+
+m.generation=m.generation+1
+set(0,false)
+assert(live[serial].generation==live[serial].id)
+live[serial].state="ready";step(.01);step(1.1);clean(m)
 
 -- A stalled holder cannot stop another slot's clock indefinitely.
 m=mesh();other=mesh()

@@ -142,7 +142,7 @@ function Module.new(deps)
                 release_alpha(s)
                 if s.token and deps.invalidate_mesh then deps.invalidate_mesh(s.mesh) end
             end
-            draw.release(s)
+            draw.release(s,same)
         end)
         if ok then
             st.active[k]=nil

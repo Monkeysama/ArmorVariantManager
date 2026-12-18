@@ -112,6 +112,24 @@ avm_wilds::DrawMesh parse(const Bytes &bytes) {
 
 Traffic traffic;
 
+FileStamp stamp(const std::filesystem::path &path) noexcept {
+    HANDLE file = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return {};
+    BY_HANDLE_FILE_INFORMATION id{};
+    FILE_BASIC_INFO times{};
+    bool ok = GetFileInformationByHandle(file, &id) &&
+              GetFileInformationByHandleEx(file, FileBasicInfo, &times, sizeof times);
+    CloseHandle(file);
+    if (!ok)
+        return {};
+    return {id.dwVolumeSerialNumber, (V(id.nFileIndexHigh) << 32) | id.nFileIndexLow,
+            (V(id.nFileSizeHigh) << 32) | id.nFileSizeLow,
+            V(times.LastWriteTime.QuadPart), V(times.ChangeTime.QuadPart)};
+}
+
 bool matches(const avm_wilds::DrawMesh &mesh, const State &s) noexcept {
     const auto &b = mesh.buffers.front();
     if (!s.ib.BufferLocation || s.ib.SizeInBytes != b.indexBytes ||

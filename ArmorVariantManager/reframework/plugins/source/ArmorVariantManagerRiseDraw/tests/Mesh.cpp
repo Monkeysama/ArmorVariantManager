@@ -2,6 +2,7 @@
 #include "../Shared/Pak.hpp"
 #include <cstring>
 #include <iostream>
+#include <fstream>
 #include <stdexcept>
 
 using namespace avm_draw;
@@ -32,7 +33,34 @@ static Bytes fixture() {
     }
     return b;
 }
+// The test writes only to its own CTest build directory. Replace the bytes
+// at the same path while preserving length and last write time.
+static void stampTest() {
+    namespace fs=std::filesystem;
+    auto path=fs::current_path()/("mesh-stamp-"+std::to_string(GetCurrentProcessId())+".tmp");
+    expect(!fs::exists(path));
+    auto b=fixture();
+    auto write=[&]() {
+        std::ofstream f(path,std::ios::binary|std::ios::trunc);
+        f.write(reinterpret_cast<const char *>(b.data()),b.size());
+        f.close();
+        expect(bool(f));
+    };
+    write();
+    auto before=rise::stamp(path);
+    auto time=fs::last_write_time(path);
+    expect(before && before==rise::stamp(path));
+    Sleep(20);
+    put(b,448,1.0f);
+    write();
+    fs::last_write_time(path,time);
+    auto after=rise::stamp(path);
+    expect(after && before!=after && before.bytes==after.bytes && before.written==after.written);
+    fs::remove(path);
+    expect(!rise::stamp(path));
+}
 int main(int argc,char **argv) try {
+    if (argc==1) stampTest();
     auto b=fixture();
     auto m=rise::parse(b);
     expect(m.indexWidth==2 && m.slots.at("A").material==0 && m.slots.at("B").bounds[3]==2 &&

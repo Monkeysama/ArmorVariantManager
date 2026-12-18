@@ -1,6 +1,7 @@
 #include "Pipeline.hpp"
 #ifdef AVM_RISE_DRAW
 #include "RiseMesh.hpp"
+#include "../../Shared/GeneratedAssets.hpp"
 #include <chrono>
 #include "../../Shared/Pak.hpp"
 #else
@@ -52,6 +53,12 @@ struct Model {
     DrawMesh mesh;
     std::vector<Buffer> gpu;
     std::atomic<int> status{};
+#ifdef AVM_RISE_DRAW
+    U generation{};
+    rise::FileStamp stamp;
+    std::string digest;
+    std::shared_ptr<Model> previous;
+#endif
 };
 using ModelPtr = std::shared_ptr<Model>;
 struct Pass {
@@ -92,6 +99,13 @@ struct Release {
     V value{};
     std::shared_ptr<void> held;
 };
+#ifdef AVM_RISE_DRAW
+using Clock = std::chrono::steady_clock;
+struct CachedModel {
+    ModelPtr model;
+    Clock::time_point until;
+};
+#endif
 struct Registry {
     std::mutex lock;
     std::map<U, std::shared_ptr<Subject>> actors;
@@ -100,6 +114,8 @@ struct Registry {
     std::map<U, U> instances; // render instance to live binding generation
     V conflicts{}, expired{}, layoutRejected{}, slotRejected{}, addressChanged{}, targetDraws{};
     V loads{}, readUs{}, parseUs{}, uploadUs{}, uploadedBytes{};
+    std::deque<CachedModel> recent;
+    V cachedBytes{}, modelHits{}, modelEvictions{}, staleModels{}, checkUs{};
 #endif
     std::map<std::string, std::weak_ptr<Model>> models;
     std::map<std::array<float, 8>, std::weak_ptr<Buffer>> ramps;
@@ -123,6 +139,39 @@ void release(std::shared_ptr<void> p) {
     if (p)
         db().retired.push_back({frame.load(), 0, std::move(p)});
 }
+#ifdef AVM_RISE_DRAW
+// Subjects, pass histories and GPU addresses never enter the cache. The
+// retired subject holds its own reference until the recording fence passes.
+void trim(Registry &d) {
+    auto now = Clock::now();
+    while (!d.recent.empty() && (d.recent.front().until <= now ||
+           d.cachedBytes > (32u << 20) || d.recent.size() > 8)) {
+        d.cachedBytes -= d.recent.front().model->gpu.front().view.SizeInBytes;
+        d.recent.pop_front();
+        ++d.modelEvictions;
+    }
+}
+void remember(Registry &d, const Subject &a) {
+    const auto &m = a.model;
+    if (!a.registered || !a.failure.empty() || a.addresses.empty() || !a.addresses.begin()->second ||
+        m->status != 1 || (!m->stamp && m->digest.empty()))
+        return;
+    d.recent.push_back({m, Clock::now() + std::chrono::seconds(20)});
+    d.cachedBytes += m->gpu.front().view.SizeInBytes;
+    trim(d);
+}
+void reuse(Registry &d, Model &m) {
+    trim(d);
+    for (auto i = d.recent.begin(); i != d.recent.end(); ++i) {
+        if (i->model->generation == m.generation && i->model->path == m.path) {
+            d.cachedBytes -= i->model->gpu.front().view.SizeInBytes;
+            m.previous = std::move(i->model);
+            d.recent.erase(i);
+            break;
+        }
+    }
+}
+#endif
 void drop(U uid) {
     auto &d = db();
     auto i = d.actors.find(uid);
@@ -142,10 +191,37 @@ void load(const ModelPtr &asset) try {
     auto root = fs::current_path();
 #ifdef AVM_RISE_DRAW
     auto rel = "natives/stm/" + asset->path + ".2109148288";
-    using Clock = std::chrono::steady_clock;
     const auto start = Clock::now();
-    auto bytes = ::read_asset(root, rel);
+    auto prior = std::move(asset->previous);
+    const auto file = root / fs::u8path(rel);
+    asset->stamp = rise::stamp(file);
+    bool hit = prior && asset->stamp && asset->stamp == prior->stamp;
+    Bytes bytes;
+    if (!hit) {
+        bytes = ::read_asset(root, rel);
+        if (asset->stamp != rise::stamp(file))
+            throw std::runtime_error("Rise mesh changed while loading");
+        if (!asset->stamp) {
+            // Packed assets and files without a reliable change stamp must
+            // still resolve through the current override order.
+            asset->digest = generated_assets::sha(bytes);
+            hit = prior && prior->digest == asset->digest;
+        }
+    }
+    using Us = std::chrono::microseconds;
     const auto parsed = Clock::now();
+    if (hit) {
+        // Position vectors were released after upload. Copy only metadata
+        // and ComPtr references, never the old subject or mutable slot state.
+        asset->mesh = prior->mesh;
+        asset->gpu = prior->gpu;
+        auto &d = db();
+        std::lock_guard guard(d.lock);
+        ++d.modelHits;
+        d.checkUs += std::chrono::duration_cast<Us>(Clock::now() - start).count();
+        asset->status = 1;
+        return;
+    }
     asset->mesh = rise::parse(bytes);
     const auto uploading = Clock::now();
 #else
@@ -164,7 +240,8 @@ void load(const ModelPtr &asset) try {
     auto &d = db();
     std::lock_guard guard(d.lock);
     ++d.loads;
-    using Us = std::chrono::microseconds;
+    if (prior)
+        ++d.staleModels;
     d.readUs += std::chrono::duration_cast<Us>(parsed - start).count();
     d.parseUs += std::chrono::duration_cast<Us>(uploading - parsed).count();
     d.uploadUs += std::chrono::duration_cast<Us>(done - uploading).count();
@@ -277,6 +354,10 @@ void reset() {
         j->requested = false;
     d.jobs.clear();
     d.assets.clear();
+#ifdef AVM_RISE_DRAW
+    d.recent.clear();
+    d.cachedBytes = 0;
+#endif
     d.models.clear();
     d.ramps.clear();
 }
@@ -290,6 +371,10 @@ void tick(ID3D12CommandQueue *queue) {
         return;
     }
     collect(d, queue);
+#ifdef AVM_RISE_DRAW
+    if (!d.recent.empty() && frame % 60 == 0)
+        trim(d);
+#endif
     // Finish jobs that were already queued when the last slot was released.
     if (!enabled && d.jobs.empty())
         return;
@@ -492,7 +577,7 @@ bool select(const State &state, Override &out) noexcept try {
 }
 
 namespace {
-std::shared_ptr<Subject> watch(U uid, const std::string &path, U instance) {
+std::shared_ptr<Subject> watch(U uid, const std::string &path, U instance, U generation) {
     if (!uid || uid > 0xffffff || path.empty() || path.size() > 512 || !path.ends_with(".mesh") ||
         path.find("..") != path.npos || path.find(':') != path.npos || path.front() == '/' ||
         path.front() == '\\')
@@ -513,7 +598,7 @@ std::shared_ptr<Subject> watch(U uid, const std::string &path, U instance) {
     auto i = d.actors.find(uid);
     if (i != d.actors.end() && i->second->model->path == path) {
 #ifdef AVM_RISE_DRAW
-        if (i->second->instance != instance)
+        if (i->second->instance != instance || i->second->model->generation != generation)
             return {};
 #endif
         i->second->touched = frame.load();
@@ -530,6 +615,8 @@ std::shared_ptr<Subject> watch(U uid, const std::string &path, U instance) {
     // same path. Never revive a retired model by filename on Rise.
     a->model = std::make_shared<Model>();
     a->model->path = path;
+    a->model->generation = generation;
+    reuse(d, *a->model);
     d.assets.push_back(a->model);
 #else
     auto &weak = d.models[path];
@@ -546,6 +633,14 @@ std::shared_ptr<Subject> watch(U uid, const std::string &path, U instance) {
     a->touched = frame.load();
     d.actors[uid] = a;
     enabled = true;
+#ifdef AVM_RISE_DRAW
+    // The first binding still waits for the render hook. Subsequent requests
+    // can verify the file generation without losing a Present to queueing.
+    if (d.queue && !d.loading) {
+        std::thread(loadNext).detach();
+        d.loading = true;
+    }
+#endif
     return a;
 }
 int bind(lua_State *L) {
@@ -554,12 +649,15 @@ int bind(lua_State *L) {
     auto *name = luaL_optstring(L, 3, nullptr);
 #ifdef AVM_RISE_DRAW
     U instance = U(luaL_checkinteger(L, 4));
+    U generation = U(luaL_checkinteger(L, 5));
+    if (!generation)
+        return 0;
 #else
-    U instance = 0;
+    U instance = 0, generation = 0;
 #endif
     auto &d = db();
     std::lock_guard g(d.lock);
-    auto a = watch(uid, path, instance);
+    auto a = watch(uid, path, instance, generation);
     if (!a)
         return 0;
     if (!name) {
@@ -601,8 +699,8 @@ int poll(lua_State *L) {
     if (!e.actor->failure.empty())
         return failure(L, e.actor->failure);
     if (!e.actor->registered) {
-        lua_pushstring(L, "loading");
-        return 1;
+        rise::traffic.watched[e.actor->instance] = true;
+        e.actor->registered = true;
     }
 #endif
     auto &b = e.actor->slots[s->material];
@@ -610,7 +708,13 @@ int poll(lua_State *L) {
         return failure(L, "slot ownership changed");
     if (!b.failure.empty())
         return failure(L, b.failure);
+#ifdef AVM_RISE_DRAW
+    // One complete submission plus the pass checks below. Do not wait two
+    // more Presents for an already-linked set of colour and depth passes.
+    bool ready = frame - b.changed >= 1;
+#else
     bool ready = frame - b.changed >= 3;
+#endif
     bool color = false, forward = false, depth = false;
     auto now = frame.load();
     bool screen = false;
@@ -730,6 +834,23 @@ int unbind(lua_State *L) {
     }
     return 0;
 }
+#ifdef AVM_RISE_DRAW
+int forget(lua_State *L) {
+    auto uid = U(luaL_checkinteger(L, 1));
+    auto &d = db();
+    std::lock_guard g(d.lock);
+    auto it = d.actors.find(uid);
+    if (it != d.actors.end() && lua_toboolean(L, 2))
+        remember(d, *it->second);
+    drop(uid);
+    if (d.actors.empty()) {
+        enabled = false;
+        d.ramps.clear();
+        d.assets.clear();
+    }
+    return 0;
+}
+#endif
 int stats(lua_State *L) {
     auto &d = db();
     std::lock_guard g(d.lock);
@@ -755,6 +876,12 @@ int stats(lua_State *L) {
     field("modelParseUs", d.parseUs);
     field("modelUploadUs", d.uploadUs);
     field("uploadedBytes", d.uploadedBytes);
+    field("modelHits", d.modelHits);
+    field("modelCheckUs", d.checkUs);
+    field("modelEvictions", d.modelEvictions);
+    field("staleModels", d.staleModels);
+    field("cachedBytes", d.cachedBytes);
+    field("cachedModels", d.recent.size());
 #endif
     field("commands", d.commands);
     field("ready", d.compiled);
@@ -806,17 +933,7 @@ extern "C" __declspec(dllexport) int luaopen_avm_wilds_draw(lua_State *L) {
 #endif
     static const luaL_Reg api[] = {
 #ifdef AVM_RISE_DRAW
-                                   {"forget", [](lua_State *L) {
-                                        auto uid = U(luaL_checkinteger(L, 1));
-                                        std::lock_guard g(db().lock);
-                                        drop(uid);
-                                        if (db().actors.empty()) {
-                                            enabled = false;
-                                            db().ramps.clear();
-                                            db().assets.clear();
-                                        }
-                                        return 0;
-                                    }},
+                                   {"forget", call<forget>},
 #endif
                                    {"bind", call<bind>},
                                    {"poll", call<poll>},

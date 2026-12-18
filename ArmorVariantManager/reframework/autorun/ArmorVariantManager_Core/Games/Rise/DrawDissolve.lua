@@ -66,6 +66,8 @@ function Draw.new(api, unique)
         if ok then api = result end
     end
     local owners, serial = {}, 0
+    -- Weak keys never keep an equipment component alive between requests.
+    local generations=setmetatable({}, {__mode="k"})
     local self = {}
     local unknown,conflicts,changed=0,0,0
     function self.stats()
@@ -79,16 +81,20 @@ function Draw.new(api, unique)
         return ok
     end
 
-    function self.release(s)
+    function self.release(s, keep)
         if s.token then api.release(s.token); s.token=nil end
         local owner = s.owner
         s.hold=nil
         if not owner then return end
         s.owner = nil
+        if not keep then
+            owner.discard=true
+            if generations[s.mesh]==owner then generations[s.mesh]=nil end
+        end
         owner.users = owner.users-1
         if owner.users == 0 then
             if owners[s.mesh] == owner then owners[s.mesh] = nil end
-            api.forget(owner.id)
+            api.forget(owner.id,not owner.discard)
         end
     end
 
@@ -115,12 +121,19 @@ function Draw.new(api, unique)
             serial = serial%0xffffff+1
             owner = {id=serial, asset=s.mesh_id, material=s.material_id, users=0,
                      names=names, path=path, instance=id}
+            local prior=generations[s.mesh]
+            owner.generation=serial
+            if prior and prior.instance==id and prior.path==path and
+                prior.asset==s.mesh_id and prior.material==s.material_id then
+                owner.generation=prior.generation
+            end
+            generations[s.mesh]=owner
             owners[s.mesh] = owner
         end
         s.owner = owner
         owner.users = owner.users+1
         assert(owner.names[s.name] == 1, "ambiguous material name")
-        s.token = assert(api.bind(owner.id,owner.path,s.name,owner.instance), "Rise draw binding unavailable")
+        s.token = assert(api.bind(owner.id,owner.path,s.name,owner.instance,owner.generation), "Rise draw binding unavailable")
     end
 
     function self.poll(s, now)
@@ -204,6 +217,7 @@ function Draw.new(api, unique)
     function self.clear()
         if api then api.clear() end
         owners = {}
+        generations=setmetatable({}, {__mode="k"})
     end
     return self
 end
