@@ -1,4 +1,6 @@
-# Wilds DX12 draw programs
+# Rise and Wilds DX12 draw programs
+
+## Wilds
 
 Build on Windows x64 with MSVC 2022, Windows SDK, CMake, CPython 3.12, zstandard 0.25.0 and the Microsoft.Direct3D.DXC 1.9.2602.24 NuGet package. Run in an x64 developer shell. Use absolute paths for the archive, a dedicated scratch directory and the CMake build directory. From the repository root run
 
@@ -11,6 +13,25 @@ cmake --build $build --target AVM_WildsDraw
 python tools/wilds_material/test_draw_programs.py --compiler "$scratch/dxc.exe" --runtime $scratch --worker "$bin/AVM_WildsDrawWorker.exe"
 Copy-Item "$build/AVM_WildsDraw.dll" ArmorVariantManager/reframework/plugins/
 ```
+
+## Rise
+
+Use the same toolchain with separate build and scratch directories. The source checkout keeps the pinned compiler bundle in the Wilds directory. The Rise build verifies its contents and emits only the Rise worker and its digest header.
+
+```powershell
+$native = Resolve-Path ArmorVariantManager/reframework/plugins/source/ArmorVariantManagerRiseDraw
+$bin = Resolve-Path ArmorVariantManager/reframework/autorun/ArmorVariantManager_Core/Games/Rise/bin/Draw
+cmake -S $native -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+python tools/wilds_material/build_draw.py --game rise --dxc-package $archive --stage $scratch --native-build $build --output $bin --header "$native/RiseBuild.hpp"
+cmake --build $build
+ctest --test-dir $build --output-on-failure
+python tools/wilds_material/test_draw_programs.py --compiler "$scratch/dxc.exe" --runtime $scratch --worker "$bin/AVM_RiseDrawWorker.exe"
+Copy-Item "$build/AVM_RiseDraw.dll" ArmorVariantManager/reframework/plugins/
+```
+
+For optional read-only checks pass the game root and one or more relative asset names to `AVM_RiseMeshTests.exe`. For example, `& "$build/AVM_RiseMeshTests.exe" $gameRoot player/mod/f/pl001/f_body001.mesh` lists the vertex and index sizes and mesh slot IDs. The synthetic tests require no game files.
+
+## Shared worker
 
 `Worker/Link.cpp` consumes the actual vertex and pixel bytecode. It needs no master table, MDF layout or material paths. The build converts the three HLSL helpers into a C++ header and checks the Zstandard round trip of the unmodified DXC files. Ship the worker, DxcRuntime.zst, NOTICES.txt and the rebuilt plugin together. The release script verifies the embedded SHA-256 chain. The worker checks both DLLs in the build-specific DrawCache directory before loading them. If either is missing or damaged it verifies the bundle and reconstructs the pair using fixed sizes and hashes. No SDK, Python, download or replacement of game DLLs is needed on the player's PC.
 
