@@ -24,7 +24,13 @@ Path runtime(const Path &bin, const Path &cache) {
     };
     if (intact())
         return dir;
-    auto packed = read(bin / "DxcRuntime.zst", compiler_size + validator_size);
+    auto bundle = bin / "DxcRuntime.zst";
+#ifdef AVM_RISE_DRAW
+    // The universal package carries one pinned copy for both executables.
+    if (!std::filesystem::exists(bundle))
+        bundle = bin.parent_path().parent_path().parent_path() / "Wilds/bin/Draw/DxcRuntime.zst";
+#endif
+    auto packed = read(bundle, compiler_size + validator_size);
     require(sha(packed) == bundle_sha, "unexpected private DXC bundle");
     Bytes raw(compiler_size + validator_size);
     require(ZSTD_getFrameContentSize(packed.data(), packed.size()) == raw.size() &&

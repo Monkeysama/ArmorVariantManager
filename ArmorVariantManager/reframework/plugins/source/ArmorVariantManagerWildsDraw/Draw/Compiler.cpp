@@ -1,5 +1,5 @@
 #include "Pipeline.hpp"
-#include "../../ArmorVariantManagerRiseCutout/GeneratedAssets.hpp"
+#include "../../Shared/GeneratedAssets.hpp"
 #include <filesystem>
 #include <sstream>
 #include <chrono>
@@ -8,7 +8,15 @@
 
 namespace avm_draw {
 namespace {
+#ifdef AVM_RISE_DRAW
+#include "RiseBuild.hpp"
+constexpr auto cachePath = "reframework/data/ArmorVariantManager/Rise/DrawCache";
+constexpr auto workerPath = "reframework/autorun/ArmorVariantManager_Core/Games/Rise/bin/Draw/AVM_RiseDrawWorker.exe";
+#else
 #include "DrawBuild.hpp"
+constexpr auto cachePath = "reframework/data/ArmorVariantManager/Wilds/DrawCache";
+constexpr auto workerPath = "reframework/autorun/ArmorVariantManager_Core/Games/Wilds/bin/Draw/AVM_WildsDrawWorker.exe";
+#endif
 namespace fs = std::filesystem;
 using namespace generated_assets;
 void require(bool ok, const char *why) {
@@ -70,7 +78,7 @@ Worker &acquire(Pool &pool, const fs::path &root, BuildStats &stats) {
                             BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0,
             "cannot allocate session id");
     auto name = L"AVM.Draw." + std::to_wstring(id);
-    w->path = root / "reframework/data/ArmorVariantManager/Wilds/DrawCache" / worker_sha / name;
+    w->path = root / cachePath / worker_sha / name;
     auto event = [&](const wchar_t *suffix, Handle &h) {
         h.value = CreateEventW(nullptr, FALSE, FALSE, (name + suffix).c_str());
         require(h.value && GetLastError() != ERROR_ALREADY_EXISTS, "cannot allocate worker event");
@@ -78,11 +86,11 @@ Worker &acquire(Pool &pool, const fs::path &root, BuildStats &stats) {
     event(L".start", w->startEvent);
     event(L".done", w->doneEvent);
     auto start = Clock::now();
-    auto bin = root / "reframework/autorun/ArmorVariantManager_Core/Games/Wilds/bin/Draw";
-    auto exe = bin / "AVM_WildsDrawWorker.exe";
+    auto exe = root / workerPath;
+    auto bin = exe.parent_path();
     // The pinned worker verifies its packed DXC and both private DLLs before loading.
     require(on_disk(exe, worker_sha, 32u << 20),
-            "missing or mismatched Wilds draw worker");
+            "missing or mismatched draw worker");
     stats.verifyUs = elapsed(start);
     start = Clock::now();
     auto command = L"\"" + exe.wstring() + L"\" \"" + w->path.wstring() + L"\" " + name;

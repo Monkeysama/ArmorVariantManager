@@ -294,7 +294,26 @@ size_t colors(string &s, string &code, unsigned target, bool lit) {
         require(scalar(original[i]), "unsupported color value");
     }
     auto [begin, end] = std::minmax_element(at.begin(), at.end());
+#ifdef AVM_RISE_DRAW
+    if (s.find("  br ", *begin) < *end) {
+        // Some authored forward shaders compute R, G and B in separate
+        // blocks. Move only the final stores, never their computations.
+        // The DXIL validator checks dominance at the sole return.
+        auto tail = s.find("  ret void");
+        require(tail != s.npos && *end < tail, "unreachable color output");
+        string rgb;
+        for (unsigned i = 0; i < 3; ++i) {
+            auto line = marker[i] + original[i] + ")";
+            require(s.find(marker[i]) == at[i], "conditional RGB overwrite");
+            rgb += line + "\n";
+            s.replace(at[i], line.size(), line.size(), ' ');
+        }
+        s.insert(tail, rgb);
+        *begin = tail;
+    }
+#else
     require(s.find("  br ", *begin) >= *end, "split RGB output blocks");
+#endif
     auto values = EDGE.values;
     if (lit) {
         require(target == 0, "unexpected forward color target");

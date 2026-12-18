@@ -200,7 +200,18 @@ def pixel(text, role, reg, libs):
             text.count(marker) == 2 and text.startswith(marker + "0.000000e+00)", first))),
             f"ambiguous color write {c} ({text.count(marker)})")
         starts.append(last)
-    require("  br " not in text[min(starts):max(starts)], "split RGB output blocks")
+    if "  br " in text[min(starts):max(starts)]:
+        # Preserve computations and non-RGB stores. The validator checks dominance.
+        tail = text.index("  ret void")
+        require(max(starts) < tail, "unreachable color output")
+        rgb = ""
+        for pos in starts:
+            line = text[pos:text.index(")", pos) + 1]
+            require(text.find(line.split("float ")[0]) == pos, "conditional RGB overwrite")
+            rgb += line + "\n"
+            text = text[:pos] + " " * len(line) + text[pos+len(line):]
+        text = text[:tail] + rgb + text[tail:]
+        starts = [tail]
     return inline(text, libs["EDGE"], min(starts), False, coords, target, lit=role == "forward")
 
 

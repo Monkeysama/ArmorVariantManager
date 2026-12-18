@@ -143,6 +143,16 @@ void observePipeline(PS *original, const D3D12_PIPELINE_STATE_STREAM_DESC *src) 
         (dsv != DXGI_FORMAT_D32_FLOAT_S8X24_UINT && dsv != DXGI_FORMAT_D32_FLOAT))
         return;
     U role{};
+#ifdef AVM_RISE_DRAW
+    // The main Rise forward pass writes RT0. A draw with targets bound can
+    // still be depth/stencil only. The linker verifies its output signature.
+    if (rt.NumRenderTargets == 1 || rt.NumRenderTargets == 2)
+        role = ps.BytecodeLength ? 2 : 0;
+    else if (rt.NumRenderTargets == 4)
+        role = ps.BytecodeLength ? 1 : 0;
+    else if (rt.NumRenderTargets != 0)
+        return;
+#else
     switch (rt.NumRenderTargets) {
     case 0:
         break;
@@ -160,6 +170,7 @@ void observePipeline(PS *original, const D3D12_PIPELINE_STATE_STREAM_DESC *src) 
     }
     if (role && !ps.BytecodeLength)
         return;
+#endif
     for (U t : {TYPE(CS), TYPE(AS), TYPE(MS), TYPE(HS), TYPE(DS), TYPE(GS)})
         if (offsets[t]) {
             D3D12_SHADER_BYTECODE stage;
@@ -181,6 +192,10 @@ void observePipeline(PS *original, const D3D12_PIPELINE_STATE_STREAM_DESC *src) 
     }
     if (!position)
         return;
+#ifdef AVM_RISE_DRAW
+    if (!slots[1] || !slots[2])
+        return;
+#endif
     int slot = 30;
     while (slot >= 0 && (slots[slot] || slots[slot + 1]))
         slot--;

@@ -75,20 +75,26 @@ def main():
     for arg in ("dxc-package", "stage", "native-build", "output", "header"):
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--cmake", default="cmake")
+    parser.add_argument("--game", choices=("wilds", "rise"), default="wilds")
     args = parser.parse_args()
     stage, output, build = args.stage.resolve(), args.output.resolve(), args.native_build.resolve()
     if not (build / "CMakeCache.txt").is_file():
-        raise ValueError("configure the WildsDraw CMake project first")
+        raise ValueError("configure the draw CMake project first")
     stage.mkdir(parents=True, exist_ok=True)
     output.mkdir(parents=True, exist_ok=True)
     (build / "DrawRuntime.hpp").write_text(runtime(args.dxc_package, stage), encoding="ascii")
     (build / "DrawHelpers.hpp").write_text(helpers(stage), encoding="ascii")
-    subprocess.run([args.cmake, "--build", build, "--target", "AVM_WildsDrawWorker", "--config", "Release"],
+    name = WORKER if args.game == "wilds" else "AVM_RiseDrawWorker.exe"
+    subprocess.run([args.cmake, "--build", build, "--target", Path(name).stem, "--config", "Release"],
                    check=True)
-    worker = build / WORKER
+    worker = build / name
     if not worker.is_file():
-        worker = build / "Release" / WORKER
-    for source in (worker, stage / BUNDLE, stage / "NOTICES.txt"):
+        worker = build / "Release" / name
+    if args.game == "rise":
+        shared = output.parents[2] / "Wilds/bin/Draw" / BUNDLE
+        if shared.read_bytes() != (stage / BUNDLE).read_bytes():
+            raise ValueError("Rise and Wilds must use the same verified DXC bundle")
+    for source in ((worker,) if args.game == "rise" else (worker, stage / BUNDLE, stage / "NOTICES.txt")):
         shutil.copyfile(source, output / source.name)
     args.header.resolve().write_text(f'constexpr char worker_sha[] = "{digest(worker.read_bytes())}";\n',
                                      encoding="ascii")

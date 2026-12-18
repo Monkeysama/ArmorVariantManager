@@ -1,5 +1,10 @@
 #include "Pipeline.hpp"
+#ifdef AVM_RISE_DRAW
+#include "RiseMesh.hpp"
+#include "../../Shared/Pak.hpp"
+#else
 #include "../WildsAssets.hpp"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -64,6 +69,10 @@ struct Subject {
     U touched{};
     std::map<U, V> addresses;
     std::map<U, Binding> slots;
+#ifdef AVM_RISE_DRAW
+    U bucket{}, instance{};
+    bool registered{}, ambiguous{};
+#endif
 };
 struct Effect {
     U uid{}, mappedAt{};
@@ -112,17 +121,27 @@ void drop(U uid) {
     auto i = d.actors.find(uid);
     if (i != d.actors.end()) {
         release(i->second);
-        d.actors.erase(i);
+#ifdef AVM_RISE_DRAW
+        if (i->second->registered)
+            --watched[i->second->bucket];
+#else
         --watched[uid & 8191];
+#endif
+        d.actors.erase(i);
     }
 }
 void load(const ModelPtr &asset) try {
     auto root = fs::current_path();
+#ifdef AVM_RISE_DRAW
+    auto rel = "natives/stm/" + asset->path + ".2109148288";
+    asset->mesh = rise::parse(::read_asset(root, rel));
+#else
     auto rel = asset->path + ".241111606";
     auto mesh = avm_wilds::read_asset(root, "natives/stm/" + rel);
     auto stream =
         needs_streaming(mesh) ? avm_wilds::read_asset(root, "natives/stm/streaming/" + rel) : Bytes{};
     asset->mesh = read_draw_mesh(mesh, stream);
+#endif
     for (auto &buffer : asset->mesh.buffers) {
         asset->gpu.push_back(upload(buffer.positions.data(), buffer.positions.size(), 12));
         Bytes{}.swap(buffer.positions);
@@ -247,8 +266,17 @@ void tick(ID3D12CommandQueue *queue) {
         return;
     }
     collect(d, queue);
-    if (!enabled)
+    // Finish jobs that were already queued when the last slot was released.
+    if (!enabled && d.jobs.empty())
         return;
+#ifdef AVM_RISE_DRAW
+    for (auto &[id, actor] : d.actors)
+        if (!actor->registered && actor->model->status == 1) {
+            actor->bucket = rise::bucket(actor->model->mesh.buffers.front().indexBytes);
+            ++watched[actor->bucket];
+            actor->registered = true;
+        }
+#endif
     if (!d.loading && !d.assets.empty()) {
         std::thread(loadNext).detach();
         d.loading = true;
@@ -277,6 +305,38 @@ bool select(const State &state, Override &out) noexcept try {
         return false;
     auto &d = db();
     std::lock_guard guard(d.lock);
+#ifdef AVM_RISE_DRAW
+    // Rise exposes no component index to Lua. Infer one only for an
+    // unambiguous mesh layout, then pin both it and the index allocation.
+    const U slot = state.key >> 24, instance = state.key & 0xffffff;
+    auto it = d.actors.end();
+    for (auto candidate = d.actors.begin(); candidate != d.actors.end(); ++candidate) {
+        auto &owner = *candidate->second;
+        if (!owner.registered || !rise::matches(owner.model->mesh, state))
+            continue;
+        if (it != d.actors.end()) {
+            it->second->ambiguous = owner.ambiguous = true;
+            return false;
+        }
+        it = candidate;
+    }
+    if (it == d.actors.end())
+        return false;
+    auto &a = *it->second;
+    if (a.ambiguous)
+        return false;
+    if (a.instance && (a.instance != instance || a.addresses[0] != state.ib.BufferLocation)) {
+        a.ambiguous = true;
+        ++d.misses;
+        return false;
+    }
+    if (a.model->mesh.buffers.front().maxDraws.count(slot) == 0)
+        return false;
+    a.instance = instance;
+    const auto &m = a.model->mesh;
+    constexpr U index = 0;
+    a.addresses[index] = state.ib.BufferLocation;
+#else
     U uid = state.key & 0xffffff, slot = state.key >> 24;
     auto it = d.actors.find(uid);
     if (it == d.actors.end())
@@ -297,6 +357,7 @@ bool select(const State &state, Override &out) noexcept try {
         }
     if (index == ~0u)
         return false;
+#endif
     const auto &limits = m.buffers[index].maxDraws;
     auto limit = limits.find(slot);
     if (limit == limits.end())
@@ -351,6 +412,11 @@ bool select(const State &state, Override &out) noexcept try {
     } else {
         pass->seen = f;
     }
+#ifdef AVM_RISE_DRAW
+    // Remember observed passes while idle, but link only requested slots.
+    if (!fx)
+        return false;
+#endif
     if (!plan->requested.exchange(true)) {
         if (d.jobs.empty())
             d.firstNew = f;
@@ -422,6 +488,13 @@ std::shared_ptr<Subject> watch(U uid, const std::string &path) {
     if (d.actors.size() >= 512)
         return {};
     auto a = std::make_shared<Subject>();
+#ifdef AVM_RISE_DRAW
+    // A new logical component generation can refer to different bytes at the
+    // same path. Never revive a retired model by filename on Rise.
+    a->model = std::make_shared<Model>();
+    a->model->path = path;
+    d.assets.push_back(a->model);
+#else
     auto &weak = d.models[path];
     a->model = weak.lock();
     if (!a->model) {
@@ -431,9 +504,10 @@ std::shared_ptr<Subject> watch(U uid, const std::string &path) {
         a->model = m;
         d.assets.push_back(m);
     }
+    ++watched[uid & 8191];
+#endif
     a->touched = frame.load();
     d.actors[uid] = a;
-    ++watched[uid & 8191];
     return a;
 }
 int bind(lua_State *L) {
@@ -480,6 +554,14 @@ int poll(lua_State *L) {
     }
     if (!s)
         return failure(L, "missing mesh slot or expired subject");
+#ifdef AVM_RISE_DRAW
+    if (e.actor->ambiguous)
+        return failure(L, "ambiguous Rise draw instance");
+    if (!e.actor->registered) {
+        lua_pushstring(L, "loading");
+        return 1;
+    }
+#endif
     auto &b = e.actor->slots[s->material];
     if (b.active != token)
         return failure(L, "slot ownership changed");
@@ -515,11 +597,15 @@ int poll(lua_State *L) {
     // conditional on the light and can disappear while a mesh is occluded.
     // A hidden slot can only be discovered once Lua arms suppression and
     // enables submission. Let it see several presents before deciding the
-    // current LOD has no screen draw. Keep its binding and group clock live.
+    // current LOD has no screen draw. Lua chooses whether to retain it.
     bool unseen = !screen && now - e.mappedAt >= 8;
     if (unseen)
         ++d.unseen;
     ready = ready && (forward || (color && depth));
+#ifdef AVM_RISE_DRAW
+    // A forward-only shader can still be fully opaque on Rise.
+    forward = forward && !depth;
+#endif
     lua_pushstring(L, ready ? "ready" : unseen ? "unseen" : "mapped");
     for (auto v : s->bounds)
         lua_pushnumber(L, v);
@@ -654,8 +740,26 @@ template <int (*fn)(lua_State *)> int call(lua_State *L) noexcept {
     return 0;
 }
 } // namespace
+#ifdef AVM_RISE_DRAW
+extern "C" __declspec(dllexport) int luaopen_avm_rise_draw(lua_State *L) {
+#else
 extern "C" __declspec(dllexport) int luaopen_avm_wilds_draw(lua_State *L) {
-    static const luaL_Reg api[] = {{"bind", call<bind>},
+#endif
+    static const luaL_Reg api[] = {
+#ifdef AVM_RISE_DRAW
+                                   {"forget", [](lua_State *L) {
+                                        auto uid = U(luaL_checkinteger(L, 1));
+                                        std::lock_guard g(db().lock);
+                                        drop(uid);
+                                        if (db().actors.empty()) {
+                                            enabled = false;
+                                            db().ramps.clear();
+                                            db().assets.clear();
+                                        }
+                                        return 0;
+                                    }},
+#endif
+                                   {"bind", call<bind>},
                                    {"poll", call<poll>},
                                    {"apply", call<set>},
                                    {"release", call<unbind>},

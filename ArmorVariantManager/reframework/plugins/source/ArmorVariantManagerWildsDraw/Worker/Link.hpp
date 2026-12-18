@@ -1,5 +1,5 @@
 #pragma once
-#include "../../ArmorVariantManagerRiseCutout/GeneratedAssets.hpp"
+#include "../../Shared/GeneratedAssets.hpp"
 #include <array>
 #include <stdexcept>
 #include <string_view>

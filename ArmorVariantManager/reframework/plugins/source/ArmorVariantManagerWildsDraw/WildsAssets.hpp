@@ -1,5 +1,5 @@
 #pragma once
-#include "../ArmorVariantManagerRiseCutout/Pak.hpp"
+#include "../Shared/Pak.hpp"
 namespace avm_wilds {
 Bytes read_asset(const std::filesystem::path &root, const std::string &relative);
 }

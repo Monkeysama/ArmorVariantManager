@@ -51,15 +51,6 @@ Path staging_path(const Path& dest) {
             L".tmp";
     return path;
 }
-bool touched_this_process(const Path& path) {
-    // Two package.loadlib copies in a hot-reload session have separate C++
-    // registries. A file used by the other copy can still have engine holders.
-    FILETIME started{}, stop{}, kernel{}, user{};
-    WIN32_FILE_ATTRIBUTE_DATA info{};
-    return GetProcessTimes(GetCurrentProcess(), &started, &stop, &kernel, &user) &&
-           GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info) &&
-           CompareFileTime(&info.ftLastWriteTime, &started) >= 0;
-}
 void publish(const Path& dest, const Bytes& bytes) {
     fs::create_directories(dest.parent_path());
     const auto temp = staging_path(dest);
@@ -80,8 +71,5 @@ void publish(const Path& dest, const Bytes& bytes) {
         fs::remove(temp, ec);
         throw;
     }
-}
-bool is_digest(std::string_view value) {
-    return value.size() == 64 && value.find_first_not_of("0123456789abcdef") == value.npos;
 }
 } // namespace generated_assets

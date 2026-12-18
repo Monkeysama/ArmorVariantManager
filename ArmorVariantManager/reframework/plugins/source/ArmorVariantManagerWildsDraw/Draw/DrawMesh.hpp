@@ -11,6 +11,9 @@ struct DrawBuffer {
     unsigned indexBytes;
     Bytes positions;
     std::map<unsigned, unsigned> maxDraws;
+#ifdef AVM_RISE_DRAW
+    unsigned vertexBytes{}, positionBytes{};
+#endif
 };
 struct DrawSlot {
     unsigned material;

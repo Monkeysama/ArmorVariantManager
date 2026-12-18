@@ -73,6 +73,22 @@ class LinkTests(unittest.TestCase):
             subprocess.run([cls.compiler, "-T", profile, "-E", name, "-Fo", dest, source], check=True)
             cls.raw[name] = dest.read_bytes()
 
+        # Rise forward programs can export channels from different blocks.
+        text = cls.dx.disassemble(cls.raw["Forward"])
+        stores = [line for line in text.splitlines() if "call void @dx.op.storeOutput.f32" in line]
+        for i, line in enumerate(stores[1:3]):
+            text = text.replace(line, f"  br label %channel{i}\n\nchannel{i}:\n" + line)
+        cls.raw["Split"] = cls.dx.assemble(text)
+
+    def test_split_rgb(self):
+        src = self.raw["Split"]
+        text = self.dx.disassemble(src)
+        self.assertGreaterEqual(text.count("  br "), 2)
+        _, result = DrawPrograms(self.dx, self.libs).link(self.raw["VS"], src, "forward")
+        self.assertEqual(signature(src), signature(result))
+        self.assertIn("@dx.op.discard", self.dx.disassemble(result))
+        self.assertEqual(self.dx.invoke(3, result), result)
+
     def test_early_depth_is_not_committed_before_discard(self):
         linker = DrawPrograms(self.dx, self.libs)
         ps = self.raw["Early"]
@@ -171,10 +187,16 @@ class LinkTests(unittest.TestCase):
         root = self.work / "native"
         job = root / "batch"
         job.mkdir(parents=True)
-        worker = root / self.worker.name
-        bundle = root / "DxcRuntime.zst"
+        rise = self.worker.name == "AVM_RiseDrawWorker.exe"
+        folder = root / "Rise/bin/Draw" if rise else root
+        folder.mkdir(exist_ok=True, parents=True)
+        worker = folder / self.worker.name
+        bundle = folder / "DxcRuntime.zst"
         shutil.copyfile(self.worker, worker)
-        packed = self.worker.with_name(bundle.name).read_bytes()
+        source = self.worker.with_name(bundle.name)
+        if rise and not source.exists():
+            source = self.worker.parents[3] / "Wilds/bin/Draw" / bundle.name
+        packed = source.read_bytes()
         reference = DrawPrograms(self.dx, self.libs)
         roles = ("cut", "deferred", "forward", "prepass")
         cases = [
@@ -184,6 +206,8 @@ class LinkTests(unittest.TestCase):
             ("VS", "", 0), ("DepthVS", "Forward", 2), ("VS", "Forward", 0),
             ("VS", "Forward", 3), ("VS", "Forward", 1), ("VS", "", 2), ("VS", "bad", 2),
         ]
+        if rise:
+            cases.append(("VS", "Split", 2))
         expected = []
         (job / "roles").write_bytes(bytes(c[2] for c in cases))
         for i, (vertex, pixel, role) in enumerate(cases):
@@ -225,6 +249,13 @@ class LinkTests(unittest.TestCase):
         next(p for p in (root / "programs").rglob("*") if p.is_file()).write_bytes(b"truncated")
         (root / "dxc" / "dxil.dll").write_bytes(b"truncated")
         self.assertEqual(verify(), len(reference.memory) - 1)
+        if rise:
+            # A universal install has one shared bundle next to the Wilds worker.
+            shared = root / "Wilds/bin/Draw"
+            shared.mkdir(parents=True)
+            bundle.rename(shared / bundle.name)
+            (root / "dxc" / "dxil.dll").unlink()
+            self.assertEqual(verify(), len(reference.memory))
 
     def test_cache(self):
         args = self.raw["VS"], self.raw["Forward"], "forward"
