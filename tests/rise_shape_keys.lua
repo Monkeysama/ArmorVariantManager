@@ -172,3 +172,97 @@ current=nil
 assert(not link.available() and not next(held), "unloading releases leases")
 package.loaded[module]=previous
 print("PASS: Rise SKS 1.12 groups, leases, ownership, rollback and scan changes")
+
+-- 模拟同帧全量写入。它会消费动态标志，但不会登记本次动态通道。
+-- 归还即使成功，只有 API 回到捏脸值也不够，要检查下一帧网格。
+do
+    local sculpt_module = "ShapeKeySystem_Core.Sculpt"
+    local previous_sculpt = package.loaded[sculpt_module]
+    local channels = require("ArmorVariantManager_Core.Games.Rise.ShapeChannels")
+    local function rig(version)
+        local mesh = {value=0.1, dirty=true, marks=0}
+        local driver, public = {}, {plugin_version=version}
+        local loaded = {public=public,adapter={id="mhrise"}}
+        package.loaded[module], package.loaded[sculpt_module] = loaded, driver
+        function driver.mark_dirty(name)
+            assert(name=="Corset")
+            mesh.dirty, mesh.marks = true, mesh.marks+1
+        end
+        function public.channels() return {{name="Corset"}} end
+        function public.set(owner,name,value)
+            assert(name=="Corset" and owner==Link.OWNER)
+            mesh.owner, mesh.weight, mesh.dynamic = owner, value, true
+            return true
+        end
+        function public.get()
+            if mesh.owner then return mesh.weight, "external:"..mesh.owner end
+            return 0.1,"sculpt"
+        end
+        function public.release(owner,name)
+            assert(owner==Link.OWNER and name=="Corset")
+            if mesh.fail then return false,"E_RELEASE" end
+            -- SKS 的 release 即使没有本来源的记录也可以返回 true。
+            if mesh.owner==owner and not mesh.noop then mesh.owner,mesh.dynamic=nil,true end
+            return true
+        end
+        function mesh.tick()
+            if mesh.dirty then
+                mesh.value=public.get()
+            elseif mesh.dynamic then
+                if mesh.owner or mesh.prev then mesh.value=public.get() end
+                mesh.prev=mesh.owner~=nil
+            end
+            mesh.dirty, mesh.dynamic=false,false
+        end
+        return channels.connect(public,Link.OWNER),mesh,loaded,driver
+    end
+
+    for _,case in ipairs({{version="1.28.0",weight=.8},{weight=0},{version="future",weight=.4}}) do
+        local connection,mesh = rig(case.version)
+        local values={Corset=case.weight}
+        connection.push(values); mesh.tick()
+        assert(mesh.value==case.weight and not mesh.prev)
+        for _=1,10 do connection.push(values); mesh.tick() end
+        assert(mesh.marks==0,"steady weights do not force full updates")
+        if case.weight==0 then connection.reset() else connection.push({}) end
+        assert(mesh.owner==nil)
+        mesh.tick()
+        assert(mesh.value==.1 and mesh.marks==1,"release must restore the mesh even without a plugin version")
+        connection.push({}); connection.reset()
+        assert(mesh.marks==1)
+    end
+
+    local connection,mesh=rig()
+    connection.push({Corset=0}); mesh.tick()
+    mesh.fail=true
+    connection.push({})
+    assert(mesh.marks==0 and mesh.owner==Link.OWNER)
+    mesh.fail=false
+    connection.push({}); mesh.tick()
+    assert(mesh.marks==1 and mesh.value==.1,"a failed release is retried")
+
+    local scheduled,target,_,instance=rig()
+    instance.K={targets={target}}
+    scheduled.push({Corset=.8}); target.tick()
+    target.dirty=true
+    scheduled.push({}); target.tick()
+    assert(target.marks==0 and target.value==.1,"an already scheduled full write needs no duplicate mark")
+
+    for _,situation in ipairs({"other","expired","noop","stale","different game","unloaded","replaced","no method"}) do
+        local conn,m,loaded,driver=rig("1.26.0")
+        conn.push({Corset=.8}); m.tick()
+        if situation=="other" then m.owner,m.weight="Other",.6
+        elseif situation=="expired" then m.owner=nil
+        elseif situation=="noop" then m.noop=true
+        elseif situation=="stale" then loaded.public={}
+        elseif situation=="different game" then loaded.adapter.id="mhwilds"
+        elseif situation=="unloaded" then package.loaded[module]=nil
+        elseif situation=="replaced" then package.loaded[sculpt_module]={mark_dirty=driver.mark_dirty}
+        elseif situation=="no method" then driver.mark_dirty=nil end
+        conn.reset()
+        assert(m.marks==0,situation)
+        if situation=="other" then assert(m.owner=="Other" and m.weight==.6) end
+    end
+    package.loaded[module],package.loaded[sculpt_module]=previous,previous_sculpt
+end
+print("PASS: Rise channel mesh restoration, ownership, instance replacement and optional refresh")

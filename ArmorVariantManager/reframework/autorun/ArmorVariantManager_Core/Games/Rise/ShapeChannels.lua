@@ -33,12 +33,13 @@ function Channels.connect(api, owner, control)
     local controller = "external:" .. owner
     local expires, failure = 0
 
-    -- 1.26 的 get 返回草稿值，可能与键组当前有效值不同。只查询同一已加载实例。
+    -- get 返回的草稿值可能与键组有效值不同。只查询当前崛起 API 对应的已加载实例。
     local function sculpt()
         local loaded = package and package.loaded
         local core = loaded and loaded["ShapeKeySystem_Core.API"]
-        if core and core.public == api and core.adapter and core.adapter.id == "mhrise" then
-            return loaded["ShapeKeySystem_Core.Sculpt"]
+        if type(core) == "table" and core.public == api and core.adapter and core.adapter.id == "mhrise" then
+            local instance = loaded["ShapeKeySystem_Core.Sculpt"]
+            if type(instance) == "table" then return instance end
         end
     end
 
@@ -123,18 +124,38 @@ function Channels.connect(api, owner, control)
 
     function link.invalidate() expires = 0 end
 
+    local function refresh_needed(instance)
+        -- 部分实现的 release 已安排全量写入。所有目标均待重算时无需再标记。
+        local targets = type(instance.K) == "table" and instance.K.targets
+        if type(targets) ~= "table" then return true end
+        for _, target in ipairs(targets) do
+            if type(target) ~= "table" or not target.dirty then return true end
+        end
+        return false
+    end
+
     local function release(name)
-        local ok, done, code = pcall(api.release, owner, name)
-        if ok and done then
+        -- release 对已过期或其他来源的通道也可能返回成功，不能仅凭返回值刷新。
+        local instance = held[name] and held[name].sculpt
+        local _, blocked, _, source = read(name)
+        if blocked or (source and source ~= controller) then
             held[name] = nil
-            -- 1.26 同帧切键组和接管时走全量写入，动态列表未登记该键。
-            -- 归还时让 SKS 重算网格，避免仅动态刷新遗漏。不会改动 SKS 草稿。
-            local s = sculpt()
-            if api.plugin_version == "1.26.0" and s and type(s.mark_dirty) == "function" then
-                local refreshed, err = pcall(s.mark_dirty, name)
-                if not refreshed then failure = tostring(err) end
-            end
-        else failure = ok and (code or "E_RELEASE") or "E_CALL" end
+            return
+        end
+        local ok, done, code = pcall(api.release, owner, name)
+        if not (ok and done) then
+            failure = ok and (code or "E_RELEASE") or "E_CALL"
+            return
+        end
+        held[name] = nil
+        -- 同帧全量写入可能漏记动态通道。仅在本次租约确实归还给同一个 SKS 实例时
+        -- 通知它重算网格，不改捏脸草稿，也不在持有或续租期间重复标记。
+        if source ~= controller or not instance or instance ~= sculpt() or type(instance.mark_dirty) ~= "function" then return end
+        local _, _, _, restored = read(name)
+        if (restored == "sculpt" or restored == "expression") and refresh_needed(instance) then
+            local refreshed, err = pcall(instance.mark_dirty, name)
+            if not refreshed then failure = tostring(err) end
+        end
     end
 
     function link.reset()
@@ -176,7 +197,7 @@ function Channels.connect(api, owner, control)
                 elseif source ~= controller or current ~= value or not held[name] or now >= held[name].renew then
                     local ok, done, code = pcall(api.set, owner, name, value, lease)
                     if ok and done then
-                        held[name] = {renew=now + lease.ttl / 2, expires=now + lease.ttl, scan=control.scan}
+                        held[name] = {renew=now + lease.ttl / 2, expires=now + lease.ttl, scan=control.scan, sculpt=sculpt()}
                     else
                         failure = name .. " · " .. (ok and (code or "E_FAILED") or "E_CALL")
                         release(name)
