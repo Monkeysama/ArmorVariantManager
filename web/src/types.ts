@@ -124,7 +124,8 @@ export type Action =
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; offset: -1 | 1 }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; target: string; after: boolean; group: string; weapon: boolean }
   | { kind: 'group'; name: string; editPreset?: string }
-  | { kind: 'preset' | 'save' | 'delete-preset' | 'default' | 'delete-group'; name: string }
+  | { kind: 'preset' | 'delete-preset' | 'default' | 'delete-group'; name: string }
+  | { kind: 'save'; name: string; group: string; preset: string }
   | { kind: 'edit-members'; group: string }
   | { kind: 'select-shape'; group: string; name: string; enabled: boolean }
   | { kind: 'remove-member'; group: string; name: string; part: string }

@@ -47,6 +47,11 @@ watch([() => props.snapshot.bodyId, () => props.snapshot.group], () => {
   confirmation.value = null;
   presetName.value = '';
 });
+watch(() => props.snapshot.selectedPreset, (name, previous) => {
+  // 快捷键和 REF 面板也能切换预设。只更新自动填入的旧名称，保留另存草稿。
+  if (!props.snapshot.weapon && previous && presetName.value === previous) presetName.value = name;
+  if (confirmation.value?.kind === 'delete-preset') confirmation.value = null;
+});
 watch([() => props.snapshot.game, () => props.snapshot.bodyId, () => props.snapshot.weapon, () => props.snapshot.selectionMode], () => {
   groupName.value = '';
 });
@@ -90,7 +95,8 @@ async function create() {
 }
 async function save() {
   const name = presetName.value.trim();
-  if (name && await props.perform({ kind: 'save', name })) emit('notice', `${props.t('saved')} · ${name}`);
+  const { group, selectedPreset: preset } = props.snapshot;
+  if (name && await props.perform({ kind: 'save', name, group, preset })) emit('notice', `${props.t('saved')} · ${name}`);
 }
 async function remove() {
   const target = confirmation.value;

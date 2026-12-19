@@ -105,6 +105,11 @@ function Controller.new(deps)
             local context = deps.context()
             assert(context.id and not context.suspended, "角色不可用或正在切换装备")
             assert(request.bodyId == context.id, "装备已变化，请重新操作")
+            -- 快捷键可能早于下一次面板刷新。旧版界面没有随保存请求传入当前预设。
+            if kind == "save" and request.preset ~= nil then
+                assert(request.group == (context.group or "") and request.preset == (context.selected or ""),
+                    "分组或预设已变化，请重新操作")
+            end
             if not context.weapon and context.selecting then
                 assert(deps.imports and kind=="import-preset" or kind=="selection" or kind=="selection-global" or kind=="select-material" or kind=="select-shape"
                     or kind=="remove-member" or kind=="materials" or kind=="create-group","请先确认或取消分组编辑")

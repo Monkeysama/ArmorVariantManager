@@ -42,6 +42,38 @@ for (const width of [390, 1280]) {
   });
 }
 
+for (const game of ['Wilds', 'Rise']) {
+  test(`${game} preset hotkey updates the save target without replacing a typed draft`, async t => {
+    const page = await open(t, 1280);
+    const button = name => page.getByRole('button', { name, exact: true });
+    if (game === 'Rise') await button('Rise only').click();
+    const name = page.locator('#preset-name');
+    const choose = async text => {
+      await page.locator('.preset-row').filter({ hasText: text }).click();
+      await page.locator('.preset-row[aria-pressed=true]:enabled').filter({ hasText: text }).waitFor();
+      assert.equal(await name.inputValue(), text);
+    };
+    const switchBack = async () => {
+      await button('Preset hotkey').click();
+      await page.locator('.preset-row[aria-pressed=true]').filter({ hasText: '无外套' }).waitFor();
+    };
+    await page.locator('.preset-key').selectOption('1');
+    await choose('完整上装');
+    await switchBack();
+    await page.locator('.preset-save-line button').click();
+    await page.waitForFunction(() => JSON.parse(document.querySelector('#fixture-controls output').textContent).calls.at(-1)?.kind === 'save');
+    const calls = await page.locator('#fixture-controls output').evaluate(el => JSON.parse(el.textContent).calls);
+    assert.equal(calls.at(-1).kind, 'save');
+    assert.equal(calls.at(-1).name, '无外套');
+    assert.equal(calls.at(-1).preset, '无外套');
+    assert.equal(calls.at(-1).group, '上身');
+    await choose('内衬');
+    await name.fill('新预设草稿');
+    await switchBack();
+    assert.equal(await name.inputValue(), '新预设草稿');
+  });
+}
+
 test('automatic search waits for equipment with no presets in any group', async t => {
   const page = await open(t, 1280);
   const button = name => page.getByRole('button', { name, exact: true });

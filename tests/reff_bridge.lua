@@ -340,6 +340,23 @@ for _, game in ipairs({"Wilds","Rise"}) do
         assert(dispatched == 1)
     end)
 
+    test(game .. " save checks the visible selection before capturing the new preset", function()
+        local f=controller_fixture(game)
+        local writes=0
+        f.operations.save=function() writes=writes+1;return true end
+        local request={kind="save",bodyId="armor",group="",preset="Base",name="Copy"}
+        f.context.selected="Other"
+        rejects(function() f.controller.action(request) end,"分组或预设已变化")
+        f.context.selected="Base";f.context.group="Local"
+        rejects(function() f.controller.action(request) end,"分组或预设已变化")
+        assert(writes==0)
+        f.context.group=""
+        f.controller.action(request)
+        f.context.selected=nil;request.preset=""
+        f.controller.action(request)
+        assert(writes==2)
+    end)
+
     test(game .. " operation failure reasons reach the caller", function()
         local f=controller_fixture(game)
         local request={kind="save",bodyId="armor",name="Captured"}

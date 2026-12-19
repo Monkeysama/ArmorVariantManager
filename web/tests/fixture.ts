@@ -588,6 +588,12 @@ if (new URLSearchParams(location.search).has('controls')) {
   add('Backup pending', () => { state.backupPending = true; });
   add('Other equipment', () => { state.bodyId = 'ch03_002_0000'; });
   if (workspaceFixture) {
+    add('Preset hotkey', () => {
+      const target = state.presets.find(item => item.hotkey === 1);
+      if (!target) return;
+      state.selectedPreset = target.name;
+      state.presets.forEach(item => { item.active = item === target; });
+    });
     add('Empty current group', () => {
       state.presets = []; state.selectedPreset = '';
       state.conditions!.targets.find(target => target.name === state.group)!.presets = [];
