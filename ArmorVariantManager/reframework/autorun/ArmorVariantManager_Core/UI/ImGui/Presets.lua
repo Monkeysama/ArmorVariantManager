@@ -1,7 +1,6 @@
 local Presets = {}
 
 function Presets.new(app, view)
-    local game = app.game
     local config_session, global_config = app.session, app.global_config
     local workspace = app.workspace
     local state, T = workspace.state, app.translate
@@ -9,7 +8,6 @@ function Presets.new(app, view)
     local get_ground_clipping_settings = app.height and app.height.get
     local set_ground_clipping_settings = app.height and app.height.set
     local manual_import = app.manual_import
-    local sks_editor = require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys").new(app)
     local hotkey_labels = {}
     for i=1,12 do hotkey_labels[i+1]="Ctrl+F"..i end
     local manual_selector = {files={}, names={}, index=1, open=false, error=""}
@@ -97,7 +95,7 @@ function Presets.new(app, view)
         end
         -- 使用 pcall 包裹整个预设管理区域，防止 UI 脚本报错导致 ImGui Mismatch 崩溃
         local ui_status, ui_err = pcall(function()
-            if state.selecting and app.shape_groups and not state.weapon then picker(body_id); return end
+            if state.selecting and not state.weapon then picker(body_id); return end
             -- 配置被还原提示横幅：检测到主配置被 mod 重装覆盖时，提供一键恢复入口
             -- 恢复/忽略后由配置会话立即隐藏横幅。
             if config_session.pending(body_id) then
@@ -129,18 +127,6 @@ function Presets.new(app, view)
                     if gname == state.group then current_group_combo_index = i + 1; break end
                 end
             end
-            local avm_group_count = #full_group_list
-            local sks_rows, sks_status = {}
-            if game.wilds then sks_rows, sks_status = sks_editor.context(body_id) end
-            local sks_row
-            for _, row in ipairs(sks_rows) do
-                full_group_list[#full_group_list + 1] = row.name .. " [SKS]"
-                if row.name == sks_editor.group then
-                    sks_row, current_group_combo_index = row, #full_group_list
-                end
-            end
-            if sks_editor.group and not sks_row then sks_editor.select(nil) end
-
             -- 2. 预设与分组选择 (左右分区布局)
             if imgui.begin_table("PresetsLayout", 2, 512) then
                 imgui.table_setup_column("PresetArea", 2048, 1.0)
@@ -148,7 +134,7 @@ function Presets.new(app, view)
                 -- 第一行
                 imgui.table_next_row()
                 imgui.table_next_column()
-                imgui.text(T(sks_row and "sks_link" or "preset") .. ":")
+                imgui.text(T("preset") .. ":")
                 imgui.table_next_column()
                 imgui.text(T("group") .. ":")
 
@@ -156,11 +142,9 @@ function Presets.new(app, view)
                 imgui.table_next_row()
                 imgui.table_next_column()
                 imgui.set_next_item_width(-1)
-                if sks_row then
-                    sks_editor.draw(sks_row, sks_status, body_id, state.group == "" and T("main_list") or state.group)
-                elseif #state.presets > 0 then
+                if #state.presets > 0 then
                     local changed_idx, idx = imgui.combo("##preset_selector", state.preset_index, state.presets)
-                    if changed_idx and app.shape_groups and not state.weapon then
+                    if changed_idx and not state.weapon then
                         local ok,err=app.choose_armor_preset(body_id,state.group,state.presets[idx])
                         view.key_error=not ok and (err or T("sks_save_failed")) or nil
                     elseif changed_idx then
@@ -169,10 +153,11 @@ function Presets.new(app, view)
                         if current_preset_name then app.apply_preset(current_preset_name) end
                         app.auto_set_selected_preset_as_default(body_id)
                     end
-                    if app.shape_groups and not state.weapon then
+                    if not state.weapon then
                         local owner = state.group=="" and workspace.config or workspace.config.groups[state.group]
                         local name = state.presets[state.preset_index]
                         local key = type(owner.preset_hotkeys)=="table" and tonumber(owner.preset_hotkeys[name]) or 0
+                        if key < 0 or key > 12 or key % 1 ~= 0 then key = 0 end
                         hotkey_labels[1]=T("preset_no_key")
                         imgui.set_next_item_width(-1)
                         local changed_key, slot = imgui.combo("##preset_key", key+1, hotkey_labels)
@@ -191,19 +176,8 @@ function Presets.new(app, view)
                 imgui.set_next_item_width(-1)
                 local changed_g, g_idx = imgui.combo("##group_selector", current_group_combo_index, full_group_list)
                 if changed_g then
-                    local row = sks_rows[g_idx - avm_group_count]
-                    if row then
-                        sks_editor.select(row.name)
-                        view.sort_mode = nil
-                    else
-                        local name = g_idx == 1 and "" or state.groups[g_idx - 1]
-                        if not sks_editor.group or name ~= state.group then workspace.select_group(name) end
-                        sks_editor.select(nil)
-                    end
-                end
-                if sks_editor.group then
-                    imgui.end_table()
-                    return
+                    workspace.select_group(g_idx == 1 and "" or state.groups[g_idx - 1])
+                    view.sort_mode = nil
                 end
 
                 -- 第三行
@@ -260,7 +234,9 @@ function Presets.new(app, view)
                 if cp then view.new_preset_name = ptext end
                 if imgui.button(T("save_preset") .. "##p_left") then
                     if view.new_preset_name ~= "" then
-                        if app.save_preset(view.new_preset_name, body_id) then
+                        local saved, reason = app.save_preset(view.new_preset_name, body_id)
+                        view.save_error = not saved and (reason or T("sks_save_failed")) or nil
+                        if saved then
                             view.new_preset_name = ""
                             workspace.update_preset_names_list()
                         end
@@ -272,11 +248,13 @@ function Presets.new(app, view)
                     if imgui.button(T("overwrite_preset") .. "##p_overwrite") then
                         local current_preset_name = state.presets[state.preset_index]
                         if current_preset_name and current_preset_name ~= "" then
-                            app.save_preset(current_preset_name, body_id)
+                            local saved, reason = app.save_preset(current_preset_name, body_id)
+                            view.save_error = not saved and (reason or T("sks_save_failed")) or nil
                         end
                     end
                 end
 
+                if view.save_error then imgui.text_colored(view.save_error, 0xFF0000FF) end
                 imgui.table_next_column()
                 -- 分组操作
                 if not state.selecting then
@@ -284,7 +262,7 @@ function Presets.new(app, view)
                         workspace.set_selecting(true)
                     end
                     if state.group ~= "" then
-                        if app.shape_groups and not state.weapon then
+                        if not state.weapon then
                             imgui.same_line()
                             if imgui.button(T("sks_edit")) then workspace.set_selecting(true,state.group) end
                         end
@@ -313,8 +291,7 @@ function Presets.new(app, view)
                 else
                     -- 选择模式活跃状态
                     imgui.text_colored(T("selection_mode") .. " ", 0xFF00FFFF)
-                    local hint = not game.wilds and not state.weapon and "sks_group_hint" or "selection_mode_desc"
-                    imgui.text_colored(T(hint) .. " ", 0xFF00FFFF)
+                    imgui.text_colored(T("selection_mode_desc") .. " ", 0xFF00FFFF)
                     local cg, gtext = imgui.input_text(T("name") .. "##gn", view.new_group_name)
                     if cg then view.new_group_name = gtext end
                     -- 全局分组勾选框
@@ -379,7 +356,7 @@ function Presets.new(app, view)
             draw_manual_import(body_id)
 
             -- 陷地修复放在预设、分组及自动查找按钮和结果提示下方。
-            if app.height and not state.weapon then
+            if app.height and not state.weapon and not state.selecting and not app.shape_only(state.group) then
                 imgui.separator()
                 local settings = get_ground_clipping_settings()
                 local changed, value = imgui.checkbox(T("heel_title"), settings.enabled)
@@ -401,7 +378,7 @@ function Presets.new(app, view)
         end
 
         -- 排序面板（在 pcall 外渲染，独立区域）
-        if view.sort_mode then
+        if view.sort_mode and not state.selecting then
             imgui.separator()
             local sort_title = (view.sort_mode == "group") and (T("sort") .. " - " .. T("group")) or (T("sort") .. " - " .. T("preset"))
             imgui.text_colored(sort_title, 0xFF00FFFF)

@@ -38,7 +38,7 @@ function Controller.new(deps)
         local group = context.group == "" and context.config or context.config.groups[context.group]
         for _, name in ipairs(context.preset_names) do
             snapshot.presets[#snapshot.presets+1] = {
-                hotkey=deps.game=="Rise" and not context.weapon and group and type(group.preset_hotkeys)=="table"
+                hotkey=not context.weapon and group and type(group.preset_hotkeys)=="table"
                     and group.preset_hotkeys[name] or nil,
                 name=name, default=group and group.default_preset == name or false, active=context.selected == name,
             }
@@ -105,8 +105,8 @@ function Controller.new(deps)
             local context = deps.context()
             assert(context.id and not context.suspended, "角色不可用或正在切换装备")
             assert(request.bodyId == context.id, "装备已变化，请重新操作")
-            if deps.game=="Rise" and not context.weapon and context.selecting then
-                assert(kind=="import-preset" or kind=="selection" or kind=="selection-global" or kind=="select-material" or kind=="select-shape"
+            if not context.weapon and context.selecting then
+                assert(deps.imports and kind=="import-preset" or kind=="selection" or kind=="selection-global" or kind=="select-material" or kind=="select-shape"
                     or kind=="remove-member" or kind=="materials" or kind=="create-group","请先确认或取消分组编辑")
             end
             local operation = kind == "condition" and deps.conditions and deps.conditions.action

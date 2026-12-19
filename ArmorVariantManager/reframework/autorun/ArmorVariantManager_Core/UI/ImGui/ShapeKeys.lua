@@ -1,84 +1,28 @@
-local ShapeKeys = require("ArmorVariantManager_Core.Presets.ShapeKeys")
 local Editor = {}
 
 function Editor.new(app)
     local editor = {}
     local workspace, state, T = app.workspace, app.workspace.state, app.translate
     local body, group, preset_name, error_message
-    local query, only_saved, hide_expression, draft = "", false, false, nil
+    local query, only_saved, automatic, draft = "", false, false, nil
     local open, excluded, mesh, source, confirm = false, {}, "", 1, nil
 
-    function editor.select(name)
-        editor.group, error_message = name, nil
-    end
-
     function editor.context(body_id)
-        local name = state.presets[state.preset_index]
-        if app.shape_groups and not state.weapon then
-            if body_id~=body or group~=state.group or preset_name~=(name or "") or editor.picking~=state.selecting then
-                draft,source,confirm,error_message=nil,1,nil,nil
-                query,only_saved,hide_expression,excluded,mesh="",false,false,{},""
-                body,group,preset_name,editor.picking=body_id,state.group,name or "",state.selecting
-            end
-            local view=app.shape_keys.view()
-            local panel=app.shape_groups.panel(workspace.config,state,preset_name,view)
-            if not panel or not panel.hasChannels then open=false; return {} end
-            if panel.shapeOnly or editor.pure then open=panel.shapeOnly==true end
-            editor.pure=panel.shapeOnly
-            view.controls,view.sources,view.timing=panel.channels,panel.sources,panel.timing
-            return {},view
+        local name = state.presets[state.preset_index] or ""
+        if body_id~=body or group~=state.group or preset_name~=name or editor.picking~=state.selecting then
+            draft,source,confirm,error_message=nil,1,nil,nil
+            query,only_saved,automatic,excluded,mesh="",false,false,{},""
+            body,group,preset_name,editor.picking=body_id,state.group,name,state.selecting
         end
-        -- 荒野沿用原有键组选项入口。
-        if body_id ~= body or state.group ~= group or name ~= preset_name then
-            draft = nil
-            source, confirm = 1, nil
-            if body ~= body_id then
-                query, only_saved, hide_expression, open, excluded, mesh = "", false, false, false, {}, ""
-            end
-            body, group, preset_name = body_id, state.group, name
-            editor.select(nil)
-        end
-        local link = app.shape_keys
-        if not link or state.weapon or state.selecting then return {} end
-        local preset = name and workspace.get_current_preset_data(name)
-        local values = ShapeKeys.read(preset)
-        if not link.available() and not next(values) and not next(ShapeKeys.values(preset)) then return {} end
-        local view = link.view()
-        return ShapeKeys.editor_rows(view.groups, values), view
+        local view=app.shape_keys.view(true)
+        local panel=app.shape_groups.panel(workspace.config,state,preset_name,view,app.shape_layout(workspace.config))
+        if not panel or not panel.hasChannels then open=false; return end
+        if panel.shapeOnly or editor.pure then open=panel.shapeOnly==true end
+        editor.pure=panel.shapeOnly
+        view.controls,view.sources,view.timing=panel.channels,panel.sources,panel.timing
+        return view
     end
 
-    function editor.draw(row, view, body_id, group_label)
-        if not preset_name then
-            imgui.text(T("sks_choose_preset"))
-            return
-        end
-        imgui.text(T("sks_binding") .. " " .. group_label .. " / " .. preset_name)
-        if not view.available then imgui.text(T("sks_unavailable"))
-        end
-        if view.blockedBy then imgui.text(T("sks_blocked") .. " " .. view.blockedBy) end
-        if view.failure then imgui.text_colored(tostring(view.failure), 0xFF0000FF) end
-        local labels, choices, selected = {T("sks_inherit")}, {false}, 1
-        if row.available then
-            labels[2], choices[2] = T("sks_off"), 0
-            if row.option == 0 then selected = 2 end
-            for _, option in ipairs(row.options) do
-                labels[#labels + 1], choices[#choices + 1] = option, option
-                if row.option == option then selected = #choices end
-            end
-        end
-        if row.option ~= nil and selected == 1 then
-            local label = row.option == 0 and T("sks_off") or row.option
-            labels[#labels + 1], choices[#choices + 1] = label .. " · " .. T("sks_missing_option"), row.option
-            selected = #choices
-        end
-        imgui.set_next_item_width(-1)
-        local changed, chosen = imgui.combo("##sks_option", selected, labels)
-        if changed and chosen ~= selected then
-            local saved, reason = app.set_preset_shape_key(preset_name, row.name, choices[chosen] or nil, body_id)
-            error_message = not saved and (reason or T("sks_save_failed")) or nil
-        end
-        if error_message then imgui.text_colored(error_message, 0xFF0000FF) end
-    end
     local function adjust(name, value, preview)
         local ok, reason = app.set_shape_value(preset_name, name, value, body, preview)
         error_message = not ok and (reason or T("sks_save_failed")) or nil
@@ -161,14 +105,14 @@ function Editor.new(app)
         local changed, choice = imgui.combo(T("sks_mesh"), index, parts)
         if changed then mesh = choice == 1 and "" or parts[choice] end
         if imgui.button(T("sks_clear")) then
-            excluded, mesh, query, only_saved, hide_expression = {}, "", "", false, false
+            excluded, mesh, query, only_saved, automatic = {}, "", "", false, false
         end
         imgui.tree_pop()
     end
 
     function editor.panel(body_id)
         if state.weapon then return false end
-        local _, view = editor.context(body_id)
+        local view = editor.context(body_id)
         if not view then return false end
         if not editor.pure then
             if imgui.checkbox(T("sks_visibility"), not open) then open = false end
@@ -192,7 +136,7 @@ function Editor.new(app)
                 query = text or query
                 _, only_saved = imgui.checkbox(T(state.selecting and "sks_checked" or "sks_saved"), only_saved)
                 imgui.same_line()
-                _, hide_expression = imgui.checkbox(T("sks_filter"), hide_expression)
+                _, automatic = imgui.checkbox(T("sks_auto_only"), automatic)
                 filters(view.controls)
                 local shown = 0
                 for i, row in ipairs(view.controls) do
@@ -201,18 +145,27 @@ function Editor.new(app)
                     for _, part in ipairs(row.parts) do if part == mesh then matches = true end end
                     local title = row.label and (row.label .. " · " .. row.name) or row.name
                     if matches and not excluded[row.category or "other"] and (not only_saved or row.saved ~= nil or row.selected)
-                        and (not hide_expression or not row.expression)
+                        and (not automatic or row.expression)
                         and (title .. " " .. parts .. " " .. (row.note or "")):lower():find(query:lower(), 1, true) then
                         shown = shown + 1
                         imgui.push_id(i)
-                        imgui.text(title .. "  " .. parts)
+                        if #row.parts > 1 then
+                            if imgui.tree_node(title .. " (" .. #row.parts .. ")") then
+                                for _, id in ipairs(row.parts) do imgui.text(id) end
+                                imgui.text(T("sks_shared"))
+                                imgui.tree_pop()
+                            end
+                        else imgui.text(title .. "  " .. parts) end
                         if row.owner then
                             imgui.text(T("already_in_group").." · "..row.owner)
                         elseif state.selecting then
                             if row.problem and not row.selected then imgui.text(T("sks_ambiguous"))
                             else
                                 local changed,selected=imgui.checkbox(T("sks_member"),row.selected==true)
-                                if changed then workspace.pick_shape(row.name,selected,view) end
+                                if changed then
+                                    local ok, reason = workspace.pick_shape(row.name,selected,view)
+                                    error_message = not ok and reason or nil
+                                end
                             end
                         elseif row.blocked or row.problem then
                             imgui.text(row.blocked and (T("sks_blocked") .. " " .. row.blocked)

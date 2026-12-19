@@ -32,6 +32,7 @@ DEFAULT_TESTS = (
     "tests/preset_editor.lua",
     "tests/shape_keys.lua",
     "tests/rise_shape_keys.lua",
+    "tests/wilds_shape_keys.lua",
     "tests/rise_shape_groups.lua",
     "tests/preset_selection.lua",
     "tests/preset_capture.lua",

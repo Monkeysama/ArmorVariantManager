@@ -1,6 +1,7 @@
 local Appearance = require("ArmorVariantManager_Core.Games.Rise.Appearance")
 local Runtime = require("ArmorVariantManager_Core.Games.Rise.Runtime")
 local Rules = require("ArmorVariantManager_Core.Games.Rise.Rules")
+local ShapeGroups = require("ArmorVariantManager_Core.Presets.ShapeGroups")
 local Application = {}
 
 -- 配置会话由共享应用持有；游戏应用连接外观、运行服务和界面操作。
@@ -51,7 +52,7 @@ function Application.new(settings, session)
         local character = app.runtime.actors.local_player()
         if not character then return nil end
         -- 纯形态键预设不捕获整件显隐或高度，空预设沿用已有的非空 JSON 标记。
-        if not weapon and group ~= "" and config.groups and config.groups[group] and config.groups[group].shape_only then
+        if not weapon and group ~= "" and ShapeGroups.shape_only(config.groups and config.groups[group]) then
             return {_empty=true}
         end
         type_mesh = type_mesh or sdk.find_type_definition("via.render.Mesh")

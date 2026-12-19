@@ -213,17 +213,20 @@ function ReffApp.new(app)
     local settings = {
         snapshot=function(current)
             local result = global_options.snapshot(current)
-            if height_options then result.sections[#result.sections+1] = height_options.snapshot(current) end
+            if height_options and not current.selecting and not app.shape_only(current.group) then result.sections[#result.sections+1] = height_options.snapshot(current) end
             return result
         end,
         action=function(request,current)
-            if height_options and height_options.handles(request.id) then return height_options.action(request,current) end
+            if height_options and height_options.handles(request.id) then
+                if current.selecting or app.shape_only(current.group) then return false, T("heel_armor_only") end
+                return height_options.action(request,current)
+            end
             return global_options.action(request,current)
         end,
     }
     local shape_keys = app.shape_keys and require("ArmorVariantManager_Core.UI.Reff.ShapeKeys").new({
-        view=app.shape_keys.view, set=app.set_preset_shape_key, members=app.shape_groups,
-        adjust=not game.wilds and app.set_shape_value, tools=not game.wilds and app.shape_tools,
+        view=app.shape_keys.view, set=app.set_preset_shape_key, members=app.shape_groups, layout=app.shape_layout,
+        adjust=app.set_shape_value, tools=app.shape_tools,
     })
     -- 启动时固定帮助依赖，REFF 回调期间宿主可能已恢复默认模块搜索路径。
     local reff_help = require("ArmorVariantManager_Core.UI.Reff.Help")
@@ -274,7 +277,7 @@ function ReffApp.new(app)
             end,
             preset=function(request,current)
                 if not preset_name(request) or not workspace.get_current_preset_data(request.name) then return false, "预设已不存在" end
-                if app.shape_groups and not current.weapon then return app.choose_armor_preset(current.id,current.group,request.name) end
+                if not current.weapon then return app.choose_armor_preset(current.id,current.group,request.name) end
                 if global_config.auto_set_selected_preset_as_default and not app.set_preset_as_default(request.name,current.id) then return false end
                 app.apply_preset(request.name)
                 for index,name in ipairs(state.presets) do if name == request.name then state.preset_index=index; break end end
@@ -320,16 +323,16 @@ function ReffApp.new(app)
                 return true
             end,
             ["edit-members"]=function(request,current)
-                if not app.shape_groups or current.selecting or current.weapon or current.group==""
+                if current.selecting or current.weapon or current.group==""
                     or request.group~=current.group then return false end
                 return workspace.set_selecting(true,current.group)
             end,
             ["select-shape"]=function(request,current)
-                if not app.shape_groups or not current.selecting or request.group~=current.group then return false end
+                if not current.selecting or request.group~=current.group then return false end
                 return workspace.pick_shape(request.name,request.enabled,request.enabled and app.shape_keys.view() or {})
             end,
             ["remove-member"]=function(request,current)
-                if not app.shape_groups or current.weapon or not current.selecting or current.group~=request.group then return false end
+                if current.weapon or not current.selecting or current.group~=request.group then return false end
                 local pending = current.pending[request.part]
                 if not pending or not pending[request.name] then return false end
                 pending[request.name]=nil
@@ -346,7 +349,7 @@ function ReffApp.new(app)
             end,
             ["create-group"]=function(request,current)
                 if not preset_name(request) or not current.selecting then return false end
-                if app.shape_groups and not current.weapon and (request.editing or nil) ~= current.editing_group then return false,"分组选择已变化" end
+                if not current.weapon and (request.editing or nil) ~= current.editing_group then return false,"分组选择已变化" end
                 local created, reason = app.create_new_group(request.name,current.id,request.global == true)
                 if not created then return false, reason end
                 return select_group(request.name)

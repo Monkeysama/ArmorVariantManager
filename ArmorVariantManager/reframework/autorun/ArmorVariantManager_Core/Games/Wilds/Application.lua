@@ -1,3 +1,4 @@
+local ShapeGroups = require("ArmorVariantManager_Core.Presets.ShapeGroups")
 local Processor = require("ArmorVariantManager_Core.Runtime.Processor")
 local PresetPalette = require("ArmorVariantManager_Core.Presets.Palette")
 local MaterialProfiles = require("ArmorVariantManager_Core.Runtime.MaterialProfiles")
@@ -19,6 +20,13 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
     end
     app.is_weapon_id, app.weapon_id = is_weapon_id, equipment.weapon_id
     function app.player_handle() return nil end
+    function app.shape_duration(_, context)
+        local duration = context.shape_duration
+        context.shape_duration = nil
+        if duration ~= nil then return duration end
+        local settings = dissolve and dissolve.ui_settings and dissolve.ui_settings()
+        return settings and settings.duration or 0
+    end
     function app.notice_group(group)
         if dissolve and dissolve.notice_group then dissolve.notice_group(group,runtime) end
     end
@@ -27,6 +35,9 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
     function app.capture(config, group_name, id, weapon, contains, selected)
         local character = runtime.actors.local_player()
         if not character then return nil end
+        if not weapon and group_name ~= "" and ShapeGroups.shape_only(config.groups and config.groups[group_name]) then
+            return {_empty=true}
+        end
         type_mesh = type_mesh or sdk.find_type_definition("via.render.Mesh")
         if not type_mesh then return nil end
         local data = runtime.capture(character, config, group_name, appearance.overrides[id], is_weapon_id(id), contains)
@@ -103,17 +114,21 @@ function Application.new(runtime, appearance, session, rules, is_weapon_id, diss
 
     function app.select(id, config, group, preset)
         if not id or not appearance.select(id, config, group, preset) then return false end
-        resume_mdf_edits(id)
-        app.refresh(id)
+        local owner = group ~= "" and config.groups and config.groups[group]
+        if not (owner and not is_weapon_id(id) and ShapeGroups.shape_only(owner)) then
+            resume_mdf_edits(id)
+            app.refresh(id)
+        end
         return true
     end
 
     -- 保存失败保留手动外观；仅持久化时不重建默认值或清除规则状态。
     function app.save(id, config, preserve)
         if not id then return end
-        if not preserve then rules.refresh_config_rules(config) end
         local saved, reason = session.save(id, config)
         if not saved then return false, reason end
+        -- 纯形态组保存和删除会改变条件目标是否存在，保留手动外观时也要更新摘要。
+        rules.refresh_config_rules(config)
         if preserve then return true end
         appearance.end_material_preview(id)
         appearance.overrides[id], appearance.groups[id] = nil, nil

@@ -60,7 +60,7 @@ watch(scaleWithPanel, (enabled, _, onCleanup) => {
   onCleanup(() => observer.disconnect());
 });
 const disabled = computed(() => busy.value || !snapshot.value?.bodyId);
-const backupWarning = computed(() => !!snapshot.value?.bodyId && snapshot.value.backupPending);
+const backupWarning = computed(() => !!snapshot.value?.bodyId && !snapshot.value.selectionMode && snapshot.value.backupPending);
 const previewOpen = computed(() => snapshot.value?.game === 'Wilds' && snapshot.value.preview?.enabled === true);
 const previewIntent = shallowRef<boolean | null>(null);
 async function setPreview(value: unknown) {
@@ -69,7 +69,12 @@ async function setPreview(value: unknown) {
   finally { previewIntent.value = null; }
 }
 watch(() => snapshot.value?.selectionMode, selecting => {
-  if (selecting) { setPaletteMode(false); tab.value = 'parts'; }
+  if (selecting) {
+    setPaletteMode(false);
+    tab.value = 'parts';
+    restoreConfirmation.value = false;
+    mdfRestoreTarget.value = null;
+  }
 });
 const paletteTarget = shallowRef<PaletteTarget | null>(null);
 const showCatalog = computed(() => tab.value === 'parts' && !paletteTarget.value);
@@ -155,7 +160,7 @@ async function restoreMdf() {
         </div><span class="equipment-id">{{ snapshot?.bodyId || '—' }}</span>
         <div v-if="snapshot?.game === 'Wilds'" class="view-options">
           <ElCheckbox v-if="snapshot.preview" :model-value="previewIntent ?? previewOpen" :disabled="busy" @change="setPreview">{{ t('preview') }}</ElCheckbox>
-          <ElCheckbox v-if="paletteAvailable" :model-value="paletteMode" :disabled="busy" @change="setPaletteMode">{{ t('paletteMode') }}</ElCheckbox>
+          <ElCheckbox v-if="paletteAvailable" :model-value="paletteMode" :disabled="busy || snapshot.selectionMode" @change="setPaletteMode">{{ t('paletteMode') }}</ElCheckbox>
         </div>
       </div>
       <div id="file-tools" class="file-tools"></div><div class="avm-body">
@@ -176,7 +181,7 @@ async function restoreMdf() {
         <div class="workspace" :class="{ 'detail-workspace': tab !== 'parts', 'palette-workspace': paletteTarget }">
           <CatalogPane :active="showCatalog" :snapshot="snapshot" :busy="busy" :perform="perform" :load-imports="loadImports" :t="t" @notice="notice = $event" />
           <Teleport to="#file-tools">
-            <ElButton v-for="path in mdfBackups" :key="path" class="mdf-restore-button" :disabled="disabled || snapshot.suspended"
+            <ElButton v-for="path in mdfBackups" :key="path" class="mdf-restore-button" :disabled="disabled || snapshot.suspended || snapshot.selectionMode"
               :aria-expanded="mdfRestoreTarget?.path === path" @click="openMdfRestore(path)">
               {{ t('mdfRestore') }}<template v-if="mdfBackups.length > 1"> · {{ path.slice(path.lastIndexOf('/') + 1) }}</template>
             </ElButton>
@@ -190,7 +195,7 @@ async function restoreMdf() {
             </div>
           </Teleport>
           <div class="detail-column"><nav class="footer-tabs" :aria-label="t('title')">
-          <button v-for="item in (['parts', 'conditions', 'settings', 'help'] as const)" :key="item" :aria-current="tab === item ? 'page' : undefined" @click="tab = item">{{ t(item) }}</button>
+          <button v-for="item in (['parts', 'conditions', 'settings', 'help'] as const)" :key="item" :disabled="snapshot.selectionMode && !snapshot.weapon && (item === 'conditions' || item === 'settings')" :aria-current="tab === item ? 'page' : undefined" @click="tab = item">{{ t(item) }}</button>
         </nav><MaterialsPane :preview-shape="previewShape" v-show="tab === 'parts'" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t"
           :palette-mode="paletteMode" :can-tune="paletteMode && paletteReady" :tuning="paletteTarget" @tune="tuneMaterial" />
         <ConditionsPane v-show="tab === 'conditions'" :key="snapshot.bodyId" :world-theme="worldTheme" :conditions="snapshot.conditions" :busy="busy" :perform="perform" :t="t" />

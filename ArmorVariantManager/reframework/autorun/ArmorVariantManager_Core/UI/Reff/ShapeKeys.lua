@@ -28,7 +28,7 @@ function ReffShapeKeys.new(deps)
         end
         result.rows = armor and ShapeKeys.editor_rows(view.groups, result.presets[context.selected] or {}) or {}
         if deps.members and armor and owner then
-            local panel = deps.members.panel(context.config,context,context.selected,view)
+            local panel = deps.members.panel(context.config,context,context.selected,view, deps.layout and deps.layout(context.config))
             for key,value in pairs(panel) do result[key]=value end
             result.channelError=view.channelError
         end

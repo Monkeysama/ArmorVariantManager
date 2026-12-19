@@ -122,8 +122,10 @@ app = require("ArmorVariantManager_Core.App").new({
 })
 app.height = require(game.prefix .. "HeightEditor").new(app)
 app.shape_keys = require("ArmorVariantManager_Core.Runtime.ShapeKeyLink").new({
-    channels=not game.wilds and require(game.prefix .. "ShapeChannels"),
-    legacy=not game.wilds and require(game.prefix .. "LegacyShapeKeys"),
+    game=game.wilds and "mhwilds" or "mhrise",
+    target=game.wilds and require(game.prefix .. "ShapeTarget").new(runtime, T),
+    channels=require("ArmorVariantManager_Core.Runtime.ShapeChannels"),
+    legacy=require("ArmorVariantManager_Core.Runtime.LegacyShapeKeys"),
 })
 if game.wilds then
     app.portrait, app.preview = require(game.prefix .. "Portrait").connect(global_config, {
@@ -140,7 +142,7 @@ local draw = require("ArmorVariantManager_Core.UI.ImGui.Main").new(app)
 runtime.install_hooks()
 local scene_reset
 local frame_callbacks = {
-        suspended=not game.wilds and function(suspended)
+        suspended=function(suspended)
             scene_reset = suspended
             if suspended then app.shape_keys.suspend() end
         end,
@@ -155,7 +157,7 @@ local frame_callbacks = {
 re.on_frame(function()
     runtime.tick(frame_callbacks)
     if dissolve and not runtime.is_suspended() then dissolve.update() end
-    if not game.wilds then app.update_preset_hotkeys() end
+    app.update_preset_hotkeys(scene_reset)
     if not scene_reset then app.update_shape_keys() end
 end)
 re.on_script_reset(app.shape_keys.reset)

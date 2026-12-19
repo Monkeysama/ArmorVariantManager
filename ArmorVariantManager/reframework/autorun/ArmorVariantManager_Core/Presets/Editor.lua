@@ -35,14 +35,15 @@ function Editor.write(config, group_name, name, data, persist)
         table.insert(target.preset_order, name)
     end
     target.presets[name] = data
-    if persist(false) then return true end
+    local saved, reason = persist(false)
+    if saved then return true end
     target.presets[name] = previous
     target.presets, target.preset_order = presets, order
     if created then
         config.groups[group_name] = nil
         config.groups = old_groups
     end
-    return false
+    return false, reason
 end
 
 -- 删除仅清理该列表的预设、默认名称和排序；条件目标仍保留原名称。
@@ -58,9 +59,10 @@ function Editor.delete(config, group_name, name, persist)
             if target.preset_order[i] == name then table.remove(target.preset_order, i); break end
         end
     end
-    if persist(false) then return true end
+    local saved, reason = persist(false)
+    if saved then return true end
     target.presets[name], target.default_preset, target.preset_order = preset, default, order
-    return false
+    return false, reason
 end
 
 -- 设置默认值只持久化名称，不能重置其他分组的当前外观。

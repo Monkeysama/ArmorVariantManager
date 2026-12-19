@@ -46,7 +46,11 @@ env.require = function(name)
 end
 local objects = assert(loadfile(root .. "SceneObject.lua", "t", env))().new()
 local function actor(name, body_id)
-    local char = { body_id = body_id }
+    local char = { body_id = body_id, setup = true }
+    function char:call(method)
+        assert(method=="get_IsSetUp")
+        return self.setup
+    end
     local go = { name = name, draw = true }
     char.go = go
     function go:call(method)
@@ -82,7 +86,19 @@ assert(found[local_char] and found[remote] and found[preview] and found[cached] 
 assert(actors.can_transform(local_char) and actors.can_transform(remote))
 assert(not actors.can_transform(preview) and not actors.can_transform(cached) and not actors.can_transform(npc))
 assert(actors.local_player() == preview, "Visible editor preview takes precedence over master")
+assert(not actors.shape_player(), "CharaMake cannot write hunter shape keys")
 preview.go.draw = false
+assert(actors.shape_player()==local_char)
+local_char.setup=false
+assert(not actors.shape_player(), "wait for hunter setup")
+local_char.setup=true
+local_char.go.draw=false
+assert(not actors.shape_player(), "hidden hunter cannot lend its keys to an equipment preview")
+local_char.go.draw=true
+local holder=master
+master=nil
+assert(not actors.shape_player(), "never substitute an instanced teammate")
+master=holder
 assert(actors.local_player() == local_char)
 remote.go.draw = false
 found = members(actors.all())
@@ -98,6 +114,7 @@ assert(actors.local_player() == local_char)
 master = nil
 now = now + 0.2
 assert(actors.local_player() == local_char, "Brief player disappearance keeps UI selection")
+assert(not actors.shape_player(), "UI grace must not renew an external channel")
 
 -- 新场景隔离旧扫描结果，清理回调只由 guard.update 执行。
 actors.guard:begin_transition(false)

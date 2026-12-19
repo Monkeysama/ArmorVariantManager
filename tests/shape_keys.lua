@@ -273,71 +273,26 @@ for _, game in ipairs({"Wilds", "Rise"}) do
 
     app.session.pending = function() return false end
     app.height = nil
-    local draw = require("ArmorVariantManager_Core.UI.ImGui.Presets").new(app, {})
+    local form = {new_group_name="", new_preset_name="", auto_find_log=""}
+    local draw = require("ArmorVariantManager_Core.UI.ImGui.Presets").new(app, form)
     app.workspace.state.presets, app.workspace.state.preset_index = {"Plain"}, 1
     local sks = fake_sks()
     app.shape_keys = ShapeKeyLink.new({api=function() return sks end})
     local previous_imgui = imgui
-    local choice, shown, ui_error, binding, choose_group
+    local recorded = {}
     imgui = setmetatable({
+        text_colored=function(text) assert(not text:match("^UI Error"), text) end,
         begin_table=function() return true end,
-        text=function(message)
-            if message:find("^sks_binding ") then binding = message end
-        end,
-        text_colored=function(message) ui_error = message end,
         combo=function(label, index, labels)
-            if label == "##sks_option" then
-                shown = labels[index]
-                return choice ~= nil, choice or index
-            end
-            if label == "##group_selector" and choose_group then
-                for i, name in ipairs(labels) do
-                    if name == choose_group then choose_group = nil; return true, i end
-                end
-                error("missing group row " .. choose_group)
-            end
+            assert(label ~= "##sks_option", "retired legacy option editor")
+            if label == "##group_selector" then recorded = labels end
             return false, index
         end,
     }, {__index=function() return function() end end})
-    local panel
-    if game == "Rise" then
-        local recorded, combo = {}, imgui.combo
-        imgui.combo = function(label, index, labels)
-            if label == "##group_selector" then recorded = labels end
-            return combo(label, index, labels)
-        end
-        draw(body)
-        S.equal(recorded, {"main_list"}, "Rise does not append SKS groups to the selector")
-        panel = require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys").new(app)
-        imgui.checkbox = function(label, checked) return label == "sks_panel" and not checked, checked end
-        imgui.tree_node = function(label) return label == "sks_link" or label == "Hair" or label == "Removed" end
-        draw = panel.panel
-    else
-        choose_group = "Hair [SKS]"
-    end
     draw(body)
-    assert(not choose_group and app.workspace.state.group == "" and app.workspace.state.preset_index == 1)
-    if not panel then
-        choice = 4; draw(body)
-        assert(cfg.presets.Plain.sks.Hair == "Long" and shown == "sks_inherit"
-            and binding == "sks_binding main_list / Plain")
-        fail = true
-        choice = 2; draw(body)
-        assert(cfg.presets.Plain.sks.Hair == "Long" and shown == "Long" and ui_error == "sks_save_failed")
-        fail = false
-        draw(body); assert(cfg.presets.Plain.sks.Hair == 0)
-        choice = 1; draw(body); assert(cfg.presets.Plain.sks == nil)
-        choose_group, choice = game == "Wilds" and "main_list" or nil, nil
-        draw(body)
-        assert(app.workspace.state.presets[app.workspace.state.preset_index] == "Plain")
-        cfg.presets.Plain.sks = {Removed="Old"}
-        app.shape_keys = {available=function() return false end, view=function() return {available=false, groups={}} end}
-        choose_group = game == "Wilds" and "Removed [SKS]" or nil; draw(body)
-        choice = 1
-        draw(body)
-        assert(shown == "Old · sks_missing_option" and cfg.presets.Plain.sks == nil)
-    else
-        assert(not shown and not cfg.presets.Plain.sks,"Rise no longer edits legacy combinations")
+    S.equal(recorded, {"main_list"}, game.." uses only AVM groups in the selector")
+    do
+        local panel = require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys").new(app)
         app.shape_keys={view=function() return {available=false,groups={}} end}
         local state=app.workspace.state
         state.body_id=body
@@ -356,9 +311,33 @@ for _, game in ipairs({"Wilds", "Rise"}) do
         assert(panel.panel(body) and state.pending_shapes.Length)
         app.shape_keys={view=function() return {available=false,groups={}} end}
         imgui.checkbox = function(_, value) return false, value end
-        assert(app.create_new_group("Face",body))
-        state.group, state.presets = "Face", {}
+        local function click(label)
+            imgui.button = function(id) return label == id end
+            draw(body)
+        end
+        form.new_group_name="Face"
+        fail=true
+        click("confirm_creation##gconfirm")
+        assert(state.selecting and form.member_error and state.pending_shapes.Length and not cfg.groups.Face)
+        fail=false
+        click("confirm_creation##gconfirm")
+        assert(state.group=="Face" and not state.selecting and not form.member_error)
         assert(panel.panel(body), "pure group opens with no selected preset and SKS missing")
+        local before=S.copy(cfg)
+        click("sks_edit")
+        assert(state.selecting and state.pending_shapes.Length)
+        click("sks_remove##member1")
+        assert(not state.pending_shapes.Length)
+        click("cancel##gcancel")
+        S.equal(cfg,before,"ImGui cancel keeps unavailable shape members")
+        click("sks_edit")
+        state.pending["1"]={cloth=true}
+        click("sks_apply_members##gconfirm")
+        assert(not state.selecting and cfg.groups.Face.mask["1"].cloth and cfg.groups.Face.sks_members.Length)
+        click("sks_edit")
+        click("sks_remove##member2")
+        click("sks_apply_members##gconfirm")
+        assert(not state.selecting and not next(cfg.groups.Face.sks_members) and not panel.panel(body))
         state.group = ""
         assert(not panel.panel(body))
         state.weapon = true

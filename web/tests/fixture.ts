@@ -223,24 +223,27 @@ function snapshot(materialEditing = false) {
       { name: 'Coat', available: true, options: ['Open', 'Closed'], option: values.get('Coat') },
       ...(values.has('旧版键组') ? [{ name: '旧版键组', available: false, options: [], option: values.get('旧版键组') }] : []),
     ] };
-    if (state.game === 'Rise') {
+    {
+      const wilds = state.game === 'Wilds';
+      const face = wilds ? 'Player_Face_Hunter' : 'f_wst279';
+      const body = wilds ? 'ch03_001_0002' : 'f_body279';
       const owned = members.get(state.group);
       value.shapeKeys.editingGroup = editingGroup;
       value.shapeKeys.shapeOnly = !state.selectionMode && shapeOnlyGroups.has(state.group);
       value.shapeKeys.hasChannels = state.selectionMode || !owned || !!owned.keys.length;
       value.shapeKeys.sources = [{group:'',preset:'日常'}];
       value.shapeKeys.channels = [
-        { name: 'eye_close_L', label: '左眼：闭眼', parts: ['f_wst279'], value: .7, expression: true },
-        { name: 'eye_close_R', label: '右眼：闭眼', parts: ['f_wst279'], value: .44, expression: true },
-        { name: 'mouth_a', label: '嘴型：a', parts: ['f_wst279'], value: .05, expression: true },
-        { name: 'option_morph_narrow', label: '脸型收窄', category: 'face' as const, parts: ['f_wst279'], value: .4 },
-        { name: 'option_jaw_short', label: '短下巴', category: 'face' as const, parts: ['f_wst279', 'f_body279'], value: .28 },
-        { name: 'option_cheek_pout_L', parts: ['f_wst279'], value: .1 },
-        { name: 'option_cheek_pout_R', parts: ['f_wst279'], value: .1 },
-        { name: 'option_nose_up', parts: ['f_wst279'], value: 0 },
+        { name: 'eye_close_L', label: '左眼：闭眼', parts: [face], value: .7, expression: true },
+        { name: 'eye_close_R', label: '右眼：闭眼', parts: [face], value: .44, expression: true },
+        { name: 'mouth_a', label: '嘴型：a', parts: [face], value: .05, expression: true },
+        { name: 'option_morph_narrow', label: '脸型收窄', category: 'face' as const, parts: [face], value: .4 },
+        { name: 'option_jaw_short', label: '短下巴', category: 'face' as const, parts: [face, body], value: .28 },
+        { name: 'option_cheek_pout_L', parts: [face], value: .1 },
+        { name: 'option_cheek_pout_R', parts: [face], value: .1 },
+        { name: 'option_nose_up', parts: [face], value: 0 },
 
-        { name: 'Corset', label: '束腰', category: 'clothing' as const, parts: ['f_body279'], value: .3 },
-        { name: 'Cape', parts: ['f_body279'], value: .22, blocked: 'OtherMod' },
+        { name: 'Corset', label: '束腰', category: 'clothing' as const, parts: wilds ? [body,'ch03_001_0005'] : [body], value: .3 },
+        { name: 'Cape', parts: [body], value: .22, blocked: 'OtherMod' },
       ].filter(row => state.selectionMode || !owned || owned.keys.includes(row.name)).map(row => ({
         ...row, saved: freeValues.get(freeId(row.name)), selected: stagedKeys.has(row.name),
         owner: !state.selectionGlobal ? [...members].find(([group, entry]) =>
@@ -499,10 +502,10 @@ function applyCondition(request: ConditionAction) {
       if (!state.selectionMode) throw new Error('请先进入选择分组材质模式');
       const name = String(params.name);
       if (!Object.values(state.pending).some(part => Object.values(part).some(Boolean))) {
-        if (state.game !== 'Rise' || state.weapon || !stagedKeys.size) throw new Error('请选择成员');
+        if (state.weapon || !stagedKeys.size) throw new Error('请选择成员');
         shapeOnlyGroups.add(name);
       } else shapeOnlyGroups.delete(name);
-      if (state.game === 'Rise' && !state.weapon) members.set(name, {materials: state.pending, keys: [...stagedKeys]});
+      if (!state.weapon) members.set(name, {materials: state.pending, keys: [...stagedKeys]});
       if (!editingGroup) {
         state.groups.push({ name, label: name, global: !!params.global });
         state.selectedPreset = '';

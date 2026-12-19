@@ -1,7 +1,8 @@
 local Workspace = {}
 
 function Workspace.new(game, backend, config_session, GameConfig)
-    local ShapeGroups = not game.wilds and require(game.prefix .. "ShapeGroups")
+    local ordered_groups = require("ArmorVariantManager_Core.Presets.ShapeKeys").ordered_groups
+    local ShapeGroups = require("ArmorVariantManager_Core.Presets.ShapeGroups")
     local copy = require("ArmorVariantManager_Core.Presets.Compose").copy
     local PresetGroups = require("ArmorVariantManager_Core.Presets.Groups")
     local runtime, appearance = backend.runtime, backend.appearance
@@ -105,31 +106,12 @@ function Workspace.new(game, backend, config_session, GameConfig)
 
     -- 辅助函数：更新分组名称列表 (用于 UI)
     function workspace.update_group_names_list()
-        state.groups = {}
-        if workspace.config.groups then
-            -- 优先按 group_order 排序，fallback 按字母排序
-            if workspace.config.group_order and #workspace.config.group_order > 0 then
-                local added = {}
-                for _, name in ipairs(workspace.config.group_order) do
-                    if workspace.config.groups[name] then
-                        table.insert(state.groups, name)
-                        added[name] = true
-                    end
-                end
-                for name, _ in pairs(workspace.config.groups) do
-                    if not added[name] then
-                        table.insert(state.groups, name)
-                    end
-                end
-            else
-                for name, _ in pairs(workspace.config.groups) do
-                    table.insert(state.groups, name)
-                end
-                table.sort(state.groups)
-            end
+        -- 旧文件可能缺少部分排序条目。与运行时的同层优先级使用同一顺序。
+        state.groups = ordered_groups(workspace.config)
+        state.group_index = 1
+        for index, name in ipairs(state.groups) do
+            if name == state.group then state.group_index = index+1; break end
         end
-        if #state.groups == 0 then state.group_index = 1
-        elseif state.group_index > #state.groups then state.group_index = 1 end
     end
     function workspace.get_material_group_owner(part_index, mat_name)
         return PresetGroups.owner(workspace.config, part_index, mat_name)
@@ -139,7 +121,7 @@ function Workspace.new(game, backend, config_session, GameConfig)
         local owner
         if editing then
             owner = (workspace.config.groups or {})[editing]
-            if not enabled or not ShapeGroups or state.weapon or state.group ~= editing or not owner then return false end
+            if not enabled or state.weapon or state.group ~= editing or not owner then return false end
         end
         state.selecting, state.selection_global = enabled, owner and owner.is_global == true or false
         state.pending, state.pending_shapes = owner and copy(owner.mask or {}) or {}, owner and ShapeGroups.members(owner) or {}
@@ -148,7 +130,7 @@ function Workspace.new(game, backend, config_session, GameConfig)
     end
 
     function workspace.pick_shape(key, enabled, view)
-        if not ShapeGroups or not state.selecting or state.weapon or type(enabled) ~= "boolean"
+        if not state.selecting or state.weapon or type(enabled) ~= "boolean"
             or type(key) ~= "string" or key == "" then return false end
         if enabled then
             local owner = ShapeGroups.owners(workspace.config)[key]
@@ -166,7 +148,7 @@ function Workspace.new(game, backend, config_session, GameConfig)
     function workspace.set_selection_global(enabled)
         if state.editing_group then return end
         state.selection_global = enabled
-        if ShapeGroups and not state.weapon and not enabled then
+        if not state.weapon and not enabled then
             for key in pairs(ShapeGroups.owners(workspace.config)) do state.pending_shapes[key]=nil end
         end
         if enabled then return end

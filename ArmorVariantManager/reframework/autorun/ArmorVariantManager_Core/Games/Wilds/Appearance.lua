@@ -1,3 +1,4 @@
+local ShapeGroups = require("ArmorVariantManager_Core.Presets.ShapeGroups")
 local Defaults = require("ArmorVariantManager_Core.Presets.Defaults")
 local Selection = require("ArmorVariantManager_Core.Presets.Selection")
 local Visibility = require("ArmorVariantManager_Core.Presets.Visibility")
@@ -86,7 +87,10 @@ function Appearance.new(deps)
         -- 防具的溶解过渡由引起切换的规则决定；首次应用不溶解。
         if deps.dissolve and slot == "armor" then
             if first_apply then deps.dissolve.reset_character(tostring(character), rules, config)
-            elseif changed or not rules then deps.dissolve.rules_changed(tostring(character), rules, config) end
+            elseif changed or not rules then
+                local duration = deps.dissolve.rules_changed(tostring(character), rules, config)
+                if duration ~= nil then context.shape_duration = duration end
+            end
         end
         local selected, rebuild = Selection.resolve_groups(config, app.groups[id], targets, all_targets)
         if rebuild then
@@ -100,6 +104,7 @@ function Appearance.new(deps)
         if context.preview_originals then result = Presets.merge(context.preview_originals, result) end
         if context.material_preview then result = Presets.merge(result, context.material_preview) end
         context.groups, context.targets, context.overrides = selected, targets, result
+        context.targeted_groups = all_targets
         app.height.set_runtime(character, config, result and result.ground_clipping_fix)
         return result, changed or first_apply, first_apply
     end
@@ -109,6 +114,18 @@ function Appearance.new(deps)
         local owner = group == "" and config or config.groups and config.groups[group]
         local data = owner and owner.presets and owner.presets[preset]
         if not data then return false end
+        if group ~= "" and not deps.is_weapon_id(id) and ShapeGroups.shape_only(owner) then
+            -- 纯形态全局组也不能重建显隐，避免清掉手动开关和调色预览。
+            app.groups[id] = app.groups[id] or {}
+            app.groups[id][group] = preset
+            -- 快捷键在本帧角色处理之后触发。同步猎人的有效分组，保留条件覆盖。
+            local character = deps.local_player and deps.local_player()
+            local context = character and app.state:peek(tostring(character), "armor", id, config)
+            if context then
+                context.groups = Selection.resolve_groups(config, app.groups[id], context.targets, context.targeted_groups)
+            end
+            return true
+        end
         app.end_material_preview(id)
         local previous_height = app.overrides[id] and app.overrides[id].ground_clipping_fix
         local selected = app.groups[id] or {}

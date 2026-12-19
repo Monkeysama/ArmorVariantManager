@@ -13,8 +13,9 @@ return {
                 title = "2. 预设",
                 paragraphs = {
                     "在材质列表中勾选好想要显示的效果，在创建新预设处输入名称，点击保存为新预设即可创建一个预设。",
-                    "形态键联动只用于本地猎人的防具。先在 ShapeKeySystem 中创建或加载键组，再选中已保存的防具预设。《崛起》从形态键面板打开 SKS 键组，也可不选材质创建纯形态键分组。《荒野》从分组列表底部打开带 SKS 标记的键组。选择选项即可保存绑定。选“不指定”移除绑定，选“关闭键组”让该预设停用这组形态键。",
-                    "《崛起》使用 SKS 1.12.0 时，AVM 临时控制组内形态键，SKS 面板仍显示原来的选择。解除后恢复当前捏脸设置。缺键、通道冲突或表情驱动键会暂停整组联动。"
+                    "本地猎人的防具可在新增分组或编辑成员时，跨网格显隐和形态键两页勾选。确认前只改清单。确认移出会清除此组工作值和所有预设里的对应记录。纯形态键组直接进入自由调节。",
+                    "例如给上衣组勾选外套和 Corset。显示外套、设为 0.8，保存为收腰。隐藏外套、设为 0，保存为宽松。0 仍会接管，归还才让出控制。切换预设前请先保存要保留的调节。可绑定 Ctrl+F1 至 Ctrl+F12。",
+                    "ShapeKeySystem（SKS）负责驱动。同名键的各部位共用权重。普通组独占形态键，全局组优先。新外观只需分享差管防具 JSON，旧组合仍需原 SKS 配置。缺少 SKS 时仍能使用显隐。荒野中请让 SKS 选中本地猎人。"
                 }
             },
             {
@@ -83,8 +84,9 @@ return {
                     title = "2. Presets",
                     paragraphs = {
                         "Select the materials you want to show in the material list, enter a name in Create New Preset, and click Save to create a preset.",
-                        "Shape key bindings apply only to the local hunter's armor. Create or load a group in ShapeKeySystem, then select a saved armor preset. In Rise open SKS groups in the shape key panel. Leave materials unchecked to create a shape-only group. In Wilds open an SKS group at the bottom of the group list. Choosing an option saves the binding. No override removes it. Turn group off disables the group while the preset is active.",
-                        "In Rise with SKS 1.12.0, AVM temporarily controls the keys. The SKS panel keeps showing its own selection. Removing the binding restores the current sculpt settings. Missing keys, channel conflicts or expression keys suspend the affected group."
+                        "When creating or editing a local hunter armor group, select members on the visibility and shape key tabs. Only confirmation changes the group. Removing a member clears its working value and all saved values in this group. Shape-only groups open directly in the editor.",
+                        "For example, group a coat and Corset. Show the coat and set Corset to 0.8, then save as Tight. Hide the coat and set Corset to 0, then save as Loose. Zero keeps control. Release to give it back. Save edits before changing presets. Optional shortcuts run from Ctrl+F1 to Ctrl+F12.",
+                        "ShapeKeySystem (SKS) drives the keys. Parts with the same key share a weight. Normal groups own their keys and global groups take priority. Share the AVM armor JSON for new looks. Legacy group options still need the original SKS configuration. Visibility works without SKS. In Wilds, select your hunter in SKS."
                     }
                 },
                 {

@@ -49,7 +49,7 @@ function Groups.create(config, name, selections, is_global, selected_only, allow
             end
         end
     end
-    -- 仅崛起防具允许无材质建组。勾选后又取消的条目也不能移除主预设里的材质。
+    -- 仅防具允许无材质建组。勾选后又取消的条目也不能移除主预设里的材质。
     local shape_only = allow_shape_only and not checked
     if not has_selection and not shape_only then return false end
     if not config.groups then config.groups = {} end

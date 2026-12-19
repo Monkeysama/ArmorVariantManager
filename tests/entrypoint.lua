@@ -17,7 +17,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         if name:match("^ArmorVariantManager") then package.loaded[name] = nil end
     end
     local frames, draws, resets, errors, imports = {}, {}, {}, {}, {}
-    local check_palette_reset, change_scene, render_update
+    local check_palette_reset, change_scene, render_update, no_hunter, unfocused
     local expected_errors = 0
     local action, writes, applied, captures = nil, {}, {}, 0
     local native_file_index = 1
@@ -85,7 +85,8 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             return {new=function(_,callbacks)
                 local entry={obj=object,player=player,is_local=true,name="Hunter",index=1}
                 local runtime={
-                    actors={local_player=function() return object end,all=function() return {object} end,
+                    actors={local_player=function() return object end,
+                        shape_player=game=="mhwilds" and function() if not no_hunter then return object end end or nil,all=function() return {object} end,
                         get=function() return {entries={entry},local_entry=entry} end,can_transform=function() return false end},
                     equipment={body_id=function() body_id_reads=body_id_reads+1; return "armor" end,weapon_id=function() return weapon_id end,
                         weapons=function() return {} end,clear=function() end},
@@ -147,7 +148,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
     _G.reframework = {get_game_name=function() return game end}
     _G.sdk = {find_type_definition=function(name)
             if name=="via.Application" then return {get_method=function(_,method)
-                return {call=function() if method=="get_HasFocus" then return true end end}
+                return {call=function() if method=="get_HasFocus" then return not unfocused end end}
             end} end
             if name == "via.Component" or name == "via.GameObject" or name == "via.Scene" or name == "app.HunterCharacter" then return {get_method=function()
                 return {call=function(_,object) return object end}
@@ -754,7 +755,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             send("preset",{name="Linked"})
             frames[1]()
             assert(picks.Hair=="Long","the local hunter's active preset reaches SKS")
-            if game=="mhrise" then
+            do
                 picks, change_scene={}, true
                 local reads=body_id_reads
                 frames[1]()
@@ -770,9 +771,9 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks==nil)
             _G.ShapeKeySystemAPI = nil
             assert(not snapshot().shapeKeys.available)
-            -- SKS 1.12 在 AVM 启动之后才发布，宿主此时已还原 package.path。
+            -- SKS 1.12 / 1.15 在 AVM 启动之后才发布，宿主此时已还原 package.path。
             local lease
-            local old = {version="1.0",plugin_version="1.12.0",
+            local old = {version="1.0",plugin_version=game=="mhrise" and "1.12.0" or "1.15.0",
                 channels=function() return {{name="Length",parts={"Cape","Coat"}}} end,
                 get=function() return lease or 0.1, lease and "external:ArmorVariantManager" or "sculpt" end,
                 set=function(owner,name,value,opts)
@@ -784,11 +785,11 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                     lease=nil; return true
                 end}
             local module="ShapeKeySystem_Core.API"
-            package.loaded[module]={public=old,adapter={id="mhrise"},state={sculpt={rev=1,
+            package.loaded[module]={public=old,adapter={id=game},state={sculpt={rev=1,
                 keys={{name="Length",default=0.1,owner="self"}},
                 key_groups={{name="Hair",value=0,options={{name="Long",keys={{name="Length",value=0.75}}}}}}}}}
             _G.ShapeKeySystemAPI=old
-            if game=="mhrise" then
+            do
                 current=send("shape-key",{preset="Linked",group="",keyGroup="Hair",option="Long"})
                 assert(current.shapeKeys.available and current.shapeKeys.groups[1].options[1]=="Long")
                 frames[1]()
@@ -838,7 +839,10 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 assert(current.shapeKeys.channels[1].selected)
                 current=send("create-group",{name="Face",global=false})
                 assert(current.group=="Face" and current.shapeKeys.shapeOnly and #current.presets==0)
+                local previous_captures=captures
                 current=send("save",{name="Expression"})
+                assert(previous_captures==captures, "pure presets must not query a mesh")
+                for _, section in ipairs(current.settings.sections) do assert(section.id~="ground_clipping") end
                 assert(current.selectedPreset=="Expression" and current.shapeKeys.shapeOnly)
                 send("shape-key",{preset="Expression",group="Face",keyGroup="Hair",option="Long"})
                 send("shape-value",{preset="Expression",group="Face",name="Length",value=0.28})
@@ -922,6 +926,49 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 frames[1](); assert(lease==.8 and snapshot().selectedPreset=="Tight")
                 send("preset",{name="Loose"})
                 frames[1](); assert(lease==0,"held shortcut must not fire twice")
+                if game=="mhwilds" then
+                    assert(snapshot().presets[3].hotkey==3)
+                    local down=false
+                    reframework.is_key_down=function(_,code) return down and (code==0x11 or code==0x72) end
+                    local function edge()
+                        down=false; frames[1]()
+                        down=true; frames[1]()
+                    end
+                    unfocused=true; edge(); unfocused=false; frames[1]()
+                    assert(lease==0 and snapshot().selectedPreset=="Loose","background keys are consumed")
+                    no_hunter=true; edge(); assert(lease==nil)
+                    no_hunter=false; frames[1](); assert(lease==0)
+                    down=false; frames[1]()
+                    change_scene=true; down=true; frames[1](); assert(lease==nil)
+                    frames[1](); assert(lease==0,"no held shortcut after a scene reset")
+                    send("edit-members",{group="Face"})
+                    local before_writes=#writes
+                    edge()
+                    assert(lease==0 and not pcall(send,"preset",{name="Tight"}))
+                    assert(not pcall(send,"mesh",{part=0,enabled=false}))
+                    assert(not pcall(send,"material",{part=0,name="metal",enabled=true}))
+                    assert(not pcall(send,"shape-preview",{preset="Loose",group="Face",name="Length",value=.2}))
+                    assert(not pcall(send,"material-param",{part=0,group="Face",preset="Loose",material="metal",param="Rough",value=.9}))
+                    assert(not pcall(send,"material-mdf-restore",{materialEditing=true,path="not-used"}))
+                    assert(not snapshot().materialEditing and #writes==before_writes)
+                    send("selection",{enabled=false})
+                    frames[1](); assert(lease==0)
+                    write_failed=true
+                    assert(not pcall(send,"preset-key",{group="Face",name="Tight",key=9}))
+                    assert(not pcall(send,"shape-value",{preset="Loose",group="Face",name="Length",value=.33}))
+                    write_failed=false
+                    assert(data[path].groups.Face.preset_hotkeys.Tight==3)
+                    frames[1](); assert(lease==0)
+                    edge(); assert(lease==.8 and snapshot().selectedPreset=="Tight")
+                    send("default",{name="Tight"})
+                    assert(data[path].groups.Face.default_preset=="Tight")
+                    send("shape-tools",{group="Face",preset="Tight",op="copy",sourceGroup="Face",sourcePreset="Loose"})
+                    frames[1](); assert(lease==0 and data[path].groups.Face.presets.Tight.sks_values.Length==.8)
+                    send("shape-tools",{group="Face",preset="Tight",op="reset"})
+                    frames[1](); assert(lease==.75)
+                    send("preset",{name="Tight"})
+                    frames[1](); assert(lease==.8)
+                end
                 reframework.is_key_down=nil
                 send("edit-members",{group="Face"})
                 send("remove-member",{group="Face",part="0",name="metal"})
@@ -930,12 +977,10 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 send("preset",{name="Expression"})
                 frames[1](); assert(lease==.28)
                 send("group",{name=""})
-            else
-                assert(not snapshot().shapeKeys.available,"Wilds never enables the Rise compatibility path")
             end
             _G.ShapeKeySystemAPI, package.loaded[module]=nil,nil
             frames[1](); assert(lease==nil)
-            if game=="mhrise" then
+            do
                 assert(not snapshot().shapeKeys.available and snapshot().shapeKeys.presets.Linked.Hair=="Long")
                 current=send("group",{name="Face"})
                 assert(current.shapeKeys.shapeOnly and not current.shapeKeys.available)
@@ -943,6 +988,17 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 assert(current.shapeKeys.rows[1].name=="Hair" and not current.shapeKeys.rows[1].available)
                 current=send("shape-key",{preset="Expression",group="Face",keyGroup="Hair"})
                 assert(#current.shapeKeys.rows==0)
+                if game=="mhwilds" then
+                    current=send("edit-members",{group="Face"})
+                    assert(current.shapeKeys.channels[1].problem=="missing" and current.shapeKeys.channels[1].selected)
+                    send("select-material",{part=0,name="metal",enabled=true})
+                    send("select-shape",{group="Face",name="Length",enabled=false})
+                    current=send("create-group",{name="Face",editing="Face",global=false})
+                    assert(not current.shapeKeys.hasChannels and not current.shapeKeys.shapeOnly)
+                    for _, saved in pairs(data["ArmorVariantManager/armor.json"].groups.Face.presets) do
+                        assert(not saved.sks_values, "inactive and hotkey targets cannot restore a removed key")
+                    end
+                end
                 send("delete-group",{name="Face"})
                 send("group",{name=""})
                 send("shape-key",{preset="Linked",group="",keyGroup="Hair"})

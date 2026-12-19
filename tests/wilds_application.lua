@@ -49,6 +49,7 @@ primary.dead=nil
 local draft, groups = appearance.overrides.armor, appearance.groups.armor
 fail=true
 assert(not app.save("armor",config,false))
+assert(refreshed==0, "a rejected edit must not change the condition summary")
 assert(appearance.overrides.armor==draft and appearance.groups.armor==groups and cleared==0)
 fail=false
 assert(app.save("armor",config,true))

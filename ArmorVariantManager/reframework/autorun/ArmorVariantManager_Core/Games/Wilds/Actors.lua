@@ -336,7 +336,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
     end
 
     -- 辅助函数：获取本地玩家角色 (Character)
-    local function get_local_player_character()
+    local function get_local_player_character(master_only)
         local char = nil
         local current_time = os.clock()
         -- 变更造型时 MasterPlayer 仍存在，但画面显示的是 CharaMake 的独立预览。
@@ -347,7 +347,10 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
                 local game_obj = safe_get_game_object(data.char, "local_editor_preview")
                 if game_obj then
                     local ok, visible = pcall(function() return game_obj:call("get_Draw") end)
-                    if ok and visible == true then return data.char end
+                    if ok and visible == true then
+                        if master_only then return nil end
+                        return data.char
+                    end
                 end
             end
         end
@@ -358,6 +361,14 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
                 char = master_player:call("get_Character")
                 if char and sdk.is_managed_object(char) then transform_player_characters[tostring(char)] = true end
             end
+        end
+        -- SKS 的外部通道不带角色参数，不能借用菜单模型、远端玩家或上一帧的角色。
+        if master_only then
+            if char and sdk.is_managed_object(char) and char:call("get_IsSetUp") == true then
+                local object = safe_get_game_object(char, "shape_player")
+                if object and object:call("get_Draw") ~= false then return char end
+            end
+            return nil
         end
         -- 2. 如果 PlayerManager 失败，尝试从缓存的角色列表中获取 (主菜单/过场)
         if not char then
@@ -400,6 +411,11 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         tick = tick_scanner,
         all = get_all_characters,
         local_player = get_local_player_character,
+        shape_player = function()
+            if runtime_guard.suspended then return nil end
+            local ok, player = pcall(get_local_player_character, true)
+            if ok then return player end
+        end,
         cached = function() return character_cache end,
         can_transform = function(character)
             return not runtime_guard.suspended and character ~= nil

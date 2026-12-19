@@ -19,7 +19,13 @@ const slot = ref('');
 const expanded = ref(new Set<string>());
 const categories = { expression: 'shapeExpression', face: 'shapeFace', body: 'shapeBody', clothing: 'shapeClothing', other: 'shapeOther' } as const;
 const slots = { helm: 'shapeHead', body: 'shapeTorso', arm: 'shapeArms', wst: 'shapeWaist', leg: 'shapeLegs', other: 'shapeExtra' } as const;
+const wildsSlots = ['other', 'arm', 'body', 'helm', 'leg', 'wst'] as const;
 function slotOf(id: string) {
+  if (props.snapshot.game === 'Wilds') {
+    if (/^Player_Face/i.test(id)) return 'helm';
+    const index = id.match(/^ch0[23]_\d+_\d{3}([1-5])$/i)?.[1];
+    if (index) return wildsSlots[Number(index)];
+  }
   const key = id.toLowerCase().match(/(?:^|_)(helm|body|arm|wst|leg)(?:[0-9_]|$)/)?.[1];
   return (key || 'other') as keyof typeof slots;
 }
@@ -56,7 +62,10 @@ const shown = computed(() => {
     (!part.value || row.parts.includes(part.value)) &&
     [row.name, row.label || '', row.note || '', props.t(categories[category(row)]), ...row.parts.map(partName)].some(text => text.toLowerCase().includes(needle)));
 });
-watch([preset, () => props.snapshot.group, () => props.snapshot.bodyId], () => { draft.value = undefined; });
+watch(preset, () => { draft.value = undefined; });
+watch([() => props.snapshot.group, () => props.snapshot.bodyId], () => {
+  draft.value = undefined; expanded.value.clear(); reset(true); switchMode('free');
+});
 watch(parts, rows => { if (!rows.includes(part.value)) part.value = ''; });
 watch(slotNames, names => { if (!names.some(s => s === slot.value)) slot.value = ''; });
 watch(() => props.snapshot.selectionMode, () => {
@@ -137,7 +146,7 @@ function commit(row: ShapeChannel, event: Event) {
       </section>
       <p v-if="!editor.available">{{ t('sksUnavailable') }}</p>
       <div class="parts-scroll">
-        <p v-if="!shown.length && (editor.available || channels.length)" class="empty-note">{{ t(channels.length ? 'shapeFiltered' : 'shapeEmpty') }}</p>
+        <p v-if="!shown.length && !editor.channelError && (editor.available || channels.length)" class="empty-note">{{ t(channels.length ? 'shapeFiltered' : 'shapeEmpty') }}</p>
         <div v-for="row in shown" :key="row.name" class="shape-row" :class="{ controlled: marked(row) }">
           <div class="shape-name">
             <button v-if="row.parts.length > 1" class="part-row expand" :aria-expanded="expanded.has(row.name)"

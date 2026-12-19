@@ -53,18 +53,16 @@ const zh = {
   shapeFace: '脸型', shapeExpression: '表情', shapeBody: '体型', shapeClothing: '服饰', shapeOther: '未分类',
   shapeExpand: '展开', shapeCollapse: '收起', shapeShared: '同名键由 SKS 统一控制，筛选只改变列表。',
   shapeAutoOnly: '仅自动表情', shapeProfile: 'SKS 捏脸配置', shapeCopy: '复制形态', shapeSource: '选择其他预设',
-  shapeFollow: '全部跟随', shapeConfirm: '应用到当前调节？网格显隐将保留。', shapeTiming: '单键切换动画',
+  shapeFollow: '全部归还', shapeConfirm: '应用到当前调节？网格显隐将保留。', shapeTiming: '单键切换动画',
   shapeInstant: '立即切换', shapeFade: '独立渐变', shapeDissolve: '跟随网格溶解', shapeEnter: '进入毫秒', shapeExit: '退出毫秒',
   shapeLinear: '线性', shapeSmooth: '平滑', shapeIn: '缓入', shapeOut: '缓出', shapeStep: '末端跳变', shapeCurve: '曲线',
   shapeHead: '头部', shapeTorso: '身体', shapeArms: '手臂', shapeWaist: '腰部', shapeLegs: '腿部', shapeExtra: '其他部位',
-  shapePanel: '形态键', shapeFree: '自由调节', shapeGroups: 'SKS 键组', noKey: '未绑定快捷键', shapeReclaim:'重新接管', shapeTake: '接管', shapeRelease: '归还',
+  shapePanel: '形态键', shapeFree: '自由调节', noKey: '未绑定快捷键', shapeReclaim:'重新接管', shapeTake: '接管', shapeRelease: '归还',
   shapeSearch: '搜索中文名、原名、备注或部位', shapeBound: '已绑定', shapeAutomatic: '自动表情', shapeConflict: '通道重名，无法区分',
   shapeEmpty: 'SKS 暂未读到装备形态键。请确认当前模型包含形态键，并在 SKS 中重新扫描。', shapeFiltered: '没有符合筛选条件的形态键', shapePart: '全部部位', shapeConfirmApply: '确认', shapeSave: '保存',
   shapeHint: '保存或覆盖预设以记录当前调节。归还后使用下层设置或 SKS。', shapeMissing: '待匹配',
-  sksLink: 'SKS 键组联动', sksInherit: '不指定', sksOff: '关闭键组', sksMissingOption: '已失效',
   sksUnavailable: 'ShapeKeySystem 当前不可用。',
   sksBlocked: 'SKS 选择由其他插件控制',
-  sksOptions: '选项', sksBinding: '绑定到', sksChoosePreset: '先选择一个已保存的防具预设。',
 };
 type Key = keyof typeof zh;
 const en: Record<Key, string> = {
@@ -124,14 +122,12 @@ const en: Record<Key, string> = {
   shapeInstant: 'Instant', shapeFade: 'Custom fade', shapeDissolve: 'Match dissolve', shapeEnter: 'Enter (ms)', shapeExit: 'Exit (ms)',
   shapeLinear: 'Linear', shapeSmooth: 'Smooth', shapeIn: 'Ease in', shapeOut: 'Ease out', shapeStep: 'Step at end', shapeCurve: 'Curve',
   shapeHead: 'Head', shapeTorso: 'Body', shapeArms: 'Arms', shapeWaist: 'Waist', shapeLegs: 'Legs', shapeExtra: 'Other parts',
-  shapePanel: 'Shape keys', shapeFree: 'Adjust', shapeGroups: 'SKS groups', noKey: 'No preset shortcut', shapeReclaim:'Retake', shapeTake: 'Take over', shapeRelease: 'Release',
+  shapePanel: 'Shape keys', shapeFree: 'Adjust', noKey: 'No preset shortcut', shapeReclaim:'Retake', shapeTake: 'Take over', shapeRelease: 'Release',
   shapeSearch: 'Search names, notes or parts', shapeBound: 'Bound', shapeAutomatic: 'Auto expressions', shapeConflict: 'Conflicting channel names',
   shapeEmpty: 'No shape keys on this outfit', shapeFiltered: 'No matching shape keys', shapePart: 'All parts', shapeConfirmApply: 'Apply', shapeSave: 'Save',
   shapeHint: 'Save or overwrite a preset to record your changes. Release a key to follow the next group or SKS.', shapeMissing: 'Unmatched',
-  sksLink: 'SKS key groups', sksInherit: 'No override', sksOff: 'Turn group off', sksMissingOption: 'Unavailable',
   sksUnavailable: 'ShapeKeySystem is unavailable.',
   sksBlocked: 'SKS selection controlled by',
-  sksOptions: 'Options', sksBinding: 'Binding to', sksChoosePreset: 'Select a saved armor preset first.',
 };
 export type Translate = (key: Key) => string;
 // 材质映射里的 { zh, en } 文本：取当前语言，缺少时用另一种。

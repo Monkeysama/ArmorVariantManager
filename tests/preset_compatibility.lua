@@ -92,6 +92,7 @@ local fail=false
 ws.config=S.copy(config)
 ws.state.pending={["1"]={Cape=true}}
 ws.state.selecting=true
+ws.state.body_id="armor"
 ws.state.group_index=2
 ws.update_group_names_list=function() calls[#calls+1]="groups" end
 ws.update_preset_names_list=function() calls[#calls+1]="presets" end

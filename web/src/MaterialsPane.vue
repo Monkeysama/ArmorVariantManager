@@ -12,7 +12,7 @@ const props = defineProps<{
   previewShape: ShapePreview; paletteMode: boolean; canTune: boolean; tuning: PaletteTarget | null;
 }>();
 const selectedIndex = shallowRef<number | null>(null);
-const canShape = computed(() => props.snapshot.game === 'Rise' && !props.snapshot.weapon && !!props.snapshot.bodyId
+const canShape = computed(() => !props.snapshot.weapon && !!props.snapshot.bodyId
   && !props.snapshot.suspended && !props.paletteMode
   && !!(props.snapshot.shapeKeys?.shapeOnly || props.snapshot.shapeKeys?.hasChannels || props.snapshot.selectionMode));
 const shapeOnly = computed(() => canShape.value && props.snapshot.shapeKeys?.shapeOnly === true);
@@ -28,7 +28,7 @@ watch([() => props.snapshot.bodyId, () => props.snapshot.weapon], () => {
   query.value = '';
 });
 const height = computed(() =>
-  !props.snapshot.bodyId || props.snapshot.weapon
+  !props.snapshot.bodyId || props.snapshot.weapon || props.snapshot.shapeKeys?.shapeOnly
     ? undefined
     : props.snapshot.settings?.sections.find((section) => section.id === 'ground_clipping'),
 );

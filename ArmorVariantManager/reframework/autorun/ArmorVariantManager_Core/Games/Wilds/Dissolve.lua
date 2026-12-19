@@ -138,6 +138,8 @@ function Dissolve.new(deps)
         end
         if settings and settings.duration > 0 then transitions[key] = settings
         else finish_character(key, true) end
+        -- 返回同一条生效规则的时长，形态过渡不消费材质渲染队列。
+        return settings and settings.duration or 0
     end
 
     function self.character(key) return transitions[key] end

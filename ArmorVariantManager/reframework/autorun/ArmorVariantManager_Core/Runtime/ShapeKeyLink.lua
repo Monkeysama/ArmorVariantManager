@@ -20,16 +20,33 @@ end
 function ShapeKeyLink.new(deps)
     deps = deps or {}
     local link = {}
-    local api_ref, listener, failure, legacy, channels
+    local api_ref, listener, failure, legacy, channels, identity, single_only
     local attempts = {}
     -- 新旧通道均使用 AVM 这个来源。玩家提前收回的通道，旧组合也不能再次接管。
-    local control = {paused={}, scan=0}
+    local control = {paused={}, scan=0, game=deps.game}
     function link.reclaim(name) control.paused[name]=nil end
 
     -- SKS 每次扫描后可能换了捏脸配置，失败的键组下次推送时重试。
+    local function release_channels()
+        if channels then channels.reset() end
+        if legacy then legacy.reset() end
+    end
+
+    local function ready(sks)
+        if not deps.target then return true end
+        local ok, id, reason = pcall(deps.target, sks)
+        if not ok then id, reason = nil, tostring(id) end
+        if identity ~= id then
+            if identity then release_channels() end
+            identity, attempts = id, {}
+        end
+        return id, reason
+    end
+
     local function on_scan()
         control.scan=control.scan+1
         if channels then channels.invalidate() end
+        if identity then ready(api_ref) end
         for _, attempt in pairs(attempts) do
             if attempt.error then attempt.retry = true end
         end
@@ -37,24 +54,25 @@ function ShapeKeyLink.new(deps)
 
     function link.reset()
         control.paused={}
+        identity = nil
         if channels then channels.reset(); channels = nil end
         if listener and type(api_ref.off) == "function" then pcall(api_ref.off, listener) end
         if legacy then
             legacy.reset()
-        elseif api_ref then
+        elseif api_ref and not single_only then
             local selection = hunter_selection(api_ref)
             if selection and selection.owner == ShapeKeyLink.OWNER then
                 pcall(api_ref.clear_selection, ShapeKeyLink.OWNER, hunter)
             end
         end
+        single_only = nil
         api_ref, listener, failure, legacy, attempts, link.failure = nil, nil, nil, nil, {}, nil
     end
 
-    -- 崛起换场时角色已失效。新版让 SKS 保管选择，重建外观后重新确认；旧版立即归还临时控制。
+    -- 换场时角色已失效。新版让 SKS 保管选择，重建外观后重新确认；旧版立即归还临时控制。
     function link.suspend()
-        attempts = {}
-        if channels then channels.reset() end
-        if legacy then legacy.reset() end
+        identity, attempts = nil, {}
+        release_channels()
     end
 
     local function api()
@@ -66,9 +84,14 @@ function ShapeKeyLink.new(deps)
         if type(value.select_group_option) ~= "function" or type(value.clear_selection) ~= "function"
             or type(value.selection) ~= "function" then
             legacy = deps.legacy and deps.legacy.connect(value, ShapeKeyLink.OWNER, control)
-            if not legacy then return nil end
+            single_only = not legacy
         end
         channels = deps.channels and deps.channels.connect(value, ShapeKeyLink.OWNER, control)
+        -- 荒野即使没有可读的旧组合快照，也可以独立使用公开单键接口。
+        if single_only and (deps.game ~= "mhwilds" or not channels) then
+            single_only, channels = nil, nil
+            return nil
+        end
         if type(value.on) == "function" then
             local ok, id = pcall(value.on, "scan", on_scan)
             if ok then listener = id end
@@ -129,14 +152,17 @@ function ShapeKeyLink.new(deps)
 
     function link.push(want, values, settings)
         if type(want) ~= "table" then
-            if channels then channels.reset() end
-            if legacy then legacy.reset() end
+            link.suspend()
             return
         end
         local sks = api()
-        if not sks then return end
+        if not sks or not ready(sks) then return end
         local overrides = channels and channels.push(values, settings, legacy, want)
         if legacy then return legacy.push(want, overrides) end
+        if single_only then
+            failure = next(want) and "SKS · E_GROUP_API_UNAVAILABLE" or nil
+            return
+        end
         failure = nil
         local sculpt = settings and settings.sculpt
         if channels and type(sks.select_sculpt) == "function" and not choose_sculpt(sks, sculpt) then return end
@@ -171,7 +197,7 @@ function ShapeKeyLink.new(deps)
         local sks = api()
         if legacy then return legacy.view(link.failure) end
         local view = { available = sks ~= nil, groups = {}, sent = {}, errors = {}, failure = link.failure or failure }
-        if not sks then return view end
+        if not sks or single_only then return view end
         if type(sks.key_groups) == "function" then
             local ok, list = pcall(sks.key_groups, hunter)
             for _, item in ipairs(ok and type(list) == "table" and list or {}) do
@@ -203,11 +229,19 @@ function ShapeKeyLink.new(deps)
         return view
     end
 
-    function link.view()
-        local view = group_view()
+    function link.view(only_channels)
+        -- ImGui 逐帧绘制，只需要通道，避免枚举个人配置和旧组合。
+        local view
+        if only_channels then
+            view = {available=api() ~= nil, failure=link.failure or failure}
+        else
+            view = group_view()
+        end
         if channels then
+            local active, reason = ready(api_ref)
+            if not active then view.channelError = reason; return view end
             channels.view(view)
-            if type(api_ref.sculpt_presets) == "function" and type(api_ref.select_sculpt) == "function" then
+            if not only_channels and type(api_ref.sculpt_presets) == "function" and type(api_ref.select_sculpt) == "function" then
                 local ok, list = pcall(api_ref.sculpt_presets)
                 if ok and type(list) == "table" then
                     view.sculpts = {}
@@ -223,7 +257,7 @@ function ShapeKeyLink.new(deps)
     end
 
     function link.can_adjust(name)
-        return api() and channels and channels.writable(name)
+        return api() and channels and ready(api_ref) and channels.writable(name)
     end
 
     function link.available() return api() ~= nil end

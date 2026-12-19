@@ -17,11 +17,15 @@ function App.new(options)
     local workspace = require("ArmorVariantManager_Core.UI.Workspace").new(game, backend, config_session, GameConfig)
     app.workspace = workspace
     local state = workspace.state
-    local shape_groups = not game.wilds and require(game.prefix .. "ShapeGroups")
+    local shape_groups = require("ArmorVariantManager_Core.Presets.ShapeGroups")
     app.shape_groups = shape_groups
-    local hotkeys = shape_groups and require(game.prefix .. "PresetHotkeys")
-    local pressed = hotkeys and hotkeys.reader()
+    local hotkeys = require("ArmorVariantManager_Core.Presets.PresetHotkeys")
+    local pressed = hotkeys.reader(game.wilds)
     local shape_preview, shape_index
+    function app.shape_layout(config)
+        if not shape_index or shape_index.config ~= config then shape_index = shape_groups.compile(config) end
+        return shape_index
+    end
     local manual_import = not game.wilds and require(game.prefix .. "ManualImport").new() or nil
     app.manual_import = manual_import
     local Normalize = require("ArmorVariantManager_Core.Config.Normalize")
@@ -69,16 +73,16 @@ function App.new(options)
         return copy
     end
 
-    local function shape_only(name)
-        local group = not game.wilds and not state.weapon and name ~= "" and workspace.config.groups and workspace.config.groups[name]
-        return group and group.shape_only == true
+    function app.shape_only(name)
+        local group = not state.weapon and name ~= "" and workspace.config.groups and workspace.config.groups[name]
+        return group and shape_groups.shape_only(group, app.shape_layout(workspace.config).members[name])
     end
 
     function app.create_new_group(group_name, body_id, is_global)
         if not body_id then return false end
         local previous = deep_copy_table(workspace.config)
         local created, reason
-        local unified = shape_groups and not state.weapon
+        local unified = not state.weapon
         if unified then
             if not state.selecting or body_id ~= state.body_id or runtime.is_suspended()
                 or body_id ~= workspace.get_body_id() then return false, "装备已变化" end
@@ -88,12 +92,16 @@ function App.new(options)
             created, reason = PresetGroups.create(workspace.config, group_name, state.pending, is_global, game.wilds)
         end
         if not created then return false, reason end
-        local saved, err = app.save_current_config_to_file(body_id, shape_only(group_name) or unified and (state.editing_group ~= nil or next(state.pending_shapes or {}) ~= nil))
+        local saved, err = app.save_current_config_to_file(body_id, unified and (state.editing_group ~= nil or next(state.pending_shapes or {}) ~= nil))
         if saved == false then
             for key in pairs(workspace.config) do workspace.config[key] = nil end
             for key, value in pairs(previous) do workspace.config[key] = value end
             if TransformManager.refresh_config_rules then TransformManager.refresh_config_rules(workspace.config) end
             return false,err
+        end
+        if state.editing_group and is_global and appearance.end_material_preview
+            and appearance.end_material_preview(body_id) then
+            if game.wilds then backend.refresh(body_id) else runtime.refresh() end
         end
         shape_preview=nil
         workspace.set_selecting(false)
@@ -105,7 +113,7 @@ function App.new(options)
     function app.delete_group(group_name, body_id)
         if not body_id then return false end
         local previous = deep_copy_table(workspace.config)
-        local pure = shape_only(group_name)
+        local pure = app.shape_only(group_name)
         if not PresetGroups.delete(workspace.config, group_name) then return false end
         if app.save_current_config_to_file(body_id, pure) == false then
             for key in pairs(workspace.config) do workspace.config[key] = nil end
@@ -113,7 +121,7 @@ function App.new(options)
             if TransformManager.refresh_config_rules then TransformManager.refresh_config_rules(workspace.config) end
             return false
         end
-        if shape_groups and not state.weapon and appearance.groups[body_id] then appearance.groups[body_id][group_name] = nil end
+        if not state.weapon and appearance.groups[body_id] then appearance.groups[body_id][group_name] = nil end
         if state.group == group_name then
             state.group = ""
             state.group_index = 1
@@ -134,7 +142,7 @@ function App.new(options)
     end
 
     function app.bind_preset(name, key, id)
-        if not hotkeys or state.weapon or state.selecting or not id or state.body_id~=id then return false end
+        if state.weapon or state.selecting or runtime.is_suspended() or not id or state.body_id~=id or id~=workspace.get_body_id() then return false end
         return hotkeys.bind(workspace.config,state.group,name,key,function()
             return app.save_current_config_to_file(id,true)
         end)
@@ -142,7 +150,7 @@ function App.new(options)
 
     -- 显式选中同一个预设也会撤销未保存的调节。切换和设默认只写一次文件。
     function app.choose_armor_preset(id, group, name)
-        if not shape_groups or state.weapon or state.selecting or runtime.is_suspended()
+        if state.weapon or state.selecting or runtime.is_suspended()
             or not id or state.body_id~=id or id~=workspace.get_body_id() then return false end
         local owner = PresetEditor.target(workspace.config,group)
         if not (owner and owner.presets and owner.presets[name]) then return false end
@@ -165,20 +173,25 @@ function App.new(options)
         return true
     end
 
-    function app.update_preset_hotkeys()
-        local key = pressed and pressed()
-        if not key or state.weapon or state.selecting or runtime.is_suspended() then return end
+    function app.update_preset_hotkeys(suspended)
+        -- 保护期内也消费按下沿，避免恢复前台或取消选择时补发。
+        local key = pressed()
+        if not key or suspended or state.weapon or state.selecting or runtime.is_suspended() then return end
+        if runtime.actors.shape_player and not runtime.actors.shape_player() then return end
         local id = state.body_id
         if not id or id~=workspace.get_body_id() then return end
         local group,name = hotkeys.find(workspace.config,key)
-        if name then app.choose_armor_preset(id,group,name) end
+        if name then
+            local ok, reason = app.choose_armor_preset(id,group,name)
+            if not ok and log and log.warn then log.warn("[AVM] Ctrl+F"..key.." · "..tostring(reason or app.translate("sks_save_failed"))) end
+        end
     end
 
     function app.apply_preset(preset_name)
         local preset_data = workspace.get_current_preset_data(preset_name)
         if not preset_data then return end
         local current_body_id = workspace.get_body_id()
-        if current_body_id and shape_groups and not state.weapon then
+        if current_body_id and not state.weapon then
             activate(current_body_id,state.group,preset_name)
         elseif current_body_id then
             shape_preview = nil
@@ -206,8 +219,8 @@ function App.new(options)
     -- 删除与排序都通过编辑层保存，失败时保留原配置。
     function app.delete_preset(preset_name, body_id)
         if not body_id or not preset_name or preset_name == "" or not workspace.config then return false end
-        local pure = shape_only(state.group)
-        local owner = shape_groups and not state.weapon and PresetEditor.target(workspace.config,state.group)
+        local pure = app.shape_only(state.group)
+        local owner = not state.weapon and PresetEditor.target(workspace.config,state.group)
         local work = owner and owner.sks_work
         local members = owner and owner.sks_members
         if owner and state.group~="" and not members then owner.sks_members=shape_groups.members(owner) end
@@ -329,7 +342,7 @@ function App.new(options)
             workspace.is_material_in_current_context, workspace.get_effective_group_presets(body_id), material_intent)
         if not data then return false end
         local target = PresetEditor.target(workspace.config, state.group)
-        local unified = not game.wilds and not state.weapon and target ~= nil
+        local unified = not state.weapon and target ~= nil
         local previous_work = unified and target.sks_work
         local members = unified and target.sks_members
         if unified then
@@ -339,7 +352,7 @@ function App.new(options)
         else
             ShapeKeys.carry(target and target.presets and target.presets[preset_name], data)
         end
-        local activate = unified and (shape_only(state.group) or previous_work ~= nil or data.sks_values ~= nil
+        local activate = unified and (app.shape_only(state.group) or previous_work ~= nil or data.sks_values ~= nil
             or state.group ~= "" and next(shape_groups.members(target)) ~= nil)
         local saved, reason = PresetEditor.write(workspace.config, state.group, preset_name, data, function(preserve)
             return app.save_current_config_to_file(body_id, activate or preserve)
@@ -378,13 +391,13 @@ function App.new(options)
 
     -- 拖动只预览工作态，松开后持久化草稿；保存或覆盖才修改命名预设。
     function app.set_shape_value(preset_name, name, value, body_id, preview)
-        if game.wilds or state.weapon or state.selecting or runtime.is_suspended()
+        if state.weapon or state.selecting or runtime.is_suspended()
             or not body_id or body_id ~= state.body_id or body_id ~= workspace.get_body_id()
             or (state.presets[state.preset_index] or "") ~= (preset_name or "") then
             return false, "装备或预设已变化"
         end
         local owner = PresetEditor.target(workspace.config,state.group)
-        if not owner or not shape_groups.accepts(workspace.config,state.group,name) then return false,"形态键不属于此组" end
+        if not owner or not shape_groups.accepts(workspace.config,state.group,name,app.shape_layout(workspace.config)) then return false,"形态键不属于此组" end
         shape_preview = nil
         if not ShapeKeys.valid_group(name) or value ~= nil and
             (type(value) ~= "number" or not (value >= 0 and value <= 1)) then return false, "形态键或数值无效" end
@@ -398,13 +411,13 @@ function App.new(options)
         end
         local ok,reason = shape_groups.edit(owner,preset_name,function(draft)
             return ShapeKeys.adjust(draft,name,value)
-        end,function() return app.save_current_config_to_file(body_id,true) end)
+        end,function() return app.save_current_config_to_file(body_id,true) end,state.group~="")
         if ok and value ~= nil and app.shape_keys.reclaim then app.shape_keys.reclaim(name) end
         return ok,reason
     end
 
     function app.shape_tools(request, body_id)
-        if game.wilds or state.weapon or state.selecting or runtime.is_suspended()
+        if state.weapon or state.selecting or runtime.is_suspended()
             or not body_id or body_id ~= state.body_id or body_id ~= workspace.get_body_id() or request.group ~= state.group
             or (state.presets[state.preset_index] or "") ~= request.preset then return false, "装备或预设已变化" end
         local owner = PresetEditor.target(workspace.config,state.group)
@@ -415,13 +428,13 @@ function App.new(options)
             if request.op == "reset" then return shape_groups.release(workspace.config,state.group,draft) end
             if request.op ~= "timing" then return false,"形态操作无效" end
             return ShapeKeys.tools(draft,request,workspace.config,function() return true end)
-        end,function() return app.save_current_config_to_file(body_id,true) end)
+        end,function() return app.save_current_config_to_file(body_id,true) end,state.group~="")
     end
 
     -- 本地猎人当前防具生效的键组选项。nil 表示本帧不动 SKS：暂停、无角色或该装备尚未解算。
     function app.shape_key_selection()
         if runtime.is_suspended() then return nil end
-        local character = runtime.actors.local_player()
+        local character = (runtime.actors.shape_player or runtime.actors.local_player)()
         if not character then return nil end
         local id = runtime.equipment.body_id(character)
         if not id then return nil end
@@ -433,10 +446,10 @@ function App.new(options)
             or state.selecting or shape_preview.owner ~= PresetEditor.target(workspace.config,state.group)) then
             shape_preview = nil
         end
-        local resolve = shape_groups and shape_groups.resolve or ShapeKeys.resolve
-        if shape_groups and (not shape_index or shape_index.config~=config) then shape_index=shape_groups.compile(config) end
-        local picks, values, settings = resolve(config, context.groups, context.targets, appearance.groups[id], shape_preview, shape_index)
-        if settings and runtime.transition and runtime.transition.enabled then settings.duration = runtime.transition.duration end
+        local picks, values, settings = shape_groups.resolve(config, context.groups, context.targets,
+            appearance.groups[id], shape_preview, app.shape_layout(config))
+        if backend.shape_duration then settings.duration = backend.shape_duration(character, context)
+        elseif runtime.transition and runtime.transition.enabled then settings.duration = runtime.transition.duration end
         return picks, values, settings
     end
 

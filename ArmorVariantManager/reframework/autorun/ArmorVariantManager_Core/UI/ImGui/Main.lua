@@ -18,7 +18,7 @@ function Main.new(app)
     local function get_all_characters() return actors.all() end
     local can_use_transform = actors.can_transform
     local draw_targets_ui = require("ArmorVariantManager_Core.UI.ImGui.Targets").new(app)
-    local shapes = not game.wilds and require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys").new(app)
+    local shapes = require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys").new(app)
     local draw_presets = require("ArmorVariantManager_Core.UI.ImGui.Presets").new(app, view)
     local draw_material_panel = require("ArmorVariantManager_Core.UI.ImGui.Materials").new({
         access = require(game.prefix .. "MaterialView").new(),
@@ -30,7 +30,7 @@ function Main.new(app)
         context = function()
             return {filters = view.filters, pending = state.pending,
                 selecting = state.selecting, new_global = state.selection_global, editing_group=state.editing_group,
-                picking=state.selecting and not game.wilds and not state.weapon,
+                picking=state.selecting and not state.weapon,
                 overrides = workspace.material_overrides(), config = workspace.config,
                 group = state.group, weapon = state.weapon}
         end,
@@ -137,7 +137,7 @@ function Main.new(app)
                         imgui.separator()
 
                         -- ========== 变身管理区域 ==========
-                        if imgui.tree_node(T("transform_manager") .. " (" .. body_id .. ")") then
+                        if (not state.selecting or state.weapon) and imgui.tree_node(T("transform_manager") .. " (" .. body_id .. ")") then
                             local inner_status, inner_err = pcall(function()
                                 draw_game_conditions(workspace.config, body_id, character, state.weapon)
                             end)
@@ -149,7 +149,7 @@ function Main.new(app)
 
                         imgui.separator()
 
-                        if not shapes or not shapes.panel(body_id) then
+                        if not shapes.panel(body_id) then
                             draw_part_list(character, body_id, state.weapon, active_overrides[body_id], backend.player_handle(character))
                         end
 
