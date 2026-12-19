@@ -74,10 +74,11 @@ export interface ShapeSource { group: string; preset: string }
 export interface ShapeChannel {
   label?: string; note?: string; category?: 'face' | 'expression' | 'body' | 'clothing' | 'other';
   name: string; parts: string[]; value?: number; saved?: number;
-  expression?: boolean; blocked?: string; problem?: string;
+  expression?: boolean; blocked?: string; problem?: string; owner?: string; selected?: boolean; reclaimed?: boolean;
 }
 export type ShapePreview = (params: { name: string; value: number; bodyId: string; group: string; preset: string }) => Promise<void>;
 export interface ShapeKeyEditor {
+  working?: boolean; editingGroup?: string;
   sculpts?: ShapeSculpt[]; sculpt?: ShapeSculpt; timing?: ShapeTiming; sources?: ShapeSource[];
   shapeOnly?: boolean; hasChannels?: boolean; channels?: ShapeChannel[]; channelError?: string; available: boolean; editable: boolean; rows: ShapeKeyRow[]; blockedBy?: string; failure?: string }
 export interface Snapshot {
@@ -85,7 +86,7 @@ export interface Snapshot {
   gameDisplayHeight?: number;
   backupPending: boolean; canImport: boolean;
   groups: { name: string; label: string; global: boolean }[]; group: string;
-  presets: { name: string; default: boolean; active: boolean }[]; selectedPreset: string;
+  presets: { name: string; default: boolean; hotkey?: number; active: boolean }[]; selectedPreset: string;
   parts: Part[]; theme: PanelTheme; language: string; selectionMode: boolean; selectionGlobal: boolean;
   pending: Record<string, Record<string, boolean>>;
   conditions: Conditions | null;
@@ -117,13 +118,17 @@ export type Action =
   | { kind: 'setting'; id: string; value?: SettingValue }
   | { kind: 'shape-tools'; group: string; preset: string; op: 'copy' | 'reset' | 'timing' | 'sculpt';
       sourceGroup?: string; sourcePreset?: string; sculpt?: ShapeSculpt; timing?: ShapeTiming }
+  | { kind: 'preset-key'; group: string; name: string; key: number }
   | { kind: 'shape-value'; preset: string; group: string; name: string; value?: number }
   | { kind: 'shape-key'; preset: string; group: string; keyGroup: string; option?: ShapeKeyOption }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; offset: -1 | 1 }
   | { kind: 'reorder-preset' | 'reorder-group'; name: string; target: string; after: boolean; group: string; weapon: boolean }
   | { kind: 'group'; name: string; editPreset?: string }
   | { kind: 'preset' | 'save' | 'delete-preset' | 'default' | 'delete-group'; name: string }
-  | { kind: 'create-group'; name: string; global: boolean }
+  | { kind: 'edit-members'; group: string }
+  | { kind: 'select-shape'; group: string; name: string; enabled: boolean }
+  | { kind: 'remove-member'; group: string; name: string; part: string }
+  | { kind: 'create-group'; name: string; global: boolean; editing?: string }
   | { kind: 'mesh'; part: number; enabled: boolean }
   | { kind: 'material' | 'select-material'; part: number; name: string; enabled: boolean }
   | { kind: 'materials'; part: number; group: string; selectionMode: boolean; changes: Record<string, boolean> }

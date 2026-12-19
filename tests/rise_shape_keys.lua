@@ -22,7 +22,7 @@ local original = S.copy(sculpt)
 local core = {public=api, state={sculpt=sculpt}, adapter={id="mhrise"}}
 function api.channels()
     return {{name="Waist_thin",parts={"Coat"}},{name="Belt",parts={"Belt"}},{name="Length",parts={"Cape"}},
-        {name="Button.A"},{name="Button_A"}}
+        {name="Button.A"},{name="Button_A"},{name="Length",parts={"Cape","Coat"}}}
 end
 function api.get(name)
     if fail_read then error("read failed") end
@@ -160,6 +160,14 @@ assert(held.Belt.owner=="Someone")
 held.Belt=nil
 link.push({},{Length=0.4})
 assert(held.Length.value==0.4)
+held.Length=nil -- SKS 提前收回，旧组合也不能把它抢回
+link.push({Hair="Long"},{Length=0.4})
+link.push({Hair="Long"})
+assert(not held.Length and link.view().channels[3].reclaimed)
+S.equal(link.view().channels[3].parts,{"Cape","Coat"},"same raw name shares one control")
+link.reclaim("Length")
+link.push({Hair="Long"},{Length=0})
+assert(held.Length.value==0)
 current=nil
 assert(not link.available() and not next(held), "unloading releases leases")
 package.loaded[module]=previous

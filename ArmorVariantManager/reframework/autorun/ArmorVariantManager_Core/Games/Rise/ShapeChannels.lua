@@ -23,7 +23,8 @@ local function category(name, label, expression)
     return "other"
 end
 
-function Channels.connect(api, owner)
+function Channels.connect(api, owner, control)
+    control = control or {paused={},scan=0}
     for _, method in ipairs({"channels", "get", "set", "release"}) do
         if type(api[method]) ~= "function" then return end
     end
@@ -46,7 +47,16 @@ function Channels.connect(api, owner)
         local labels = sculpt() and package.loaded["ShapeKeySystem_Core.Labels"]
         for _, key in ipairs(api.channels()) do
             local name = key.name
-            if type(name) == "string" and name ~= "" then
+            if names[name] then
+                -- 有的扫描结果按部位列出同一原名。外部 API 只提供一个权重。
+                local row=names[name]
+                for _,part in ipairs(key.parts or {}) do
+                    local seen=false
+                    for _,existing in ipairs(row.parts) do if existing==part then seen=true; break end end
+                    if type(part)=="string" and not seen then row.parts[#row.parts+1]=part end
+                end
+                if key.expression or key.controller=="expression" then row.expression,row.category=true,"expression" end
+            elseif type(name) == "string" and name ~= "" then
                 local label = key.label
                 if labels and type(labels.of) == "function" then
                     local ok, text = pcall(labels.of, name)
@@ -107,7 +117,7 @@ function Channels.connect(api, owner)
         for _, row in ipairs(list) do
             local value, blocked, reason = read(row.name)
             view.channels[#view.channels + 1] = {name=row.name, parts=row.parts, value=value,
-                expression=row.expression, label=row.label, note=row.note, category=row.category, blocked=blocked, problem=row.problem or reason}
+                reclaimed=control.paused[row.name], expression=row.expression, label=row.label, note=row.note, category=row.category, blocked=blocked, problem=row.problem or reason}
         end
     end
 
@@ -151,17 +161,22 @@ function Channels.connect(api, owner)
         end
         local now = os.clock()
         for name, value in pairs(values) do
-            if by_name[name] and not by_name[name].problem then
+            if not control.paused[name] and by_name[name] and not by_name[name].problem then
                 local current, blocked, reason, source = read(name)
                 if blocked then
                     motion.drop(name)
                     held[name] = nil
                 elseif reason then
                     if held[name] then release(name) end
-                elseif source ~= controller or current ~= value or not held[name] or now >= held[name] then
+                elseif source ~= controller and held[name] and held[name].scan==control.scan
+                    and now < held[name].expires then
+                    -- API 没有单键释放事件。仅在未重扫且租约未过期时把提前归还视为收回。
+                    motion.drop(name)
+                    held[name], control.paused[name] = nil, true
+                elseif source ~= controller or current ~= value or not held[name] or now >= held[name].renew then
                     local ok, done, code = pcall(api.set, owner, name, value, lease)
                     if ok and done then
-                        held[name] = now + lease.ttl / 2
+                        held[name] = {renew=now + lease.ttl / 2, expires=now + lease.ttl, scan=control.scan}
                     else
                         failure = name .. " · " .. (ok and (code or "E_FAILED") or "E_CALL")
                         release(name)

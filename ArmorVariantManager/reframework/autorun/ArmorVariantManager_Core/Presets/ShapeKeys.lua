@@ -59,7 +59,7 @@ function ShapeKeys.channels(view, preset)
     local result, missing = {}, {}
     for _, item in ipairs(view.channels or {}) do
         result[#result + 1] = {name=item.name, parts=item.parts, value=item.value, expression=item.expression,
-            blocked=item.blocked, saved=values[item.name], problem=item.problem, label=item.label, note=item.note, category=item.category}
+            blocked=item.blocked, reclaimed=item.reclaimed, saved=values[item.name], problem=item.problem, label=item.label, note=item.note, category=item.category}
         values[item.name] = nil
     end
     for name in pairs(values) do missing[#missing + 1] = name end
@@ -131,6 +131,8 @@ local function ordered_groups(config)
     for _, name in ipairs(missing) do ordered[#ordered + 1] = name end
     return ordered
 end
+
+ShapeKeys.ordered_groups = ordered_groups
 
 local function find(owner, name, fallback)
     if fallback and (not name or name == "" or not (owner.presets and owner.presets[name])) then

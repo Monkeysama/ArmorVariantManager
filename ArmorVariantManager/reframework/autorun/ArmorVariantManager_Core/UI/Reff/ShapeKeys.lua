@@ -27,15 +27,10 @@ function ReffShapeKeys.new(deps)
             if next(values) then result.presets[name] = values end
         end
         result.rows = armor and ShapeKeys.editor_rows(view.groups, result.presets[context.selected] or {}) or {}
-        if deps.adjust and armor and not context.selecting then
-            if context.group ~= "" and owner and owner.shape_only then result.shapeOnly = true end
-            local preset = owner and owner.presets and owner.presets[context.selected]
-            local channels = ShapeKeys.channels(view, preset)
-            local options = ShapeKeys.options(preset) or {}
-            result.hasChannels = channels ~= nil or options.sculpt ~= nil or options.timing ~= nil
-            result.sculpt, result.sculpts, result.timing = options.sculpt, view.sculpts, options.timing
-            result.sources = context.config and ShapeKeys.sources(context.config, context.group, context.selected) or {}
-            result.channels, result.channelError = channels, view.channelError
+        if deps.members and armor and owner then
+            local panel = deps.members.panel(context.config,context,context.selected,view)
+            for key,value in pairs(panel) do result[key]=value end
+            result.channelError=view.channelError
         end
         return result
     end
@@ -44,18 +39,18 @@ function ReffShapeKeys.new(deps)
     function self.action(request, context)
         if context.weapon then return false, "键组联动只用于防具" end
         if request.group ~= context.group then return false, "分组已变化，请重新操作" end
-        if type(request.preset) ~= "string" or request.preset == "" then return false, "预设名称无效" end
+        if type(request.preset) ~= "string" then return false, "预设名称无效" end
         if request.kind == "shape-tools" then
-            if not deps.tools or context.selecting or context.selected ~= request.preset then return false, "预设已变化" end
+            if not deps.tools or context.selecting or (context.selected or "") ~= request.preset then return false, "预设已变化" end
             return deps.tools(request, context.id)
         end
         if request.kind == "shape-value" or request.kind == "shape-preview" then
-            if not deps.adjust or context.selecting or context.selected ~= request.preset then
+            if not deps.adjust or context.selecting or (context.selected or "") ~= request.preset then
                 return false, "预设已变化，请重新操作"
             end
             return deps.adjust(request.preset, request.name, request.value, context.id, request.kind == "shape-preview")
         end
-        if not ShapeKeys.valid_group(request.keyGroup) then return false, "键组名称无效" end
+        if request.preset=="" or not ShapeKeys.valid_group(request.keyGroup) then return false, "键组名称无效" end
         local option = request.option
         if option ~= nil and not ShapeKeys.valid_option(option) then return false, "键组选项无效" end
         return deps.set(request.preset, request.keyGroup, option, context.id)

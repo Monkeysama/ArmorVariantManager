@@ -45,7 +45,8 @@ local function index(sculpt)
     return rows, groups
 end
 
-function Legacy.connect(api, owner)
+function Legacy.connect(api, owner, control)
+    control = control or {paused={},scan=0}
     if api.version ~= "1.0" or api.plugin_version ~= "1.12.0"
         or type(api.set) ~= "function" or type(api.release) ~= "function" or type(api.get) ~= "function" then return end
     -- AVM 可比 SKS 先加载；不可主动 require、初始化或借用已卸载的实例。
@@ -90,6 +91,10 @@ function Legacy.connect(api, owner)
             local ok, _, source = pcall(api.get, name)
             if not ok then return "E_CALL" end
             if source == "sculpt" then
+                local previous = held[name]
+                if previous and previous.scan==control.scan and now<previous.renew + lease.ttl/2 then
+                    control.paused[name]=true
+                end
                 held[name] = nil
             elseif source ~= controller then
                 held[name] = nil
@@ -99,11 +104,11 @@ function Legacy.connect(api, owner)
         end
         -- 未被当前选项选中的组员回到各自默认值。选项 0 也走这条路径。
         for name, default in pairs(plan.defaults) do
-            if overrides and overrides[name] then goto continue end
+            if control.paused[name] or overrides and overrides[name] then goto continue end
             local value = values[name] or default
             local previous = held[name]
             if not previous or previous.value ~= value or now >= previous.renew then
-                held[name] = {value=value, renew=now + lease.ttl / 2}
+                held[name] = {value=value, renew=now + lease.ttl / 2, scan=control.scan}
                 local ok, done, code = pcall(api.set, owner, name, value, lease)
                 if not (ok and done) then return ok and (code or "E_FAILED") or "E_CALL" end
             end

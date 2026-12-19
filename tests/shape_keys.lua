@@ -317,27 +317,45 @@ for _, game in ipairs({"Wilds", "Rise"}) do
     end
     draw(body)
     assert(not choose_group and app.workspace.state.group == "" and app.workspace.state.preset_index == 1)
-    choice = 4; draw(body)
-    assert(cfg.presets.Plain.sks.Hair == "Long" and shown == "sks_inherit"
-        and binding == "sks_binding main_list / Plain")
-    fail = true
-    choice = 2; draw(body)
-    assert(cfg.presets.Plain.sks.Hair == "Long" and shown == "Long" and ui_error == "sks_save_failed")
-    fail = false
-    draw(body); assert(cfg.presets.Plain.sks.Hair == 0)
-    choice = 1; draw(body); assert(cfg.presets.Plain.sks == nil)
-    choose_group, choice = game == "Wilds" and "main_list" or nil, nil
-    draw(body)
-    assert(app.workspace.state.presets[app.workspace.state.preset_index] == "Plain")
-    cfg.presets.Plain.sks = {Removed="Old"}
-    app.shape_keys = {available=function() return false end, view=function() return {available=false, groups={}} end}
-    choose_group = game == "Wilds" and "Removed [SKS]" or nil; draw(body)
-    choice = 1
-    draw(body)
-    assert(shown == "Old · sks_missing_option" and cfg.presets.Plain.sks == nil)
-    if panel then
+    if not panel then
+        choice = 4; draw(body)
+        assert(cfg.presets.Plain.sks.Hair == "Long" and shown == "sks_inherit"
+            and binding == "sks_binding main_list / Plain")
+        fail = true
+        choice = 2; draw(body)
+        assert(cfg.presets.Plain.sks.Hair == "Long" and shown == "Long" and ui_error == "sks_save_failed")
+        fail = false
+        draw(body); assert(cfg.presets.Plain.sks.Hair == 0)
+        choice = 1; draw(body); assert(cfg.presets.Plain.sks == nil)
+        choose_group, choice = game == "Wilds" and "main_list" or nil, nil
+        draw(body)
+        assert(app.workspace.state.presets[app.workspace.state.preset_index] == "Plain")
+        cfg.presets.Plain.sks = {Removed="Old"}
+        app.shape_keys = {available=function() return false end, view=function() return {available=false, groups={}} end}
+        choose_group = game == "Wilds" and "Removed [SKS]" or nil; draw(body)
+        choice = 1
+        draw(body)
+        assert(shown == "Old · sks_missing_option" and cfg.presets.Plain.sks == nil)
+    else
+        assert(not shown and not cfg.presets.Plain.sks,"Rise no longer edits legacy combinations")
+        app.shape_keys={view=function() return {available=false,groups={}} end}
+        local state=app.workspace.state
+        state.body_id=body
+        app.workspace.set_selecting(true)
+        app.shape_keys={view=function()
+            return {available=true,groups={},channels={{name="Length",parts={"Coat"},value=.8}}}
+        end}
+        imgui.checkbox=function(label,value)
+            if label=="sks_panel" or label=="sks_member" then return true,true end
+            return false,value
+        end
+        assert(panel.panel(body) and state.pending_shapes.Length and not cfg.sks_work)
+        app.workspace.set_selecting(false)
+        assert(not next(state.pending_shapes) and not cfg.sks_work)
+        app.workspace.set_selecting(true)
+        assert(panel.panel(body) and state.pending_shapes.Length)
+        app.shape_keys={view=function() return {available=false,groups={}} end}
         imgui.checkbox = function(_, value) return false, value end
-        local state = app.workspace.state
         assert(app.create_new_group("Face",body))
         state.group, state.presets = "Face", {}
         assert(panel.panel(body), "pure group opens with no selected preset and SKS missing")

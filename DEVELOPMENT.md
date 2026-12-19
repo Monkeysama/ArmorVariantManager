@@ -108,6 +108,10 @@ node web/scripts/reff.mjs build --reff-root ../RE-FF
 
 开发服务为 `http://127.0.0.1:5178`；统一夹具在 `/tests/fixture.html`，`?preview&controls` 可检查预览状态、设置失败、语言和字号等场景。夹具不提供游戏人物或 GPU 验收。
 
+保持上述服务运行后，可用 `npm --prefix web run test:rise-shapes-browser` 检查《崛起》两种宽度下的成员选择、取消编辑和三种分组。设置 `AVM_TEST_OUTPUT` 为测试目录的绝对路径时会输出截图。
+
+《崛起》防具分组由 `Games/Rise/ShapeGroups.lua` 按 SKS 原始通道名解算。`sks_members` 是分组的成员表，缺省时从工作态 `sks_work` 与全部预设的 `sks_values` 推断。`sks_values` 的 0 是有效权重，旧 `sks` 的 0 表示关闭组合。`preset_hotkeys` 将同组预设名映射到 1 至 12。两个入口共用编辑和持久化逻辑，运行时按本地猎人当前防具取值。
+
 生产构建直接更新 `reframework/reff/plugins/monkeysama.avm/ui/dist/` 并复制 REFF 许可。修改布局或交互后检查实际页面和关键操作；消费新 SDK 时确认可选能力失败不会阻断基础界面。
 
 ### 原生预览

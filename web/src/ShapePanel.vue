@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue';
 import { ElButton, ElCheckbox, ElInput } from '@reff/ui';
 import ShapeTools from './ShapeTools.vue';
-import ShapeKeyEditor from './ShapeKeyEditor.vue';
 import type { Perform, ShapeChannel, ShapeKeyEditor as Editor, ShapePreview, Snapshot } from './types';
 import type { Translate } from './i18n';
 
@@ -13,7 +12,7 @@ const search = ref('');
 const part = ref('');
 const bound = ref(false);
 const automatic = ref(false);
-const mode = ref<'free' | 'groups' | 'more'>('free');
+const mode = ref<'free' | 'more'>('free');
 const filterOpen = ref(false);
 const excluded = ref<string[]>([]);
 const slot = ref('');
@@ -35,18 +34,9 @@ function reset(defaults: boolean) {
 function toggle(key: string) {
   excluded.value = excluded.value.includes(key) ? excluded.value.filter(k => k !== key) : [...excluded.value, key];
 }
-const profiles = computed(() => props.editor.sculpts ?? []);
-const profile = computed(() => profiles.value.findIndex(p => p.name === props.editor.sculpt?.name && p.folder === props.editor.sculpt?.folder));
-function selectProfile(event: Event) {
-  const index = Number((event.target as HTMLSelectElement).value);
-  void props.perform({kind:'shape-tools',op:'sculpt',group:props.snapshot.group,preset:preset.value,
-    ...(index >= 0 ? {sculpt: profiles.value[index]} : {})});
-}
-const group = ref('');
 const draft = ref<{ name: string; value: number }>();
 const owner = computed(() => props.snapshot.groups.find(row => row.name === props.snapshot.group)?.label ?? props.snapshot.group);
 const preset = computed(() => props.snapshot.selectedPreset);
-const active = computed(() => props.editor.rows.find(row => row.name === group.value) ?? props.editor.rows[0]);
 const channels = computed(() => props.editor.channels ?? []);
 const allParts = computed(() => [...new Set(channels.value.flatMap(row => row.parts))]);
 const parts = computed(() => allParts.value.filter(id => !slot.value || slotOf(id) === slot.value));
@@ -54,12 +44,13 @@ const slotNames = computed(() => [...new Set(allParts.value.map(slotOf))]);
 const categoryNames = computed(() => [...new Set(channels.value.map(category))]);
 const selectedCount = computed(() => categoryNames.value.filter(name => !excluded.value.includes(name)).length);
 const filtered = computed(() => search.value.trim() || part.value || slot.value || bound.value || automatic.value || selectedCount.value !== categoryNames.value.length);
-const count = computed(() => channels.value.filter(row => row.saved !== undefined).length);
-const disabled = computed(() => props.busy || !preset.value || props.snapshot.suspended);
+function marked(row: ShapeChannel) { return props.snapshot.selectionMode ? row.selected : row.saved !== undefined; }
+const count = computed(() => channels.value.filter(marked).length);
+const disabled = computed(() => props.busy || props.snapshot.suspended);
 const shown = computed(() => {
   const needle = search.value.trim().toLowerCase();
   return channels.value.filter(row =>
-    (!bound.value || row.saved !== undefined) &&
+    (!bound.value || marked(row)) &&
     (!automatic.value || row.expression) && !excluded.value.includes(category(row)) &&
     (!slot.value || row.parts.some(id => slotOf(id) === slot.value)) &&
     (!part.value || row.parts.includes(part.value)) &&
@@ -68,7 +59,9 @@ const shown = computed(() => {
 watch([preset, () => props.snapshot.group, () => props.snapshot.bodyId], () => { draft.value = undefined; });
 watch(parts, rows => { if (!rows.includes(part.value)) part.value = ''; });
 watch(slotNames, names => { if (!names.some(s => s === slot.value)) slot.value = ''; });
-watch(active, row => { if (!row && mode.value === 'groups') mode.value = 'free'; });
+watch(() => props.snapshot.selectionMode, () => {
+  switchMode('free'); reset(true); draft.value = undefined;
+});
 
 function current(row: ShapeChannel) {
   return draft.value?.name === row.name ? draft.value.value : row.saved ?? row.value ?? 0;
@@ -98,28 +91,17 @@ function commit(row: ShapeChannel, event: Event) {
 
 <template>
   <section class="shape-panel" :aria-label="t('shapePanel')">
-    <div class="modes">
+    <div v-if="!snapshot.selectionMode" class="modes">
       <button class="part-row" :aria-pressed="mode === 'free'" @click="switchMode('free')">{{ t('shapeFree') }}</button>
-      <button v-if="active" class="part-row" :aria-pressed="mode === 'groups'" @click="switchMode('groups')">{{ t('shapeGroups') }}</button>
       <button class="part-row more" :aria-pressed="mode === 'more'" @click="switchMode('more')">{{ t('shapeMore') }}</button>
     </div>
-    <div class="shape-target" v-if="mode !== 'groups'">
-      <span v-if="preset">{{ t('sksBinding') }} <strong>{{ owner }} / {{ preset }}</strong></span>
-      <span v-else>{{ t('sksChoosePreset') }}</span>
-      <span>{{ t('shapeBound') }} {{ count }} / {{ channels.length }}</span>
+    <div class="shape-target">
+      <span v-if="snapshot.selectionMode">{{ t('pickHint') }}</span>
+      <span v-else><strong>{{ owner }}</strong> · {{ editor.working || !preset ? t('shapeWorking') : preset }}</span>
+      <span>{{ t(snapshot.selectionMode ? 'selected' : 'shapeBound') }} {{ count }} / {{ channels.length }}</span>
     </div>
     <p v-if="editor.channelError || editor.failure" role="alert">{{ editor.channelError || editor.failure }}</p>
     <ShapeTools v-if="mode === 'more'" :snapshot="snapshot" :editor="editor" :perform="perform" :disabled="disabled" :t="t" />
-    <template v-else-if="mode === 'groups' && active">
-      <div class="group-tabs">
-        <button v-for="row in editor.rows" :key="row.name" class="part-row" :aria-pressed="row.name === active.name"
-          @click="group = row.name">{{ row.name }}</button>
-      </div>
-      <div class="parts-scroll">
-        <ShapeKeyEditor :row="active" :editor="editor" :preset="preset" :group="snapshot.group" :group-label="owner"
-          :disabled="disabled" :perform="perform" :t="t" />
-      </div>
-    </template>
     <template v-else>
       <div class="shape-filter">
         <ElInput v-model="search" clearable :placeholder="t('shapeSearch')" :aria-label="t('shapeSearch')" />
@@ -144,7 +126,7 @@ function commit(row: ShapeChannel, event: Event) {
           </select>
         </div>
         <div class="filter-fields">
-          <ElCheckbox v-model="bound">{{ t('shapeOnly') }}</ElCheckbox>
+          <ElCheckbox v-model="bound">{{ t(snapshot.selectionMode ? 'selected' : 'shapeOnly') }}</ElCheckbox>
           <ElCheckbox v-if="channels.some(row => row.expression)" v-model="automatic">{{ t('shapeAutoOnly') }}</ElCheckbox>
         </div>
         <small>{{ t('shapeShared') }}</small>
@@ -153,21 +135,19 @@ function commit(row: ShapeChannel, event: Event) {
           <ElButton @click="reset(true)">{{ t('shapeResetFilter') }}</ElButton>
         </div>
       </section>
-      <label class="profile" v-if="profiles.length || editor.sculpt">{{ t('shapeProfile') }}
-        <select :value="profile < 0 && editor.sculpt ? -2 : profile" :disabled="disabled || !!editor.blockedBy" @change="selectProfile">
-          <option :value="-1">{{ t('sksInherit') }}</option>
-          <option v-if="profile < 0 && editor.sculpt" :value="-2" disabled>{{ editor.sculpt.name }} · {{ t('shapeMissing') }}</option>
-          <option v-for="(p, i) in profiles" :key="i" :value="i">{{ p.folder ? p.folder + ' / ' : '' }}{{ p.name }}</option>
-        </select>
-      </label>
       <p v-if="!editor.available">{{ t('sksUnavailable') }}</p>
       <div class="parts-scroll">
         <p v-if="!shown.length && (editor.available || channels.length)" class="empty-note">{{ t(channels.length ? 'shapeFiltered' : 'shapeEmpty') }}</p>
-        <div v-for="row in shown" :key="row.name" class="shape-row" :class="{ controlled: row.saved !== undefined }">
+        <div v-for="row in shown" :key="row.name" class="shape-row" :class="{ controlled: marked(row) }">
           <div class="shape-name">
             <button v-if="row.parts.length > 1" class="part-row expand" :aria-expanded="expanded.has(row.name)"
               @click="expanded.has(row.name) ? expanded.delete(row.name) : expanded.add(row.name)">{{ t(expanded.has(row.name) ? 'shapeCollapse' : 'shapeExpand') }}</button>
-            <strong :title="row.note">{{ row.label && row.label !== row.name ? row.label + ' · ' : '' }}{{ row.name }}</strong>
+            <ElCheckbox v-if="snapshot.selectionMode" :model-value="!!row.selected" :aria-label="row.name"
+              :disabled="disabled || (!row.selected && !!(row.owner || row.problem))"
+              @change="on => perform({ kind: 'select-shape', group: snapshot.group, name: row.name, enabled: !!on })">
+              {{ row.label && row.label !== row.name ? row.label + ' · ' : '' }}{{ row.name }}
+            </ElCheckbox>
+            <strong v-else :title="row.note">{{ row.label && row.label !== row.name ? row.label + ' · ' : '' }}{{ row.name }}</strong>
             <small v-if="row.expression" class="auto">{{ t('shapeAutomatic') }}</small>
             <small v-if="row.parts.length">{{ row.parts.length > 1 ? row.parts.length + ' ' + t('shapeMeshCount') : partName(row.parts[0]) }}</small>
           </div>
@@ -175,7 +155,9 @@ function commit(row: ShapeChannel, event: Event) {
             <span v-for="id in row.parts" :key="id">{{ partName(id) }}</span>
             <small>{{ t('shapeShared') }}</small>
           </div>
-          <div class="shape-adjust">
+          <small v-if="row.owner">{{ t('member') }} · {{ row.owner }}</small>
+          <small v-else-if="snapshot.selectionMode && row.problem">{{ t(row.problem === 'ambiguous' ? 'shapeConflict' : 'shapeMissing') }}</small>
+          <div v-else-if="!snapshot.selectionMode" class="shape-adjust">
             <template v-if="!row.blocked && !row.problem">
               <input type="range" min="0" max="1" step="0.001" :aria-label="row.name" :disabled="disabled || !editor.editable"
                 :value="current(row)" @input="previewWeight(row, $event)" @change="commit(row, $event)" @pointercancel="draft = undefined" />
@@ -185,13 +167,15 @@ function commit(row: ShapeChannel, event: Event) {
             <span v-else class="problem">{{ row.blocked ? t('sksBlocked') + ' · ' + row.blocked : t(row.problem === 'ambiguous' ? 'shapeConflict' : 'shapeMissing') }}
               <template v-if="row.saved !== undefined"> · {{ row.saved.toFixed(3) }}</template>
             </span>
+            <ElButton v-if="row.reclaimed && row.saved !== undefined && !row.blocked && !row.problem"
+              :disabled="disabled || !editor.editable" @click="save(row,row.saved)">{{ t('shapeReclaim') }}</ElButton>
             <ElButton v-if="row.saved !== undefined" :disabled="disabled" @click="save(row)">{{ t('shapeRelease') }}</ElButton>
             <ElButton v-else-if="!row.problem && !row.blocked" :disabled="disabled || !editor.editable"
               @click="save(row, row.value)">{{ t('shapeTake') }}</ElButton>
           </div>
         </div>
       </div>
-      <small v-if="preset && channels.length">{{ t('shapeHint') }}</small>
+      <small v-if="!snapshot.selectionMode && channels.length">{{ t('shapeHint') }}</small>
     </template>
   </section>
 </template>
@@ -225,6 +209,8 @@ function commit(row: ShapeChannel, event: Event) {
 .controlled { background: color-mix(in srgb, var(--world-signal) 12%, var(--avm-panel)); box-shadow: inset 3px 0 var(--world-signal); padding-left: 10px; }
 .shape-panel small, .problem { color: var(--avm-muted); font-size: .88em; }
 .shape-panel p { margin: 0; }
+.shape-name :deep(.el-checkbox) { min-width: 0; height: auto; white-space: normal; margin: 0; }
+.shape-name :deep(.el-checkbox__label) { overflow-wrap: anywhere; }
 .shape-adjust input[type=range], .problem { flex: 1; min-width: 0; margin: 0; accent-color: var(--avm-accent); overflow-wrap: anywhere; }
 .shape-panel select, input[type=number] { background: var(--avm-panel); color: var(--avm-ink); font: inherit; border: 1px solid var(--avm-line);
   border-radius: 4px; padding: 4px 6px; max-width: 100%; min-height: var(--avm-control-height); }

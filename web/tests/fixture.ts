@@ -106,6 +106,9 @@ const freeValues = new Map<string, number>();
 const freeId = (name: string) => JSON.stringify([state.group, state.selectedPreset, name]);
 const shapeKeyValues = new Map<string, Map<string, ShapeKeyOption>>();
 const shapeOnlyGroups = new Set<string>();
+const members = new Map<string, { materials: Snapshot['pending']; keys: string[] }>();
+const stagedKeys = new Set<string>();
+let editingGroup: string | undefined;
 const shapeKeyFixture = new URLSearchParams(location.search).has('shape-keys');
 const emptyShapeKeyFixture = new URLSearchParams(location.search).has('empty-sks');
 function presetShapeKeyValues() {
@@ -221,8 +224,10 @@ function snapshot(materialEditing = false) {
       ...(values.has('旧版键组') ? [{ name: '旧版键组', available: false, options: [], option: values.get('旧版键组') }] : []),
     ] };
     if (state.game === 'Rise') {
-      value.shapeKeys.shapeOnly = shapeOnlyGroups.has(state.group);
-      value.shapeKeys.hasChannels = true;
+      const owned = members.get(state.group);
+      value.shapeKeys.editingGroup = editingGroup;
+      value.shapeKeys.shapeOnly = !state.selectionMode && shapeOnlyGroups.has(state.group);
+      value.shapeKeys.hasChannels = state.selectionMode || !owned || !!owned.keys.length;
       value.shapeKeys.sources = [{group:'',preset:'日常'}];
       value.shapeKeys.channels = [
         { name: 'eye_close_L', label: '左眼：闭眼', parts: ['f_wst279'], value: .7, expression: true },
@@ -234,8 +239,13 @@ function snapshot(materialEditing = false) {
         { name: 'option_cheek_pout_R', parts: ['f_wst279'], value: .1 },
         { name: 'option_nose_up', parts: ['f_wst279'], value: 0 },
 
+        { name: 'Corset', label: '束腰', category: 'clothing' as const, parts: ['f_body279'], value: .3 },
         { name: 'Cape', parts: ['f_body279'], value: .22, blocked: 'OtherMod' },
-      ].map(row => ({ ...row, saved: freeValues.get(freeId(row.name)) }));
+      ].filter(row => state.selectionMode || !owned || owned.keys.includes(row.name)).map(row => ({
+        ...row, saved: freeValues.get(freeId(row.name)), selected: stagedKeys.has(row.name),
+        owner: !state.selectionGlobal ? [...members].find(([group, entry]) =>
+          group !== (state.selectionMode ? editingGroup : state.group) && entry.keys.includes(row.name))?.[0] : undefined,
+      }));
     }
   }
   const scale = value.settings!.sections.flatMap(section => section.fields).find(field => field.id === 'reff_scale_with_panel')!;
@@ -482,17 +492,38 @@ function applyCondition(request: ConditionAction) {
     } else if (kind === 'default') state.presets.forEach(item => { item.default = item.name === params.name; });
     else if (kind === 'delete-preset') { state.presets = state.presets.filter(item => item.name !== params.name); state.selectedPreset = ''; }
     else if (kind === 'delete-group') { shapeOnlyGroups.delete(String(params.name)); state.groups = state.groups.filter(item => item.name !== params.name); state.group = ''; }
+    else if (kind === 'preset-key') {
+      state.presets.find(item => item.name === params.name)!.hotkey = Number(params.key);
+    }
     else if (kind === 'create-group') {
       if (!state.selectionMode) throw new Error('请先进入选择分组材质模式');
+      const name = String(params.name);
       if (!Object.values(state.pending).some(part => Object.values(part).some(Boolean))) {
-        if (state.game !== 'Rise' || state.weapon) throw new Error('请选择材质');
-        shapeOnlyGroups.add(String(params.name));
+        if (state.game !== 'Rise' || state.weapon || !stagedKeys.size) throw new Error('请选择成员');
+        shapeOnlyGroups.add(name);
+      } else shapeOnlyGroups.delete(name);
+      if (state.game === 'Rise' && !state.weapon) members.set(name, {materials: state.pending, keys: [...stagedKeys]});
+      if (!editingGroup) {
+        state.groups.push({ name, label: name, global: !!params.global });
         state.selectedPreset = '';
         state.presets = [];
       }
-      state.groups.push({ name: String(params.name), label: String(params.name), global: !!params.global }); state.group = String(params.name); state.selectionMode = false; state.selectionGlobal = false; state.pending = {};
+      state.group = name; state.selectionMode = false; state.selectionGlobal = false; state.pending = {};
+      editingGroup = undefined; stagedKeys.clear();
     }
-    else if (kind === 'selection') { state.selectionMode = !!params.enabled; state.selectionGlobal = false; state.pending = {}; }
+    else if (kind === 'selection' || kind === 'edit-members') {
+      editingGroup = kind === 'edit-members' ? state.group : undefined;
+      const selected = editingGroup ? members.get(editingGroup) : undefined;
+      state.selectionMode = !!editingGroup || !!params.enabled;
+      state.selectionGlobal = !!editingGroup && !!state.groups.find(group => group.name === editingGroup)?.global;
+      state.pending = structuredClone(selected?.materials ?? {});
+      stagedKeys.clear(); selected?.keys.forEach(name => stagedKeys.add(name));
+    }
+    else if (kind === 'select-shape') {
+      if (params.enabled) stagedKeys.add(String(params.name));
+      else stagedKeys.delete(String(params.name));
+    }
+    else if (kind === 'remove-member') delete state.pending[String(params.part)][String(params.name)];
     else if (kind === 'selection-global') {
       state.selectionGlobal = !!params.enabled;
       if (!state.selectionGlobal) {

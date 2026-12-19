@@ -146,6 +146,9 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
     _G.reff_native = populated and {} or nil
     _G.reframework = {get_game_name=function() return game end}
     _G.sdk = {find_type_definition=function(name)
+            if name=="via.Application" then return {get_method=function(_,method)
+                return {call=function() if method=="get_HasFocus" then return true end end}
+            end} end
             if name == "via.Component" or name == "via.GameObject" or name == "via.Scene" or name == "app.HunterCharacter" then return {get_method=function()
                 return {call=function(_,object) return object end}
             end} end
@@ -799,7 +802,8 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 assert(not pcall(control,1.1) and not pcall(control,0.8,nil,"Checked metal"))
                 assert(control(0).shapeKeys.channels[1].saved==0)
                 frames[1](); assert(lease==0)
-                assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks_values.Length==0)
+                assert(data["ArmorVariantManager/armor.json"].sks_work.sks_values.Length==0)
+                assert(not data["ArmorVariantManager/armor.json"].presets.Linked.sks_values,"only overwrite modifies Linked")
                 current=send("shape-tools",{preset="Linked",group="",op="timing",
                     timing={mode="instant",curve="linear",enter=100,exit=200}})
                 assert(current.shapeKeys.timing.exit==200)
@@ -808,7 +812,10 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks_values.Length==0)
                 send("preset",{name="Linked"})
                 control(nil)
-                frames[1](); assert(lease==0.75 and not data["ArmorVariantManager/armor.json"].presets.Linked.sks_values)
+                frames[1](); assert(lease==0.75 and not data["ArmorVariantManager/armor.json"].sks_work.sks_values)
+                assert(data["ArmorVariantManager/armor.json"].presets.Linked.sks_values.Length==0)
+                send("save",{name="Linked"})
+                assert(not data["ArmorVariantManager/armor.json"].presets.Linked.sks_values)
                 control(0.51)
                 frames[1](); assert(lease==0.51)
                 change_scene=true
@@ -826,6 +833,9 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 local metalBefore=snapshot().parts[1].materials[2].enabled
                 send("material",{part=0,name="metal",enabled=not metalBefore})
                 send("selection",{enabled=true})
+                assert(not pcall(send,"create-group",{name="Face",global=false}))
+                current=send("select-shape",{group="",name="Length",enabled=true})
+                assert(current.shapeKeys.channels[1].selected)
                 current=send("create-group",{name="Face",global=false})
                 assert(current.group=="Face" and current.shapeKeys.shapeOnly and #current.presets==0)
                 current=send("save",{name="Expression"})
@@ -840,6 +850,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 assert(stored.sks_values.Length==0.28 and not stored["0"] and not stored.ground_clipping_fix)
                 send("preset",{name="Expression"})
                 frames[1](); assert(lease==0.28)
+                send("shape-value",{preset="Expression",group="Face",name="Length"})
                 current=send("save",{name="Follow"})
                 assert(current.selectedPreset=="Follow")
                 frames[1](); assert(lease==0.75,"pure preset saves keep other groups active")
@@ -849,6 +860,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 frames[1](); assert(lease==0.75)
                 send("selection",{enabled=true})
                 send("selection-global",{enabled=true})
+                send("select-shape",{group="Face",name="Length",enabled=true})
                 current=send("create-group",{name="Global face",global=true})
                 assert(current.shapeKeys.shapeOnly)
                 send("save",{name="Override"})
@@ -868,6 +880,56 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 assert(current.parts[1].materials[2].enabled==not metalBefore,
                     "creating, switching and deleting shape groups preserve manual material choices")
                 send("material",{part=0,name="metal",enabled=metalBefore})
+                -- 同一份分组草稿可跨页，取消、写盘失败均不改变人物或已存预设。
+                send("group",{name="Face"})
+                local path="ArmorVariantManager/armor.json"
+                local before=S.copy(data[path])
+                local function add_metal()
+                    current=send("edit-members",{group="Face"})
+                    assert(current.shapeKeys.channels[1].selected and current.shapeKeys.editingGroup=="Face")
+                    current=send("select-material",{part=0,name="metal",enabled=true})
+                    assert(current.pending["0"].metal and current.shapeKeys.channels[1].selected)
+                end
+                add_metal()
+                send("select-shape",{group="Face",name="Length",enabled=false})
+                send("selection",{enabled=false})
+                S.equal(data[path],before,"cancel is read-only")
+                add_metal()
+                local function confirm()
+                    return send("create-group",{name="Face",editing="Face",global=false})
+                end
+                write_failed=true
+                assert(not pcall(confirm))
+                write_failed=false
+                S.equal(data[path],before,"failed confirmation preserves all saved values")
+                assert(snapshot().selectionMode)
+                current=confirm()
+                assert(not current.shapeKeys.shapeOnly and current.shapeKeys.hasChannels)
+                local function mixed(name,value,enabled)
+                    send("material",{part=0,name="metal",enabled=enabled})
+                    send("shape-value",{preset=snapshot().selectedPreset,group="Face",name="Length",value=value})
+                    send("save",{name=name})
+                    local stored=data[path].groups.Face.presets[name]
+                    assert(stored.sks_values.Length==value and stored["0"].materials.metal==enabled and not stored.sks)
+                end
+                mixed("Tight",.8,true)
+                mixed("Loose",0,false)
+                send("preset-key",{group="Face",name="Tight",key=3})
+                assert(not pcall(send,"preset-key",{group="Face",name="Loose",key=3}))
+                send("preset",{name="Loose"})
+                frames[1](); assert(lease==0)
+                reframework.is_key_down=function(_,code) return code==0x11 or code==0x72 end
+                frames[1](); assert(lease==.8 and snapshot().selectedPreset=="Tight")
+                send("preset",{name="Loose"})
+                frames[1](); assert(lease==0,"held shortcut must not fire twice")
+                reframework.is_key_down=nil
+                send("edit-members",{group="Face"})
+                send("remove-member",{group="Face",part="0",name="metal"})
+                current=confirm()
+                assert(current.shapeKeys.shapeOnly and not data[path].groups.Face.presets.Tight["0"])
+                send("preset",{name="Expression"})
+                frames[1](); assert(lease==.28)
+                send("group",{name=""})
             else
                 assert(not snapshot().shapeKeys.available,"Wilds never enables the Rise compatibility path")
             end

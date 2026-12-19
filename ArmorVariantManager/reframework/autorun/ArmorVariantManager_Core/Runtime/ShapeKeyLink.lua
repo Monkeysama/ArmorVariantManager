@@ -22,9 +22,13 @@ function ShapeKeyLink.new(deps)
     local link = {}
     local api_ref, listener, failure, legacy, channels
     local attempts = {}
+    -- 新旧通道均使用 AVM 这个来源。玩家提前收回的通道，旧组合也不能再次接管。
+    local control = {paused={}, scan=0}
+    function link.reclaim(name) control.paused[name]=nil end
 
     -- SKS 每次扫描后可能换了捏脸配置，失败的键组下次推送时重试。
     local function on_scan()
+        control.scan=control.scan+1
         if channels then channels.invalidate() end
         for _, attempt in pairs(attempts) do
             if attempt.error then attempt.retry = true end
@@ -32,6 +36,7 @@ function ShapeKeyLink.new(deps)
     end
 
     function link.reset()
+        control.paused={}
         if channels then channels.reset(); channels = nil end
         if listener and type(api_ref.off) == "function" then pcall(api_ref.off, listener) end
         if legacy then
@@ -60,10 +65,10 @@ function ShapeKeyLink.new(deps)
         if type(value) ~= "table" then return nil end
         if type(value.select_group_option) ~= "function" or type(value.clear_selection) ~= "function"
             or type(value.selection) ~= "function" then
-            legacy = deps.legacy and deps.legacy.connect(value, ShapeKeyLink.OWNER)
+            legacy = deps.legacy and deps.legacy.connect(value, ShapeKeyLink.OWNER, control)
             if not legacy then return nil end
         end
-        channels = deps.channels and deps.channels.connect(value, ShapeKeyLink.OWNER)
+        channels = deps.channels and deps.channels.connect(value, ShapeKeyLink.OWNER, control)
         if type(value.on) == "function" then
             local ok, id = pcall(value.on, "scan", on_scan)
             if ok then listener = id end

@@ -16,7 +16,9 @@ function Materials.new(deps)
             if imgui.tree_node(label) then
                 -- 1. 整体 Mesh 开关
                 local is_enabled = call(mesh_component, "get_Enabled")
-                if access.weapon_mesh_locked and context.weapon then
+                if context.picking then
+                    imgui.text(deps.translate("sks_pick"))
+                elseif access.weapon_mesh_locked and context.weapon then
                     imgui.begin_disabled(true)
                     imgui.checkbox(deps.translate("enable_mesh"), true)
                     imgui.end_disabled()
@@ -43,7 +45,8 @@ function Materials.new(deps)
                             return false
                         end
                         if context.selecting then
-                            return context.new_global or deps.owner(part_index, mn) == nil
+                            local owner = deps.owner(part_index, mn)
+                            return context.new_global or owner == nil or owner == context.editing_group
                         else
                             return deps.in_context(part_index, mn)
                         end
@@ -156,7 +159,7 @@ function Materials.new(deps)
                                 -- A. 分组创建模式
                                 if context.selecting then
                                     local is_selected = context.pending[s_idx] and context.pending[s_idx][mat_name]
-                                    if owner and not context.new_global then
+                                    if owner and owner~=context.editing_group and not context.new_global then
                                         -- 普通分组不能选择已被其他普通分组占用的材质
                                         imgui.text_colored(string.format("[%d] %s (%s: %s)", i, mat_name, deps.translate("already_in_group"), owner), 0xFF808080)
                                     else

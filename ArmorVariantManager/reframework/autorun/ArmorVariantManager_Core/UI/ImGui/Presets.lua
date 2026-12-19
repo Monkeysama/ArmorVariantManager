@@ -10,6 +10,8 @@ function Presets.new(app, view)
     local set_ground_clipping_settings = app.height and app.height.set
     local manual_import = app.manual_import
     local sks_editor = require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys").new(app)
+    local hotkey_labels = {}
+    for i=1,12 do hotkey_labels[i+1]="Ctrl+F"..i end
     local manual_selector = {files={}, names={}, index=1, open=false, error=""}
     local function draw_manual_import(body_id)
         if not manual_import or state.weapon then return end
@@ -45,12 +47,57 @@ function Presets.new(app, view)
     end
 
 
+    local function picker(body_id)
+        local edit=state.editing_group
+        if edit then
+            imgui.text(T("sks_edit") .. " · " .. edit)
+            imgui.text(T("sks_prune"))
+        else
+            local changed,text=imgui.input_text(T("name").."##gn",view.new_group_name)
+            if changed then view.new_group_name=text end
+            local toggle,enabled=imgui.checkbox(T("is_global_group").."##gisgl",state.selection_global)
+            if toggle then workspace.set_selection_global(enabled) end
+        end
+        imgui.text(T("sks_members"))
+        local count=0
+        local function item(title,items,key)
+            count=count+1
+            if imgui.button(T("sks_remove").."##member"..count) then items[key]=nil end
+            imgui.same_line()
+            imgui.text(title)
+        end
+        for part,items in pairs(state.pending) do
+            for mat,selected in pairs(items) do
+                if selected then item((T(PART_INDEX_TO_NAME[tonumber(part)]) or part).." · "..mat,items,mat) end
+            end
+        end
+        for key in pairs(state.pending_shapes) do item(T("sks_panel").." · "..key,state.pending_shapes,key) end
+        if count==0 then imgui.text(T("sks_group_hint")) end
+        if imgui.button(T(edit and "sks_apply_members" or "confirm_creation").."##gconfirm") then
+            local name=edit or view.new_group_name:match("^%s*(.-)%s*$")
+            local ok,err=app.create_new_group(name,body_id,state.selection_global)
+            if ok then
+                workspace.select_group(name)
+                view.new_group_name,view.member_error="",nil
+                return
+            end
+            view.member_error=err or T("sks_save_failed")
+        end
+        imgui.same_line()
+        if imgui.button(T("cancel").."##gcancel") then
+            workspace.set_selecting(false)
+            view.new_group_name,view.member_error="",nil
+        end
+        if view.member_error then imgui.text_colored(view.member_error,0xFF0000FF) end
+    end
+
     return function(body_id)
         if view.imported ~= workspace.imported then
             view.imported, view.sort_mode = workspace.imported, nil
         end
         -- 使用 pcall 包裹整个预设管理区域，防止 UI 脚本报错导致 ImGui Mismatch 崩溃
         local ui_status, ui_err = pcall(function()
+            if state.selecting and app.shape_groups and not state.weapon then picker(body_id); return end
             -- 配置被还原提示横幅：检测到主配置被 mod 重装覆盖时，提供一键恢复入口
             -- 恢复/忽略后由配置会话立即隐藏横幅。
             if config_session.pending(body_id) then
@@ -113,11 +160,27 @@ function Presets.new(app, view)
                     sks_editor.draw(sks_row, sks_status, body_id, state.group == "" and T("main_list") or state.group)
                 elseif #state.presets > 0 then
                     local changed_idx, idx = imgui.combo("##preset_selector", state.preset_index, state.presets)
-                    if changed_idx then
+                    if changed_idx and app.shape_groups and not state.weapon then
+                        local ok,err=app.choose_armor_preset(body_id,state.group,state.presets[idx])
+                        view.key_error=not ok and (err or T("sks_save_failed")) or nil
+                    elseif changed_idx then
                         state.preset_index = idx
                         local current_preset_name = state.presets[state.preset_index]
                         if current_preset_name then app.apply_preset(current_preset_name) end
                         app.auto_set_selected_preset_as_default(body_id)
+                    end
+                    if app.shape_groups and not state.weapon then
+                        local owner = state.group=="" and workspace.config or workspace.config.groups[state.group]
+                        local name = state.presets[state.preset_index]
+                        local key = type(owner.preset_hotkeys)=="table" and tonumber(owner.preset_hotkeys[name]) or 0
+                        hotkey_labels[1]=T("preset_no_key")
+                        imgui.set_next_item_width(-1)
+                        local changed_key, slot = imgui.combo("##preset_key", key+1, hotkey_labels)
+                        if changed_key then
+                            local ok, reason = app.bind_preset(name,slot-1,body_id)
+                            view.key_error = not ok and (reason or T("sks_save_failed")) or nil
+                        end
+                        if view.key_error then imgui.text(view.key_error) end
                     end
                 else
                     local no_preset_key = state.weapon and "no_weapon_presets" or "no_presets"
@@ -221,6 +284,10 @@ function Presets.new(app, view)
                         workspace.set_selecting(true)
                     end
                     if state.group ~= "" then
+                        if app.shape_groups and not state.weapon then
+                            imgui.same_line()
+                            if imgui.button(T("sks_edit")) then workspace.set_selecting(true,state.group) end
+                        end
                         imgui.same_line()
                         if imgui.button(T("delete_group") .. "##right") then
                             app.delete_group(state.group, body_id)

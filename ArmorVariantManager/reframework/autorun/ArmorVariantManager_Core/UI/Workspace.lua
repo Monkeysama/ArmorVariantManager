@@ -1,6 +1,8 @@
 local Workspace = {}
 
 function Workspace.new(game, backend, config_session, GameConfig)
+    local ShapeGroups = not game.wilds and require(game.prefix .. "ShapeGroups")
+    local copy = require("ArmorVariantManager_Core.Presets.Compose").copy
     local PresetGroups = require("ArmorVariantManager_Core.Presets.Groups")
     local runtime, appearance = backend.runtime, backend.appearance
     local loaded_configs = config_session.cache
@@ -133,12 +135,40 @@ function Workspace.new(game, backend, config_session, GameConfig)
         return PresetGroups.owner(workspace.config, part_index, mat_name)
     end
 
-    function workspace.set_selecting(enabled)
-        state.selecting, state.selection_global, state.pending = enabled, false, {}
+    function workspace.set_selecting(enabled, editing)
+        local owner
+        if editing then
+            owner = (workspace.config.groups or {})[editing]
+            if not enabled or not ShapeGroups or state.weapon or state.group ~= editing or not owner then return false end
+        end
+        state.selecting, state.selection_global = enabled, owner and owner.is_global == true or false
+        state.pending, state.pending_shapes = owner and copy(owner.mask or {}) or {}, owner and ShapeGroups.members(owner) or {}
+        state.editing_group = editing
+        return true
+    end
+
+    function workspace.pick_shape(key, enabled, view)
+        if not ShapeGroups or not state.selecting or state.weapon or type(enabled) ~= "boolean"
+            or type(key) ~= "string" or key == "" then return false end
+        if enabled then
+            local owner = ShapeGroups.owners(workspace.config)[key]
+            if not state.selection_global and owner and owner ~= state.editing_group then return false, "形态键已属于 "..owner end
+            local found = false
+            for _,row in ipairs(view.channels or {}) do
+                if row.name == key and not row.problem then found = true end
+            end
+            if not found then return false,"无法识别形态键" end
+        end
+        state.pending_shapes[key] = enabled or nil
+        return true
     end
 
     function workspace.set_selection_global(enabled)
+        if state.editing_group then return end
         state.selection_global = enabled
+        if ShapeGroups and not state.weapon and not enabled then
+            for key in pairs(ShapeGroups.owners(workspace.config)) do state.pending_shapes[key]=nil end
+        end
         if enabled then return end
         for part, materials in pairs(state.pending) do
             for name in pairs(materials) do
@@ -184,6 +214,7 @@ function Workspace.new(game, backend, config_session, GameConfig)
         if state.weapon == weapon_mode then return end
         end_material_preview()
         if state.body_id then state.mode_groups[state.body_id] = state.group end
+        if state.selecting then workspace.set_selecting(false) end
         state.weapon = weapon_mode
         state.body_id = nil
         state.group = ""

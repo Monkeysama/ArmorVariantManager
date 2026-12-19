@@ -29,7 +29,8 @@ function Main.new(app)
         body_id = workspace.get_body_id, selected = workspace.get_effective_group_presets,
         context = function()
             return {filters = view.filters, pending = state.pending,
-                selecting = state.selecting, new_global = state.selection_global,
+                selecting = state.selecting, new_global = state.selection_global, editing_group=state.editing_group,
+                picking=state.selecting and not game.wilds and not state.weapon,
                 overrides = workspace.material_overrides(), config = workspace.config,
                 group = state.group, weapon = state.weapon}
         end,

@@ -13,8 +13,8 @@ const props = defineProps<{
 }>();
 const selectedIndex = shallowRef<number | null>(null);
 const canShape = computed(() => props.snapshot.game === 'Rise' && !props.snapshot.weapon && !!props.snapshot.bodyId
-  && !props.snapshot.suspended && !props.snapshot.selectionMode && !props.paletteMode
-  && !!(props.snapshot.shapeKeys?.shapeOnly || props.snapshot.shapeKeys?.hasChannels || props.snapshot.shapeKeys?.rows.length));
+  && !props.snapshot.suspended && !props.paletteMode
+  && !!(props.snapshot.shapeKeys?.shapeOnly || props.snapshot.shapeKeys?.hasChannels || props.snapshot.selectionMode));
 const shapeOnly = computed(() => canShape.value && props.snapshot.shapeKeys?.shapeOnly === true);
 const shapeOpen = shallowRef(false);
 watch([() => props.snapshot.bodyId, () => props.snapshot.group, canShape, shapeOnly],
@@ -61,7 +61,7 @@ watch([() => props.canTune, () => props.tuning, shown], () => {
 <template>
   <section class="materials-pane">
     <p v-if="paletteMode && snapshot.materialEditing && snapshot.bodyId && !canTune" class="group-caption" role="status">{{ t('paletteChoosePreset') }}</p>
-    <nav v-if="canShape" class="shape-tabs" :aria-label="t('parts')">
+    <nav v-if="canShape && !shapeOnly" class="shape-tabs" :aria-label="t('parts')">
       <button class="part-row" :aria-pressed="!shapeOpen" @click="shapeOpen = false">{{ t('meshView') }}</button>
       <button class="part-row" :aria-pressed="shapeOpen" @click="shapeOpen = true">{{ t('shapePanel') }}</button>
     </nav>
@@ -97,7 +97,7 @@ watch([() => props.canTune, () => props.tuning, shown], () => {
       />
       <p v-if="!shown.length">{{ query ? t('noMatches') : t('noParts') }}</p>
     </div>
-    <section v-if="height && !shapeOpen && !shapeOnly" class="height-pane" :aria-label="height.label">
+    <section v-if="height && !snapshot.selectionMode && !shapeOpen && !shapeOnly" class="height-pane" :aria-label="height.label">
       <p v-if="heightUnavailableReason" class="setting-note height-unavailable" role="status">{{ heightUnavailableReason }}</p>
       <div v-else class="height-controls">
         <SettingControl

@@ -155,6 +155,7 @@ local frame_callbacks = {
 re.on_frame(function()
     runtime.tick(frame_callbacks)
     if dissolve and not runtime.is_suspended() then dissolve.update() end
+    if not game.wilds then app.update_preset_hotkeys() end
     if not scene_reset then app.update_shape_keys() end
 end)
 re.on_script_reset(app.shape_keys.reset)
