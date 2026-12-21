@@ -123,6 +123,13 @@ assert(out[2].is_puppet and out[2].config_key == "Leon_ch0100_40_00" and not out
 a.get_Draw, other.get_Draw = false, true
 out = step()
 assert(#out == 2 and out[2].config_key == "Leon_ch0100_40_02" and reads == 1)
+-- 实测双人镜头:里昂使用玩家本体,格蕾丝为过场替身。
+other.get_Draw = false
+cm.getPlayerContextRefFast.get_GameObject = leon
+out = step()
+assert(#out == 2 and out[1].id:match("^player:Leon_") and out[1].context)
+assert(out[2].id:match("^puppet:Grace_") and not out[2].context)
+other.get_Draw = true
 cm.getPlayerContextRefFast = nil
 assert(#step() == 2)
 mediator.get_IsPlayingCutScene = false
