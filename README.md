@@ -1,11 +1,16 @@
 # 差分管理器 (Armor Variant Manager)
 
+| 游戏 | 下载 |
+| --- | --- |
+| 怪物猎人：荒野 / 崛起 | [怪猎版 · Monster Hunter](https://github.com/Monkeysama/ArmorVariantManager/releases/latest) |
+| 生化危机 4 重制版 / 生化危机 9：安魂曲 | [生化版 · Resident Evil](https://github.com/Dimcirui/ArmorVariantManager-RE/releases/latest) |
+
 基于 REFramework 的装备差分管理工具，支持《怪物猎人：荒野》《怪物猎人：崛起》《生化危机 4 重制版》和《生化危机 9：安魂曲》。将多个外观差分合进一个 MOD，在游戏内切换网格、材质和预设，只占用一套装备的位置。
 
 ## 安装
 
 1. 为当前游戏安装 [REFramework](https://github.com/praydog/REFramework)。
-2. 将通用包解压到对应游戏根目录。
+2. 按上表下载对应游戏的 ZIP 安装包，解压到游戏根目录。
 
 ## 使用方式（MOD用户）
 

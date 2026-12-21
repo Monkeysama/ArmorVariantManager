@@ -38,10 +38,11 @@ if (command !== 'build' && command !== 'dev') throw new Error('用法：node scr
 const { build, createServer } = await import(pathToFileURL(require.resolve('vite')).href);
 const { default: vue } = await import(pathToFileURL(require.resolve('@vitejs/plugin-vue')).href);
 const shared = 'reff://shell/shared/reff-ui.mjs';
-const outDir = resolve(root, '../ArmorVariantManager/reframework/reff/plugins/monkeysama.avm/ui/dist');
+const reOnly = args.includes('--re');
+const outDir = reOnly ? join(root, '.cache/re/monkeysama.avm/ui/dist') : resolve(root, '../ArmorVariantManager/reframework/reff/plugins/monkeysama.avm/ui/dist');
 const config = {
   configFile: false, root, base: './', plugins: [vue()],
-  resolve: { alias: { vue: join(dependencies, 'vue'), 'element-plus': join(dependencies, 'element-plus'), '@reff/ui': ui, '@reff-sdk': sdk } },
+  resolve: { alias: { ...(reOnly ? { './Root.vue': join(root, 'src/re4/ReleaseRoot.vue') } : {}), vue: join(dependencies, 'vue'), 'element-plus': join(dependencies, 'element-plus'), '@reff/ui': ui, '@reff-sdk': sdk } },
   server: { host: '127.0.0.1', port: 5178, strictPort: true, fs: { allow: [root, reff] } },
   build: {
     target: 'es2020',
@@ -52,6 +53,10 @@ const config = {
 };
 if (command === 'build') {
   await build(config);
+  if (reOnly) {
+    copyFileSync(resolve(root, '../ArmorVariantManager/reframework/reff/plugins/monkeysama.avm/manifest.json'),
+      resolve(outDir, '../../manifest.json'));
+  }
   copyFileSync(join(reff, 'LICENSE'), join(outDir, 'REFF-LICENSE.txt'));
 }
 else { const server = await createServer(config); await server.listen(); server.printUrls(); }

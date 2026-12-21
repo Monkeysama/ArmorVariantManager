@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 import build_release as release
@@ -110,6 +111,36 @@ class ReleaseTests(unittest.TestCase):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertEqual(manifest["games"], release.UNIVERSAL_GAMES if game == "universal" else [release.GAMES[game]])
         self.assertEqual(manifest["extra"], {"keep": True})
+
+    def test_re_package_excludes_mh_and_injects_re_version(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with release_inputs(root), patch.object(release, "RE_PLUGIN", release.REFF_PLUGIN):
+                core = release.AUTORUN_SOURCE / "ArmorVariantManager_Core"
+                for name in ("Game.lua", "UI/Reff/Bridge.lua", "Games/RE4/Main.lua", "Games/RE9/Main.lua"):
+                    path = core / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("return {}", encoding="utf-8")
+                with self.assertRaises(RuntimeError):
+                    release.main(["--game", "re", "--tag", "v1.2.3"])
+                release.ensure_inputs("re")
+                release._build_release(root / "out", "1.2.3", "re")
+                directory, archive = release.release_paths(root / "out", "1.2.3", "re")
+                self.assertEqual(archive.name, "ArmorVariantManager-RE-v1.2.3.zip")
+                with zipfile.ZipFile(archive) as z:
+                    files = z.namelist()
+                    self.assertFalse(any("/Wilds/" in f or "/Rise/" in f or f.endswith(".rtex.6") for f in files))
+                    self.assertEqual(sum(f.endswith(".lua") for f in files), 5)
+                    self.assertIn(b"1.2.3-re", z.read("reframework/autorun/ArmorVariantManager.lua"))
+                    self.assertTrue(any(f.endswith("portrait.rtex.5") for f in files))
+                    self.assertTrue(any(f.endswith(".dll") for f in files))
+                    self.assertEqual(sum("/Dissolve/" in f for f in files), 3)
+                    manifest = json.loads(z.read("reframework/reff/plugins/monkeysama.avm/manifest.json"))
+                    self.assertEqual(manifest["games"], ["RE4", "RE9"])
+                    self.assertEqual(manifest["version"], "1.2.3-re")
+                (directory / "reframework/autorun/extra.lua").write_text("return {}", encoding="utf-8")
+                with self.assertRaises(RuntimeError):
+                    release.verify_release(directory, "re")
 
     def test_all_games_have_complete_separate_inventories_and_manifests(self):
         with tempfile.TemporaryDirectory() as temporary:
