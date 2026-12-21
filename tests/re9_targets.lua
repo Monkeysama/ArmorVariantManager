@@ -79,9 +79,23 @@ item.get_GameObject = go("bo20_00_008", grace)
 out = step()
 assert(#out == 2 and out[1].config_key == out[2].config_key and out[1].id ~= out[2].id)
 assert(added[bm] and added[out[1].source.body] and out[1].context and not out[2].context)
+view.get_Active = false
+local partner = go("cp_E800", (part("40", "ch0100_40_00")))
+local npc = obj({ get_GameObject = partner })
+cm.get_NPCContextList = obj({ get_Count = 1, get_Item = npc })
+out = step()
+assert(#out == 2 and out[1].label == "Grace" and out[2].is_partner)
+assert(out[2].config_key == "Leon_ch0100_40_00" and not out[2].context)
+partner.get_Draw = false
+assert(#step() == 1)
+partner.get_Draw, partner.get_Name = true, "cp_C610"
+assert(#step() == 1)
+partner.get_Name = "cp_E800"
 photo.get_IsBoot = true
 photo.getPlayerGameObjectPhotoMode = go("PlayerPhotoObject", (part("40", "ch0200_40_00")))
-assert(step()[1].config_key == "Grace_ch0200_40_00")
+out = step()
+assert(#out == 1 and out[1].config_key == "Grace_ch0200_40_00")
+cm.get_NPCContextList = nil
 photo.get_IsBoot, view.get_Active = false, false
 assert(#step() == 1 and not added[bm])
 cm.getPlayerContextRefFast = nil

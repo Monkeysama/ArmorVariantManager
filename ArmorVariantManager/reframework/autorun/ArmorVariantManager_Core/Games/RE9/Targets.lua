@@ -87,6 +87,20 @@ end
 
 function Targets.set_borrow_resolver() end
 
+-- 格蕾丝主控时,同行里昂用 NPC 专用根节点,身体仍为 ch0100。
+-- 不把 NPCContext 当 PlayerContext 传给条件,也不借用格蕾丝的状态。
+local function partners(add)
+    local manager = sdk.get_managed_singleton("app.CharacterManager")
+    local list = manager and manager:call("get_NPCContextList")
+    for i = 0, (list and list:call("get_Count") or 0) - 1 do
+        local npc = list:call("get_Item", i)
+        local go = npc and npc:call("get_GameObject")
+        if go and go:call("get_Valid") and go:call("get_Name") == "cp_E800" and go:call("get_Draw") then
+            add("partner", go, "cp_A000")
+        end
+    end
+end
+
 -- 物品检查也走 DetailSearch。只有鉴赏界面打开时才读当前展品。
 local function figure_root()
     local gui = sdk.get_managed_singleton("app.GuiManager")
@@ -197,6 +211,7 @@ function Targets.collect()
             add("player", photo or root, kind, context)
         end
     end
+    if context and not photo then optional("partner", partners, add) end
     optional("figure", figures, add)
     -- 条件与快捷键优先使用有玩家上下文的目标,其次才是独立的展示对象。
     for i, entry in ipairs(roots) do
@@ -209,12 +224,13 @@ function Targets.collect()
         local out, seen, registrations = {}, {}, {}
         for _, entry in ipairs(roots) do
             local source, body, head = scan(entry.root, seen, registrations)
-            if source then
+            if source and (entry.role ~= "partner" or body:match("^ch0100_")) then
                 local key = entry.label .. "_" .. body
                 local id = entry.role .. ":" .. key .. ":" .. tostring(entry.root:get_address())
                 out[#out + 1] = {
                     id = id, kind_id = body, config_key = key,
                     source = source, context = entry.context, label = entry.label,
+                    is_partner = entry.role == "partner",
                     is_figure = entry.role == "figure", is_puppet = entry.role == "puppet",
                     ident = { character = entry.label, head_mesh = head },
                 }
