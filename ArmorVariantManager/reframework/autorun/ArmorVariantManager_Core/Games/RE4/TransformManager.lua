@@ -470,6 +470,16 @@ local reuse = {}
 local epoch = 0
 function TransformManager.invalidate() epoch = epoch + 1; reuse = {} end
 
+-- 目标离场后地址可能被复用。仅清除此实例用过的配置签名和叠加结果。
+function TransformManager.forget_target(id)
+    local prefix = id .. "_"
+    for _, cache in ipairs({ last_state_cache, reuse }) do
+        for key in pairs(cache) do
+            if key:sub(1, #prefix) == prefix then cache[key] = nil end
+        end
+    end
+end
+
 local function reuse_key(config, picks, sparse, body_updater)
     local live, slots = Utils.live_material_names(body_updater)
     local parts = { tostring(epoch), tostring(config.armor_mirrors_body), tostring(picks.base) }

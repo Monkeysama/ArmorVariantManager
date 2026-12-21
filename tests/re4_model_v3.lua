@@ -328,6 +328,12 @@ do
     local _, again = TM.resolve("t1", cfg, {}, nil)
     assert(not again, "same picks = unchanged")
 
+    TM.resolve("t10", cfg, {}, nil)
+    TM.forget_target("t1")
+    local _, fresh = TM.resolve("t1", cfg, {}, nil)
+    local _, sibling = TM.resolve("t10", cfg, {}, nil)
+    assert(fresh and not sibling, "retiring one instance preserves its sibling")
+
     resolved, changed, info = TM.resolve("t1", cfg, {battle = true}, nil)
     assert(changed and resolved.body.materials.a == false and resolved.body.materials.j == false)
     assert(info.owner.body.a == "base" and info.layers.base.prio == 1)

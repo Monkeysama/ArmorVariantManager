@@ -1759,6 +1759,25 @@ function Main.start(ctx)
         end
     end
 
+    -- RE9 的鉴赏和过场实例会随切换反复销毁。只释放实例状态,保留按服装共用的配置。
+    function Main.release_missing_re9_targets(targets)
+        if Main.previous_re9_targets == targets then return end
+        Main.previous_re9_targets = targets
+        local live = {}
+        for _, target in ipairs(targets) do live[target.id] = true end
+        for id in pairs(last_mesh_identity) do
+            if not live[id] then
+                local ds = dissolve_state[id]
+                for key in pairs(ds and ds.drives or {}) do Dissolve.drive_end(key) end
+                for key in pairs(palette_drive_keys[id] or {}) do Dissolve.drive_end(key) end
+                last_mesh_identity[id], dissolve_state[id], palette_drive_keys[id] = nil, nil, nil
+                palette_state[id], palette_sig[id], palette_prev[id] = nil, nil, nil
+                palette_fade[id], palette_wsig[id] = nil, nil
+                TransformManager.forget_target(id)
+            end
+        end
+    end
+
     local function frame_logic()
         if Targets.tick then Targets.tick() end
         Main.nf = Main.features_on()
@@ -1778,6 +1797,7 @@ function Main.start(ctx)
         if Utils.end_frame then Utils.end_frame() end
         frame_weapons = nil
         local targets = Targets.collect()
+        if is_re9 then Main.release_missing_re9_targets(targets) end
         if #targets == 0 then
             if height_fix then height_fix.set_targets(frame_heights) end
             return
