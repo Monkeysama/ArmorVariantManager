@@ -116,7 +116,10 @@ local function test_actions(signals)
     node.get_MotionName="ch0100_Grapple_ch4000g1043_Axe00_Sneak_Kill_Front_VerB"
     assert(read().melee_action==4 and not read().is_gun_finisher)
     node.get_MotionName="ch0100_ch4000g1162_axe_pursuit_R"
+    assert(read().is_pursuit_melee and read().melee_action==4 and read().is_fatal_kill)
+    action.get_Hash=2154304614
     assert(read().is_pursuit_melee and read().melee_action==1 and not read().is_fatal_kill)
+    action.get_Hash=1001403660
     node.get_MotionName="ch0100_ch4000g0002_damage_bite_wp4000_escape_c08"
     assert(read().melee_action==0 and not read().is_fatal_kill)
     node.get_MotionName="ch0100_ch4000g0002_damage_bite_dead_c10"

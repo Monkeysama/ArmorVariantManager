@@ -79,7 +79,8 @@ local function grapple(updater, action)
     clip = clip:lower()
     local pursuit = clip:match("^axe_pursuit_") ~= nil
     local gun = clip:match("^%w+_head_shot_die") ~= nil or clip:match("^%w+_head_shoot_die") ~= nil
-    return gun or clip:match("^wall_head_stomping_") ~= nil
+    -- 踢击后经 GrappleMove 进入的双人斧击同时匹配追击和处决。
+    return pursuit or gun or clip:match("^wall_head_stomping_") ~= nil
         or clip:match("^axe%d*_sneak_kill_") ~= nil
         or clip:match("^axe_kneeling_down_") ~= nil
         or clip:match("^axe_floor_down_") ~= nil, gun, pursuit
