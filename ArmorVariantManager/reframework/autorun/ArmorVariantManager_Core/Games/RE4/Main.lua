@@ -1012,6 +1012,7 @@ function Main.start(ctx)
     local hotkey_logic = nil
     -- 武器显示:这一帧主控角色胜出的条件状态要求的模式("stowed" / "all" / nil)
     local frame_weapons = nil
+    if is_re9 then Main.weapon_visibility = require("ArmorVariantManager_Core.Games.RE9.Weapons") end
     local function load_palette_profiles(reload)
         if palette_profiles and not reload then return palette_profiles, palette_by_id end
         local extras, errors = {}, {}
@@ -1799,6 +1800,7 @@ function Main.start(ctx)
         local targets = Targets.collect()
         if is_re9 then Main.release_missing_re9_targets(targets) end
         if #targets == 0 then
+            if is_re9 then Main.weapon_visibility.apply(nil) end
             if height_fix then height_fix.set_targets(frame_heights) end
             return
         end
@@ -1866,7 +1868,11 @@ function Main.start(ctx)
         if not ok_sks then note_error("sks_link", err_sks) end
 
         -- 武器显示放在目标循环之后:要用玩家配置这一帧解出来的 weapons(apply_target 里记下)
-        if not is_re9 then
+        if is_re9 then
+            local ok_ws, err_ws = pcall(Main.weapon_visibility.apply, targets[1].weapons, frame_weapons,
+                global_config.weapon_hide_storage == true)
+            if not ok_ws then note_error("weapon_hide_storage", err_ws) end
+        else
             local ok_ws, err_ws = pcall(apply_weapon_hide_storage, context, frame_weapons)
             if not ok_ws then note_error("weapon_hide_storage", err_ws) end
         end
@@ -1877,7 +1883,13 @@ function Main.start(ctx)
     end
 
     -- 脚本重置时把改过的可见性组还原(材质开关没有原值记录,不还原)
-    re.on_script_reset(function() pcall(Utils.Viscon.reset) end)
+    re.on_script_reset(function()
+        if is_re9 then
+            local ok, err = pcall(Main.weapon_visibility.apply, nil)
+            if not ok then note_error("weapon_hide_storage", err) end
+        end
+        pcall(Utils.Viscon.reset)
+    end)
 
     re.on_frame(function()
         local ok, err = pcall(frame_logic)
@@ -2976,9 +2988,8 @@ function Main.start(ctx)
 
         -- 隐藏收纳武器是全局功能,不属于任何一个角色分组,画在分组逻辑之外,就一个勾选框。
         imgui.separator()
-        if is_re9 then
-            imgui.text(T("re9_visibility_hint"))
-        else
+        if is_re9 then imgui.text(T("re9_visibility_hint")) end
+        do
             local ch_st, st = imgui.checkbox(T("weapon_hide_storage_enabled") .. "###wh_storage",
                 global_config.weapon_hide_storage == true)
             if ch_st and Ops.set_global(global_config, "weapon_hide_storage", st) then

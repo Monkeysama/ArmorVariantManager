@@ -530,7 +530,7 @@ function Reff.new(deps)
             effectProviders = Dissolve.get_effect_providers(),
             characters = {}, character = "", notice = notice,
             -- RE9 没有的功能(见 Main.lua 里 is_re9 的分支);RE4 不发,网页按全部可用处理
-            supports = is_re9 and { height = false, weaponHide = false, mouseGuard = false, mdfReplace = false } or nil,
+            supports = is_re9 and { height = false, weaponHide = true, mouseGuard = false, mdfReplace = false } or nil,
             preview = deps.preview and deps.preview.snapshot() or nil }
         notice = nil
         local cur, groups, order = current()

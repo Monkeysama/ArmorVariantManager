@@ -30,17 +30,23 @@ local function photo_root()
     if root and root:call("get_Valid") and root:call("get_DrawSelf") then return root end
 end
 
-local function scan(root, seen, registrations)
+local function scan(root, seen, registrations, weapons)
     local source, by_slot, shadow_by_parent = {}, {}, {}
     local visits = 0
     mesh_type = mesh_type or sdk.typeof("via.render.Mesh")
-    local function visit(transform, parent, depth)
+    local function visit(transform, parent, depth, weapon)
         if not transform or depth > 12 or visits >= 1800 then return end
         visits = visits + 1
         local go = transform:call("get_GameObject")
         if not go or not go:call("get_Valid") then return end
         local mesh = go:call("getComponent(System.Type)", mesh_type)
-        if mesh and mesh:call("get_MeshReady") and mesh:call("get_MaterialNum") > 0 then
+        if depth == 1 and weapons and go:call("get_Name"):match("^arm%d%d%d%d$") then
+            weapon = {transform = transform, parts = {}}
+            weapons[#weapons + 1] = weapon
+        end
+        if weapon and mesh then
+            weapon.parts[#weapon.parts + 1] = {go=go, mesh=mesh, key=mesh:get_address()}
+        elseif mesh and mesh:call("get_MeshReady") and mesh:call("get_MaterialNum") > 0 then
             local path = Utils.get_mesh_resource_path(mesh)
             local id = path and path:lower():match("[/\\](ch%d%d%d%d_%d%d_[%d_]+)%.mesh")
             if id and path:lower():match("^character[/\\]ch[/\\]") then
@@ -57,7 +63,7 @@ local function scan(root, seen, registrations)
         end
         local child = transform:call("get_Child")
         while child and visits < 1800 and depth < 12 do
-            visit(child, go:get_address(), depth + 1)
+            visit(child, go:get_address(), depth + 1, weapon)
             child = child:call("get_Next")
         end
     end
@@ -230,7 +236,8 @@ function Targets.collect()
     if signature ~= last_roots or current_frame >= next_scan then
         local out, seen, registrations = {}, {}, {}
         for _, entry in ipairs(roots) do
-            local source, body, head = scan(entry.root, seen, registrations)
+            local weapons = entry.role == "player" and {} or nil
+            local source, body, head = scan(entry.root, seen, registrations, weapons)
             if source and (entry.role ~= "partner" or body:match("^ch0100_")) then
                 -- 离场时 Viscon 会还原显隐。复用同一个网格返回时也要重写一次，保留角色配置和目标 id。
                 if entry.role == "player" or entry.role == "partner" then
@@ -240,7 +247,7 @@ function Targets.collect()
                 local id = entry.role .. ":" .. key .. ":" .. tostring(entry.root:get_address())
                 out[#out + 1] = {
                     id = id, kind_id = body, config_key = key,
-                    source = source, context = entry.context, label = entry.label,
+                    source = source, context = entry.context, label = entry.label, weapons = weapons,
                     is_partner = entry.role == "partner",
                     is_figure = entry.role == "figure", is_puppet = entry.role == "puppet",
                     ident = { character = entry.label, head_mesh = head },

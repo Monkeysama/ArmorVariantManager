@@ -72,7 +72,25 @@ item.get_GameObject = go("bo20_00_000", leon, go("cp_A999", body))
 assert(step()[1].config_key == "Leon_ch0100_40_00")
 view.get_Active = false
 assert(#step() == 0 and not next(seen))
-local player = go("cp_A110", (part("40", "ch0200_40_01")))
+local weapons = require("ArmorVariantManager_Core.Games.RE9.Weapons")
+local function gear(name, joint, enabled, ...)
+    local node = go(name, ...)
+    node.get_Transform.get_ParentJoint = joint
+    local mesh = obj({get_Enabled = enabled})
+    function mesh:call(method, v)
+        if method == "set_Enabled" then self.get_Enabled = v else return self[method] end
+    end
+    node["getComponent(System.Type)"] = mesh
+    return node, mesh
+end
+local charm, cmsh = gear("Figure", "", true)
+local shadowGear, disabled = gear("Shadow", "", false)
+local scope, optic = gear("ath0304", "", true, charm, shadowGear)
+local rifle, long = gear("arm0601", "L_Prop_BackWepOffset_A", true, scope)
+local axe, melee = gear("arm0300", "C_HipWepChainA_0_1", true)
+local gun, pistol = gear("arm0007", "R_Wep", true)
+local lighter, prop = gear("PortableLighter", "L_Wep", true)
+local player = go("cp_A110", (part("40", "ch0200_40_01")), rifle, axe, gun, lighter)
 cm.getPlayerContextRefFast = obj({ get_IsActivePlayer = true, get_GameObject = player })
 view.get_Active = true
 item.get_GameObject = go("bo20_00_008", grace)
@@ -86,6 +104,19 @@ cm.get_NPCContextList = obj({ get_Count = 1, get_Item = npc })
 out = step()
 assert(#out == 2 and out[1].label == "Grace" and out[2].is_partner)
 assert(out[2].config_key == "Leon_ch0100_40_00" and not out[2].context)
+local items = out[1].weapons
+assert(#items == 3 and not out[2].weapons)
+weapons.apply(items, nil, true)
+assert(not long.get_Enabled and not optic.get_Enabled and not cmsh.get_Enabled)
+assert(not melee.get_Enabled and pistol.get_Enabled)
+rifle.get_Transform.get_ParentJoint, gun.get_Transform.get_ParentJoint = "R_Wep", "R_Prop_Hip_A"
+weapons.apply(items, "stowed", false)
+assert(long.get_Enabled and optic.get_Enabled and cmsh.get_Enabled and not disabled.get_Enabled and not pistol.get_Enabled)
+weapons.apply(items, "all", false)
+assert(not long.get_Enabled and not pistol.get_Enabled and prop.get_Enabled)
+weapons.apply(items, nil, false)
+assert(long.get_Enabled and pistol.get_Enabled and melee.get_Enabled and not disabled.get_Enabled)
+weapons.apply(items, "all")
 local partner_id, partner_body = out[2].id, out[2].source.body
 partner.get_Draw = false
 assert(#step() == 1)
@@ -93,8 +124,13 @@ partner.get_Draw, partner.get_Name = true, "cp_C610"
 assert(#step() == 1)
 partner.get_Name = "cp_E800"
 photo.get_IsBoot = true
-photo.getPlayerGameObjectPhotoMode = go("PlayerPhotoObject", (part("40", "ch0200_40_00")))
+local copy, copyMesh = gear("arm0007", "R_Prop_Hip_A", true)
+photo.getPlayerGameObjectPhotoMode = go("PlayerPhotoObject", (part("40", "ch0200_40_00")), copy)
 out = step()
+weapons.apply(out[1].weapons, "stowed")
+assert(not copyMesh.get_Enabled and long.get_Enabled and pistol.get_Enabled)
+weapons.apply(nil)
+assert(copyMesh.get_Enabled)
 -- 照相模式只替换主控。同行里昂仍在原 NPC 节点上，沿用原配置和实例。
 assert(#out == 2 and out[1].config_key == "Grace_ch0200_40_00" and out[1].context == cm.getPlayerContextRefFast)
 assert(out[2].id == partner_id and out[2].is_partner and not out[2].context and out[2].config_key == "Leon_ch0100_40_00")
