@@ -329,10 +329,11 @@ end
 
 -- 直接调节高于旧组合。同层从上至下取第一个有效值，0 也占有该通道。
 function M.resolve(cfg, groups, targets, manual, preview, index)
-    local picks,values,settings={},{},{timings={}}
+    local values,settings={},{timings={}}
     if not index or index.config~=cfg then index=M.compile(cfg) end
     local order,members,owners=index.order,index.members,index.owners
     manual=manual or groups or {}
+    local picks=Keys.resolve_picks(cfg,groups,targets,manual,order)
     local function merge(name,owner)
         local target = targets and saved(owner,targets[name])
         local selected = owner.is_global and groups and groups[name] or manual[name]
@@ -341,12 +342,7 @@ function M.resolve(cfg, groups, targets, manual, preview, index)
         if not p and not preview then return end
         local options=Keys.options(p)
         if options and options.sculpt and not settings.sculpt then settings.sculpt=options.sculpt end
-        if p and p.sks then
-            for k,v in pairs(Keys.read(p)) do if picks[k]==nil then picks[k]=v end end
-        end
-        -- 旧变身只覆盖明确指定的 SKS 组合，省略的组合沿用手动选择。
         if target and current then
-            for k,v in pairs(Keys.read(current)) do if picks[k]==nil then picks[k]=v end end
             local base=Keys.options(current)
             if base and not settings.sculpt then settings.sculpt=base.sculpt end
         end

@@ -112,6 +112,8 @@ node web/scripts/reff.mjs build --reff-root ../RE-FF
 
 两作防具分组由 `Presets/ShapeGroups.lua` 按 SKS 原始通道名解算。`sks_members` 是分组的成员表，缺省时从工作态 `sks_work` 与全部预设的 `sks_values` 推断。`sks_values` 的 0 是有效权重，旧 `sks` 的 0 表示关闭组合。`preset_hotkeys` 将同组预设名映射到 1 至 12。两个入口共用编辑和持久化逻辑，运行时按本地猎人当前防具取值。配置变化时更新成员和复制候选缓存。
 
+旧 `sks` 键组按主列表手动选择、普通组手动选择、主列表条件目标、普通组条件目标、全局组实际选择依次合并。每层按 `group_order` 排列，缺失的组按名称补在末尾。后者只覆盖明确指定的同名选项。单键 `sks_values` 优先于旧组合，依次取全局组、普通组、主列表中的首个有效值。两作的实际推送顺序由 `tests/shape_keys.lua` 覆盖。
+
 `Runtime/ShapeKeyLink.lua` 连接公开接口，`Runtime/ShapeChannels.lua` 校验来源并续租。单键没有释放原因事件，未重扫且租约仍有效时失去控制才视为提前收回。归还后仅在同一 SKS 实例确认已恢复捏脸或表情来源且仍需重算时标记刷新。`Runtime/LegacyShapeKeys.lua` 只在已验证的旧版读取组合快照，限《崛起》1.12.0 和《荒野》1.15.0，不调用 SKS 编辑命令。
 
 `Games/Wilds/ShapeTarget.lua` 核对本地猎人、编辑角色、预览及模型扫描状态。荒野单键跟随当前编辑角色，不能靠旧组合接口的角色参数隔离。防具条件过渡使用当前猎人的规则时长，独立于 DX12 绘制队列。运行 `tests/wilds_shape_keys.lua` 与 `tests/entrypoint.lua` 可检查角色切换、租约、条件变身和双端交互。

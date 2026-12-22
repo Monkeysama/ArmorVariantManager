@@ -194,8 +194,78 @@ current = {select_group_option=function() error("must not write without ownershi
 assert(not link.available())
 link.push({Hair="Long"})
 
+-- 从两作的角色状态经 App 推送到 SKS。旧键组后写覆盖，单键仍由同层首个有效值接管。
+local function check_priority(game, global)
+    local Selection = require("ArmorVariantManager_Core.Presets.Selection")
+    local cfg = require("ArmorVariantManager_Core.Config.Normalize").apply({
+        default_preset="Base", presets={Base=with({Face="Base", Hair="Base"}), Rule=with({Face="Rule"})},
+        group_order={"First", "Second"},
+        groups={
+            First={is_global=global, default_preset="On", presets={
+                On={sks={Face="A", Hair="Long"}, sks_values={Smile=0}},
+                Rule=with({Face="FirstRule"}), Partial=with({Hair="Short"})}},
+            Second={is_global=global, default_preset="On", presets={
+                On={sks={Face="B"}, sks_values={Smile=.8}}, Off=with({Face=0}), Plain={}}},
+            Zeta={default_preset="On", presets={On=with({Hat="Z"})}},
+            Alpha={default_preset="On", presets={On=with({Hat="A"})}},
+        },
+    }, require("ArmorVariantManager_Core.Games." .. game .. ".Config"))
+    local player, sks, held = {}, fake_sks(), {}
+    function sks.channels() return {{name="Smile"}} end
+    function sks.get(key)
+        if held[key] ~= nil then return held[key], "external:" .. ShapeKeyLink.OWNER end
+        return .5, "sculpt"
+    end
+    function sks.set(owner, key, value) assert(owner == ShapeKeyLink.OWNER); held[key] = value; return true end
+    function sks.release(owner, key) assert(owner == ShapeKeyLink.OWNER); held[key] = nil; return true end
+    local app = Fixture.new(game, {backend={save=function() return true end},
+        session={cache={armor=cfg}, load=function() return cfg end}})
+    app.runtime.actors.local_player = function() return player end
+    app.workspace.config = cfg
+    app.shape_keys = ShapeKeyLink.new({api=function() return sks end, game=game == "Wilds" and "mhwilds" or "mhrise",
+        channels=require("ArmorVariantManager_Core.Runtime.ShapeChannels")})
+    local context = app.appearance.state:get(tostring(player), "armor", "armor", cfg)
+    local manual = {[""]="Missing", First="On", Second="Missing"}
+    app.appearance.groups.armor = manual
+    local function check(label, targets, face, hair, smile)
+        local path = game .. (global and " global " or " ordinary ") .. label
+        context.targets = targets
+        context.groups = Selection.resolve_groups(cfg, manual, targets)
+        if game == "Rise" then
+            for name, target in pairs(targets or {}) do context.groups[name] = target end
+        end
+        local picks, values = app.shape_key_selection()
+        local expected = {Face=face, Hair=hair, Hat="Z"}
+        S.equal(picks, expected, path)
+        S.equal(values, {Smile=smile}, path .. " single")
+        app.update_shape_keys()
+        assert(not app.shape_keys.failure, app.shape_keys.failure)
+        S.equal(sks.picks, expected, path .. " sent")
+        S.equal(held, values, path .. " held")
+    end
+    check("manual defaults and missing order", nil, "B", "Long", 0)
+    check("main rule", {[""]="Rule"}, global and "B" or "Rule", "Long", 0)
+    check("first rule", {[""]="Rule", First="Rule"}, global and "B" or "FirstRule",
+        global and "Base" or "Long", global and .8 or nil)
+    check("partial rule", {First="Partial"}, "B", "Short", global and .8 or nil)
+    check("explicit off", {First="Rule", Second="Off"}, 0, global and "Base" or "Long")
+    check("empty rule", {Second="Plain"}, global and "A" or "B", "Long", 0)
+    cfg.groups.Second.sks_work = with({Face="Draft"})
+    check("working copy", nil, "Draft", "Long", 0)
+    check("rule over working copy", {Second="Off"}, 0, "Long", 0)
+    check("rule omits working pick", {Second="Plain"}, global and "A" or "Draft", "Long", 0)
+    check("return to working copy", nil, "Draft", "Long", 0)
+    cfg.groups.Second.sks_work = {_empty=true}
+    check("released working copy", nil, "A", "Long", 0)
+    cfg.groups.Second.sks_work = nil
+    assert(app.reorder_groups({"Second", "First", "Alpha", "Zeta"}, "armor"))
+    check("reordered groups", nil, "A", "Long", .8)
+end
+
 -- 业务接口：设置写盘失败恢复原值，覆盖保存带上联动，本地猎人的解算结果。
 for _, game in ipairs({"Wilds", "Rise"}) do
+    check_priority(game, false)
+    check_priority(game, true)
     local materials = require("ArmorVariantManager_Core.Games." .. game .. ".Presets")
     local base = {["0"]={materials={cloth=true}}}
     local linked = {["0"]={materials={cloth=false}}, sks={materials="Long", mesh_enabled=0}}

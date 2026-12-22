@@ -15,15 +15,18 @@ local function valid_group(name) return type(name) == "string" and name ~= "" en
 local function valid_option(value) return (type(value) == "string" and value ~= "") or value == 0 end
 ShapeKeys.valid_group, ShapeKeys.valid_option = valid_group, valid_option
 
--- 只返回能发送的条目；其他值读入时跳过，写回时仍随预设原样保留。
-function ShapeKeys.read(preset)
-    local result = {}
+-- 只覆盖能发送的条目；其他值读入时跳过，写回时仍随预设原样保留。
+local function merge_picks(result, preset)
     local field = type(preset) == "table" and preset[ShapeKeys.FIELD]
     if type(field) ~= "table" then return result end
     for group, option in pairs(field) do
         if valid_group(group) and valid_option(option) then result[group] = option end
     end
     return result
+end
+
+function ShapeKeys.read(preset)
+    return merge_picks({}, preset)
 end
 
 local function weight(value)
@@ -223,16 +226,47 @@ function ShapeKeys.tools(preset, request, config, save)
     return true
 end
 
--- 与 Selection.compose 的覆盖顺序一致：主列表、普通组、规则目标、全局组，后写的键组覆盖先写的。
--- 主列表和普通组取手动基线，全局组取角色解算后的选择（含规则替换）。
+-- 旧键组先合成手动基线，再叠加规则，最后应用角色实际选中的全局预设。后写的同名选项覆盖先写的。
+local function compose(config, groups, targets, manual, order, merge)
+    groups = groups or {}
+    manual = manual or groups
+    merge(find(config, manual[""], true), config.sks_work)
+    for _, name in ipairs(order) do
+        local group = config.groups[name]
+        if not group.is_global then merge(find(group, manual[name], true), group.sks_work) end
+    end
+    if targets then
+        merge(find(config, targets[""], false))
+        for _, name in ipairs(order) do
+            local group = config.groups[name]
+            if not group.is_global then merge(find(group, targets[name], false)) end
+        end
+    end
+    for _, name in ipairs(order) do
+        local group = config.groups[name]
+        if group.is_global then
+            local work = group.sks_work
+            if targets and targets[name] then work = nil end
+            merge(find(group, groups[name], true), work)
+        end
+    end
+end
+
+-- 运行时只合成旧 sks，复用成员索引的排序。工作态替代手动预设，规则替换的全局组不再叠加工作态。
+function ShapeKeys.resolve_picks(config, groups, targets, manual, order)
+    local picks = {}
+    compose(config, groups, targets, manual, order, function(preset, work)
+        merge_picks(picks, type(work) == "table" and work or preset)
+    end)
+    return picks
+end
+
 function ShapeKeys.resolve(config, groups, targets, manual, preview)
     local result, values, settings = {}, {}, {timings={}}
     if type(config) ~= "table" then return result end
-    groups = groups or {}
-    manual = manual or groups
     local function merge(preset)
         if not preset then return end
-        for group, option in pairs(ShapeKeys.read(preset)) do result[group] = option end
+        merge_picks(result, preset)
         local options = ShapeKeys.options(preset)
         if options and options.sculpt then settings.sculpt = options.sculpt end
         if preset[ShapeKeys.VALUES] then
@@ -245,23 +279,7 @@ function ShapeKeys.resolve(config, groups, targets, manual, preview)
             values[preview.name], settings.preview = preview.value, preview.name
         end
     end
-    local order = ordered_groups(config)
-    merge(find(config, manual[""], true))
-    for _, name in ipairs(order) do
-        local group = config.groups[name]
-        if not group.is_global then merge(find(group, manual[name], true)) end
-    end
-    if targets then
-        merge(find(config, targets[""], false))
-        for _, name in ipairs(order) do
-            local group = config.groups[name]
-            if not group.is_global then merge(find(group, targets[name], false)) end
-        end
-    end
-    for _, name in ipairs(order) do
-        local group = config.groups[name]
-        if group.is_global then merge(find(group, groups[name], true)) end
-    end
+    compose(config, groups, targets, manual, ordered_groups(config), merge)
     return result, values, settings
 end
 
