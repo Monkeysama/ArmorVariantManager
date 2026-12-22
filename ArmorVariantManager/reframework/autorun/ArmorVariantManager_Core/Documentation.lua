@@ -12,7 +12,7 @@ return {
             {
                 title = "2. 预设",
                 paragraphs = {
-                    "勾选要显示的材质，输入预设名称，点击「保存为新预设」。防具预设可同时保存材质显隐和形态键数值。切换预设前，请先保存想保留的调节。",
+                    "在 REF「预设管理」中选择分组，点击「调整部件」打开浮窗，调整后在底栏输入名称并保存。关闭浮窗会保留调整，不创建预设。也可在主面板填好名称，点击「新增预设」快速保存。防具预设可同时保存材质显隐和形态键数值。切换预设前，请先保存想保留的调节。",
                     "例如在「上衣」组中选入外套和 Corset 形态键。显示外套，把 Corset 调到 0.8，保存为「收腰」。隐藏外套，把 Corset 调到 0，保存为「宽松」。",
                     "防具预设默认不绑定快捷键。可为每个预设选择 Ctrl+F1 至 Ctrl+F12 中的一组按键，同一套防具内不能重复。游戏在后台、切场、查看武器或选择分组成员时，快捷键暂停响应。"
                 }
@@ -47,7 +47,7 @@ return {
             {
                 title = "6. 变身管理",
                 paragraphs = {
-                    "基础预设管理基础上的功能，可以根据游戏内的不同条件动态操控预设变化。",
+                    "在 REF「变身管理」中选择条件和状态或节点。点击「添加条件」或已有的目标行，在浮窗中选择分组和预设。单选模式下点选条件即切换生效条件，并行模式下点选仅切换编辑内容。",
                     "变身管理具有回退功能，以血量触发为例，当血量低于 80 时从 A 变为 B，那当血量高于 80 时自动回退到 A。",
                     "多状态并行时，优先级数字越小则表示优先级越高。",
                 }
@@ -83,7 +83,7 @@ return {
                 {
                     title = "2. Presets",
                     paragraphs = {
-                        "Select the materials to show, enter a name and save a new preset. Armor presets can store both material visibility and shape key weights. Save any adjustments you want to keep before switching presets.",
+                        "In REF, choose a group in Presets and click Edit Parts. Adjust the appearance, enter a name at the bottom and click Save. Closing the window keeps edits without creating a preset. To save directly, enter a name in Presets and click New Preset. Armor presets can store both material visibility and shape key weights. Save any adjustments you want to keep before switching presets.",
                         "For example, add a coat and the Corset key to a group. Show the coat and set Corset to 0.8, then save as Tight. Hide the coat and set Corset to 0, then save as Loose.",
                         "Armor presets start with no shortcut. Choose Ctrl+F1 through Ctrl+F12, using each shortcut only once per armor configuration. Shortcuts pause while the game is in the background, scenes change, the weapon tab is active or you select group members."
                     }
@@ -118,7 +118,7 @@ return {
                 {
                     title = "6. Transform Manager",
                     paragraphs = {
-                        "This feature builds on preset management and can switch presets dynamically according to in-game conditions.",
+                        "In REF, open Rules and choose a condition and a state or node. Add or edit a target to pick a group and preset. Selecting a condition in single mode activates it. In parallel mode, selection only changes what you edit.",
                         "The Transform Manager supports fallback behavior. For example, if health below 80 switches from A to B, health above 80 automatically falls back to A.",
                         "In parallel mode, a smaller priority number means a higher priority."
                     }
@@ -151,7 +151,7 @@ return {
                 title = "使用",
                 paragraphs = {
                     "选择分组，再选择预设即可应用；点击设为默认，可指定下次加载该装备时使用的预设。",
-                    "默认启用“自动将选中预设设为默认”，可在设置中关闭。材质显隐修改属于草稿，仍需点击保存为新预设或覆盖预设，才会保存到预设文件。"
+                    "默认启用「自动将选中预设设为默认」，可在 REF 的「预设选项」或 REFF 设置中关闭。材质显隐修改属于草稿，需要新增预设或点击「覆盖预设」才能保存。"
                 }
             },
             {
@@ -209,7 +209,7 @@ return {
                     title = "Using Presets",
                     paragraphs = {
                         "Select a group, then select a preset to apply it. Click Set as Default to choose the preset used the next time this equipment loads.",
-                        "The Automatically set selected preset as default option is enabled by default and can be disabled in Settings. Material visibility edits are drafts; click Save as New Preset or Overwrite Preset to save them to the preset file."
+                        "Automatically set selected preset as default starts enabled. Turn it off in Preset Options in REF or Settings in REFF. Material visibility edits are drafts until you save a new preset or click Overwrite Preset."
                     }
                 },
                 {
@@ -266,6 +266,17 @@ return {
         title = "更新日志",
         heading = "更新日志（《荒野》与《崛起》通用版）",
         entries = {
+            {
+                title = "V5.1.2",
+                paragraphs = {
+                    "重设计 REF 原生面板，分为预设管理、部件外观、变身管理和设置。分组与预设列表可分别用滚轮翻页，右上角可快速切换中英文。",
+                    "新增预设时可在浮窗调整部件、形态键和防具高度。分组涉及的部位会自动展开，保存时检查同名预设。新增分组、编辑成员和排序也可在浮窗完成。",
+                    "变身管理一次只展开当前条件和节点。并行模式下浏览其他条件不会改变启用状态或优先级，目标分组和预设可在同一浮窗选择。",
+                    "REF 材质列表改为单列勾选，显示分组归属和实际列出的材质数量。《荒野》材质调色统一在 REFF 编辑，覆盖预设时保留已有调色。",
+                    "《荒野》根据场景、玩家名册和预览状态调整扫描频率，分帧处理场景搜索，降低日常游玩时的开销。保留补充扫描，用于发现名册外角色和同名预览模型。",
+                    "《崛起》形态键列表与已选成员可显示 SKS 提供的网格原名和中文译名，支持按两种名称搜索，原有预设绑定保持不变。",
+                }
+            },
             {
                 title = "V5.1.1",
                 paragraphs = {
@@ -488,6 +499,17 @@ return {
             title = "Changelog",
             heading = "Changelog (Wilds and Rise)",
             entries = {
+                {
+                    title = "V5.1.2",
+                    paragraphs = {
+                        "The native REF panel now has Presets, Parts, Rules and Settings tabs. Scroll through groups and presets independently and switch languages in the upper right.",
+                        "Create a preset in a separate window while adjusting parts, shape keys and armor height. Relevant parts expand automatically. Duplicate names are flagged before saving. Group creation, membership and sorting also open in separate windows.",
+                        "Rules shows one condition and node at a time. In parallel mode, browsing conditions leaves their enabled states and priorities unchanged. Pick a target group and preset together in one window.",
+                        "REF lists materials in one column with checkboxes, group ownership and a count of the rows shown. In Wilds, edit colors in REFF. Overwriting a preset preserves its existing colors.",
+                        "Wilds adjusts scan frequency as scenes, player rosters and previews change. Scene searches run across multiple frames to reduce overhead during play. Supplemental scans still find characters outside the roster and preview models with identical names.",
+                        "Rise can display and search both original mesh names and Chinese translations provided by SKS in shape key lists and selected members. Existing preset bindings stay intact.",
+                    }
+                },
                 {
                     title = "V5.1.1",
                     paragraphs = {

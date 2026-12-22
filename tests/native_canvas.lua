@@ -131,7 +131,7 @@ local function draw(down)
                 if close or ui.button("Cancel") then dialog=false end
             end)
         end
-        ui.footer("作者  MK, Moon","版本  5.1.1")
+        ui.footer("作者  MK, Moon","版本  5.1.2")
     end
     ui.finish()
     assert(not child and depth==0 and tree_depth==0)
@@ -155,7 +155,7 @@ tree=true
 draw(false)
 assert(text_y["当前模式"]==text_y["切换"])
 assert(text_y["生命值(%)"]==text_y["50"] and text_y["50"]==text_y["删除"])
-assert(text_y["作者  MK, Moon"]==text_y["版本  5.1.1"] and text_y["版本  5.1.1"]>hits["avm/##presets"].bottom)
+assert(text_y["作者  MK, Moon"]==text_y["版本  5.1.2"] and text_y["版本  5.1.2"]>hits["avm/##presets"].bottom)
 assert(text_y["EN"]==text_y["防具差分"] and hits["avm/language"].x>hits["avm/mode2"].right)
 click("language")
 assert(language=="en" and text_y["中"] and hits["avm/rules"])
