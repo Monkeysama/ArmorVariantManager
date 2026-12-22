@@ -45,10 +45,10 @@ local function plain_detached(value, forbidden)
     assert(numbers == #value, "array has a hole")
 end
 
-local versions = { "V5.0.3", "V5.0.2", "V5.0.1", "V5.0.0", "V4.3.4", "V4.3.3", "V4.3.2", "V4.3.1", "V4.3.0", "V4.2.2", "V4.2.1", "V4.2.0",
+local versions = { "V5.1.0", "V5.0.3", "V5.0.2", "V5.0.1", "V5.0.0", "V4.3.4", "V4.3.3", "V4.3.2", "V4.3.1", "V4.3.0", "V4.2.2", "V4.2.1", "V4.2.0",
     "V4.1.2", "V4.1.1", "V4.1.0", "V4.0.0", "V3.3.0", "V3.2.0", "V3.1.0", "V3.0.0", "V2.1.1",
     "V2.0.0", "V1.2.1", "V1.2.0", "V1.1.0", "V1.0.0" }
-local paragraph_counts = { 5, 4, 1, 4, 3, 2, 3, 3, 3, 1, 3, 3, 1, 1, 1, 4, 1, 3, 1, 1, 1, 3, 1, 1, 1, 1 }
+local paragraph_counts = { 9, 5, 4, 1, 4, 3, 2, 3, 3, 3, 1, 3, 3, 1, 1, 1, 4, 1, 3, 1, 1, 1, 3, 1, 1, 1, 1 }
 local section_ids = { "configure", "usage", "changelog" }
 
 for _, language in ipairs({ "zh", "en" }) do
@@ -70,12 +70,12 @@ for _, language in ipairs({ "zh", "en" }) do
                 S.equal(section.entries, expected)
             end
             assert(#snapshot.sections[1].entries == (game == "Wilds" and 8 or 7))
-            assert(#snapshot.sections[2].entries == 4)
+            assert(#snapshot.sections[2].entries == 6)
             local history = snapshot.sections[3]
             assert(history.title == (language == "zh" and "更新日志" or "Changelog"))
             assert(history.heading == (language == "zh" and "更新日志（《荒野》与《崛起》通用版）" or "Changelog (Wilds and Rise)"))
-            assert(history.entries[1].title == "V5.1.0" and #history.entries[1].paragraphs == 9)
-            assert(history.entries[6].groupTitle == (language == "zh" and "更新日志（原《荒野》版本历史）" or "Changelog (Original Wilds Version History)"))
+            assert(history.entries[1].title == "V5.1.1" and #history.entries[1].paragraphs == 11)
+            assert(history.entries[7].groupTitle == (language == "zh" and "更新日志（原《荒野》版本历史）" or "Changelog (Original Wilds Version History)"))
             assert(#history.entries == #versions + 1)
             for index, version in ipairs(versions) do
                 local entry = history.entries[index + 1]
@@ -102,6 +102,11 @@ for _, language in ipairs({ "zh", "en" }) do
             assert(performance[2]:find(language == "zh" and "崛起" or "In Rise", 1, true))
             assert(performance[2]:find(language == "zh" and "为其他玩家应用差分" or "Apply variants to other players", 1, true))
             local configure = all_text(snapshot.sections[1])
+            assert(configure:find("Ctrl+F12", 1, true))
+            assert(usage:find(language == "zh" and "单键设为 0" or "weight of 0", 1, true))
+            assert(usage:find(language == "zh" and "旧组合中的 0" or "legacy option of 0", 1, true))
+            assert((usage:find("material_profiles/", 1, true) ~= nil) == (game == "Wilds"))
+            assert((usage:find("DX12", 1, true) ~= nil) == (game == "Rise"))
             if game == "Wilds" then
                 local route = (language == "zh" and "设置 → " or "Settings > ") .. Localization[language].heel_title
                 assert(configure:find(route, 1, true))
@@ -119,13 +124,13 @@ end
 test("historical literals and numbers are unchanged", function()
     local zh = Help.snapshot("zh", "Rise").sections[3].entries
     local en = Help.snapshot("en", "Rise").sections[3].entries
-    assert(zh[6].paragraphs[2] == "2. 支持在勾选的 +10 cm 与 0 cm 预设之间切换；归零按钮会勾选并设为 0 cm。")
-    assert(en[6].paragraphs[2] == "2. Switch between checked +10 cm and 0 cm presets to raise or reset height. Reset now checks the option and sets 0 cm.")
-    assert(zh[17].paragraphs[1] == "1. 新增独立 UI 面板，默认使用 Home 键打开。")
-    assert(en[17].paragraphs[1] == "1. Added an independent UI panel, opened with the Home key by default.")
-    assert(zh[17].paragraphs[3] == "3. 新增自动保存预设功能，默认启用。")
-    assert(en[17].paragraphs[3] == "3. Added automatic preset saving, enabled by default.")
-    assert(zh[27].paragraphs[1] == "发布。" and en[27].paragraphs[1] == "Initial release.")
+    assert(zh[7].paragraphs[2] == "2. 支持在勾选的 +10 cm 与 0 cm 预设之间切换；归零按钮会勾选并设为 0 cm。")
+    assert(en[7].paragraphs[2] == "2. Switch between checked +10 cm and 0 cm presets to raise or reset height. Reset now checks the option and sets 0 cm.")
+    assert(zh[18].paragraphs[1] == "1. 新增独立 UI 面板，默认使用 Home 键打开。")
+    assert(en[18].paragraphs[1] == "1. Added an independent UI panel, opened with the Home key by default.")
+    assert(zh[18].paragraphs[3] == "3. 新增自动保存预设功能，默认启用。")
+    assert(en[18].paragraphs[3] == "3. Added automatic preset saving, enabled by default.")
+    assert(zh[28].paragraphs[1] == "发布。" and en[28].paragraphs[1] == "Initial release.")
 end)
 
 test("snapshots cannot modify the source or later reads", function()
@@ -151,7 +156,7 @@ test("legacy numeric array and language fallback remain available", function()
     Documentation[2].en = english
     assert(ok, snapshot)
     assert(snapshot.sections[2].title == Documentation[2].title)
-    S.equal(snapshot.sections[2].entries, Documentation[2].entries)
+    S.equal(snapshot.sections[2], Help.snapshot("zh", "Wilds").sections[2])
 end)
 
 test("empty lists remain plain tables for bridge normalization", function()

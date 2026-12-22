@@ -24,6 +24,8 @@ export function documentationFor(game: Snapshot['game'], language: string): Docu
       paragraphs: [en ? 'Back up your equipment JSON before restoring or importing a configuration.' : '恢复或导入配置前，备份装备 JSON。'],
     }] },
     { id: 'changelog', title: en ? 'Changelog' : '更新日志', heading: en ? 'Changelog (Wilds and Rise)' : '更新日志（《荒野》与《崛起》通用版）', entries: [{
+      title: 'V5.1.1', paragraphs: [en ? 'Armor groups can combine mesh visibility and shape keys.' : '防具分组可同时管理网格显隐和形态键。'],
+    }, {
       title: 'V5.1.0', paragraphs: [en ? 'Wilds presets support live material editing.' : '《荒野》预设支持实时材质编辑。'],
     }, {
       title: 'V5.0.3', paragraphs: [en ? 'Select all or invert the material selection in REFF.' : 'REFF 材质面板支持全选和反选。'],

@@ -12,10 +12,9 @@ return {
             {
                 title = "2. 预设",
                 paragraphs = {
-                    "在材质列表中勾选好想要显示的效果，在创建新预设处输入名称，点击保存为新预设即可创建一个预设。",
-                    "本地猎人的防具可在新增分组或编辑成员时，跨网格显隐和形态键两页勾选。确认前只改清单。确认移出会清除此组工作值和所有预设里的对应记录。纯形态键组直接进入自由调节。",
-                    "例如给上衣组勾选外套和 Corset。显示外套、设为 0.8，保存为收腰。隐藏外套、设为 0，保存为宽松。0 仍会接管，归还才让出控制。切换预设前请先保存要保留的调节。可绑定 Ctrl+F1 至 Ctrl+F12。",
-                    "ShapeKeySystem（SKS）负责驱动。同名键的各部位共用权重。普通组独占形态键，全局组优先。新外观只需分享差管防具 JSON，旧组合仍需原 SKS 配置。缺少 SKS 时仍能使用显隐。荒野中请让 SKS 选中本地猎人。"
+                    "勾选要显示的材质，输入预设名称，点击「保存为新预设」。防具预设可同时保存材质显隐和形态键数值。切换预设前，请先保存想保留的调节。",
+                    "例如在「上衣」组中选入外套和 Corset 形态键。显示外套，把 Corset 调到 0.8，保存为「收腰」。隐藏外套，把 Corset 调到 0，保存为「宽松」。",
+                    "防具预设默认不绑定快捷键。可为每个预设选择 Ctrl+F1 至 Ctrl+F12 中的一组按键，同一套防具内不能重复。游戏在后台、切场、查看武器或选择分组成员时，快捷键暂停响应。"
                 }
             },
             {
@@ -28,7 +27,8 @@ return {
             {
                 title = "4. 分组",
                 paragraphs = {
-                    "点击新增分组，此时会进入材质选择状态，在防具列表里勾选想进行分组的材质，输入名称点击确认即可创建一个新的分组。",
+                    "点击「新增分组」并输入名称。防具可在「网格显隐」和「形态键」两页分别勾选成员，切换页面会保留选择。确认前可以检查或移除已选项，取消不会改变外观。",
+                    "用「编辑成员」调整已有分组。确认移出成员后，此组的当前调节和所有预设都会移除该成员的记录。只选形态键的分组会直接打开「自由调节」。",
                     "分组会将选中的材质从默认分组里抽离出来，这部分材质控制权交给对应的分组。",
                     "在默认分组中，能够看到材质被哪个分组占用。",
                     "适用于同一套装备有多个独立部位需要分别管理，且它们之间互不影响：比如腰部装饰有长裙/短裙/无三种，腿部有长靴/短靴两种，分别建组，互相独立切换。"
@@ -83,10 +83,9 @@ return {
                 {
                     title = "2. Presets",
                     paragraphs = {
-                        "Select the materials you want to show in the material list, enter a name in Create New Preset, and click Save to create a preset.",
-                        "When creating or editing a local hunter armor group, select members on the visibility and shape key tabs. Only confirmation changes the group. Removing a member clears its working value and all saved values in this group. Shape-only groups open directly in the editor.",
-                        "For example, group a coat and Corset. Show the coat and set Corset to 0.8, then save as Tight. Hide the coat and set Corset to 0, then save as Loose. Zero keeps control. Release to give it back. Save edits before changing presets. Optional shortcuts run from Ctrl+F1 to Ctrl+F12.",
-                        "ShapeKeySystem (SKS) drives the keys. Parts with the same key share a weight. Normal groups own their keys and global groups take priority. Share the AVM armor JSON for new looks. Legacy group options still need the original SKS configuration. Visibility works without SKS. In Wilds, select your hunter in SKS."
+                        "Select the materials to show, enter a name and save a new preset. Armor presets can store both material visibility and shape key weights. Save any adjustments you want to keep before switching presets.",
+                        "For example, add a coat and the Corset key to a group. Show the coat and set Corset to 0.8, then save as Tight. Hide the coat and set Corset to 0, then save as Loose.",
+                        "Armor presets start with no shortcut. Choose Ctrl+F1 through Ctrl+F12, using each shortcut only once per armor configuration. Shortcuts pause while the game is in the background, scenes change, the weapon tab is active or you select group members."
                     }
                 },
                 {
@@ -99,7 +98,8 @@ return {
                 {
                     title = "4. Groups",
                     paragraphs = {
-                        "Click Add Group to enter material selection mode. Select the materials to manage separately, enter a name, and click Confirm to create a group.",
+                        "Click Add Group and enter a name. For armor, select members on the Mesh visibility and Shape keys tabs. Your choices carry over between tabs. Review or remove items before confirming, or cancel to leave the appearance unchanged.",
+                        "Use Edit members to change a group. Confirming removal clears that member from the current adjustments and every preset in the group. Shape-only groups open directly in Adjust.",
                         "A group removes the selected materials from the default group and gives control of them to the new group.",
                         "The default group shows which group currently owns each material.",
                         "Use groups when several independent parts of the same equipment need separate presets, such as long/short/no skirt and long/short boots."
@@ -173,6 +173,33 @@ return {
                     "荒野可在设置 → 性能中增大扫描间隔和刷新间隔，或减小分帧扫描步频，以降低扫描开销；代价是换装后识别与加载预设会更慢。",
                     "崛起若只需管理自己，可在设置 → 联机（多人）关闭“为其他玩家应用差分”，减少其他玩家处理。逐项调整，并在相同场景比较卡顿与响应速度。"
                 }
+            },
+            {
+                title = "形态键与旧 SKS 键组",
+                paragraphs = {
+                    "形态键由 ShapeKeySystem（SKS）驱动。没有安装 SKS 时仍可使用材质显隐。分享新外观只需发送防具 JSON，接收方需安装对应模型和 SKS。",
+                    "在「自由调节」里按名称或部位查找形态键。同名键共用一个数值，展开可查看涉及的部位。在「更多」里可以复制相容的数值或调整过渡。",
+                    "普通组独占形态键，全局组可以重复选择。单键按全局组、普通组、默认分组的顺序生效，同级取列表中第一个有数值的分组。",
+                    "单键设为 0 仍会接管。点击「归还」后，下层分组、旧组合或 SKS 可继续控制该键。若 SKS 已收回控制，可点击「重新接管」。",
+                    "旧 SKS 键组仍需原配置和同名选项。切换差管预设即可应用组合，旧组合中的 0 表示关闭该组合。单键和旧组合同时控制同一形态键时，单键优先。"
+                }
+            },
+            {
+                title = "《荒野》防具溶解与材质参数",
+                game = "Wilds",
+                paragraphs = {
+                    "使用形态键前，请在 SKS 中选中本地猎人。换装或切换场景后，请等待模型加载完成。",
+                    "在「防具溶解过渡」中勾选「启用通用溶解」，再选择风格和时长。此项默认关闭。关闭时，只有使用溶解模板的材质会播放过渡。",
+                    "在 REFF 中打开「材质编辑模式」，点击参数旁的「i」查看含义、常用范围和分量用途。可按说明搜索，或将自定义映射 JSON 放入 reframework/data/ArmorVariantManager/material_profiles/。"
+                }
+            },
+            {
+                title = "《崛起》防具溶解",
+                game = "Rise",
+                paragraphs = {
+                    "在「设置」中打开「启用溶解过渡」，选择溶解风格和时长。琥珀裂晶、银紫流光和墨染洇花通过 DX12 绘制，无需安装热加载。",
+                    "首次播放时可能需要等待。换装或切场后的首次应用会直接显示预设结果。"
+                }
             }
         },
         en = {
@@ -204,6 +231,33 @@ return {
                         "In Wilds, open Settings > Performance and increase Scan Interval and Refresh Interval, or reduce Scanner Batch Size to lower scanning overhead. Equipment changes will take longer to detect and load.",
                         "In Rise, if you only need to manage your own character, disable Apply variants to other players in Settings > Multiplayer to reduce other-player processing. Adjust one option at a time and compare stuttering and responsiveness in the same scene."
                     }
+                },
+                {
+                    title = "Shape keys and legacy SKS groups",
+                    paragraphs = {
+                        "ShapeKeySystem (SKS) drives shape keys. Material visibility works without SKS. To share a new look, send the armor JSON. The recipient needs the matching model and SKS.",
+                        "Use Adjust to find keys by name or part. Parts with the same key share one weight. Expand the key to see the parts it affects. Open More to copy compatible values or change transitions.",
+                        "A key can belong to one normal group and multiple global groups. Global groups take priority over normal groups, followed by the default group. Within each level, the first group in the list with a value wins.",
+                        "A weight of 0 keeps control. Click Release to let a lower-priority group, a legacy option or SKS control the key. If SKS took control back, click Retake to resume.",
+                        "Legacy SKS groups still require the original profile and matching option names. Switch AVM presets to apply a combination. A legacy option of 0 turns the combination off. Individual weights override legacy options for the same key."
+                    }
+                },
+                {
+                    title = "Wilds armor dissolve and material parameters",
+                    game = "Wilds",
+                    paragraphs = {
+                        "Select your local hunter in SKS before adjusting shape keys. After changing equipment or scenes, wait for the model to finish loading.",
+                        "Under Armor Dissolve, select Enable Universal Dissolve and choose a style and duration. This option starts off. When it is off, only materials with a dissolve template play a transition.",
+                        "In REFF, turn on Material editing mode and click the info icon next to a parameter to see typical ranges and component meanings. Search by description or put custom JSON mappings in reframework/data/ArmorVariantManager/material_profiles/."
+                    }
+                },
+                {
+                    title = "Rise armor dissolve",
+                    game = "Rise",
+                    paragraphs = {
+                        "In Settings, select Enable Dissolve Transition and choose a style and duration. Amber Crystal, Silver Moon and Ink Bloom use DX12 and need no hot reload plugin.",
+                        "The first transition may take a moment to prepare. After equipment or scene changes, the initial preset takes effect immediately."
+                    }
                 }
             }
         }
@@ -212,6 +266,22 @@ return {
         title = "更新日志",
         heading = "更新日志（《荒野》与《崛起》通用版）",
         entries = {
+            {
+                title = "V5.1.1",
+                paragraphs = {
+                    "《崛起》防具预设新增 ShapeKeySystem（SKS）形态键联动，兼容 SKS 1.12.0。",
+                    "《荒野》和《崛起》的防具分组可同时管理网格显隐和形态键，也可只选其中一种。REF 和 REFF 均支持编辑成员、自由调节、复制形态键数值和设置过渡时间与曲线。",
+                    "新预设的形态键数值随防具 JSON 保存。旧 SKS 键组沿用原有的预设覆盖顺序，仍需原 SKS 配置和同名选项。同时设置时，单键数值优先。",
+                    "防具预设可绑定 Ctrl+F1 至 Ctrl+F12 快捷键，默认不绑定。切换场景或编辑分组成员时暂停响应。",
+                    "《荒野》新增「启用通用溶解」选项，默认关闭。兼容的原版和 MOD 防具可在切换显隐、应用预设和触发条件变换时使用琥珀裂晶、银紫流光、墨染洇花或普通溶解。",
+                    "《崛起》三种溶解纹样改用 DX12 直接绘制，沿用原有风格和时长，不再生成溶解材质、贴图和阶段网格。修复切换场景时初次应用预设也会播放溶解的问题。",
+                    "《荒野》和《崛起》共用随包压缩的着色器编译器，首次使用时在本地解压，后续复用缓存。",
+                    "《荒野》材质编辑模式新增参数名称和用途说明。点击「i」可查看常用范围和各分量的含义，搜索也可匹配说明。支持自定义材质参数映射。",
+                    "《荒野》换装、切换场景或在 SKS 中编辑其他角色时暂停形态键控制。修复部分场景下预览角色的预设和溶解效果失效的问题。",
+                    "《崛起》修复归还形态键或切换场景后网格仍保留旧权重的问题。",
+                    "修复 REFF 使用快捷键切换预设后可能误覆盖原预设的问题。仅使用旧 SKS 键组的分组不再提示重新扫描形态键。"
+                }
+            },
             {
                 title = "V5.1.0",
                 paragraphs = {
@@ -418,6 +488,22 @@ return {
             title = "Changelog",
             heading = "Changelog (Wilds and Rise)",
             entries = {
+                {
+                    title = "V5.1.1",
+                    paragraphs = {
+                        "Rise armor presets can now control shape keys through ShapeKeySystem (SKS), including SKS 1.12.0.",
+                        "In Wilds and Rise, armor groups can combine mesh visibility and shape keys or manage them separately. Both REF and REFF let you edit members, adjust and copy weights, and set transition times and curves.",
+                        "New presets store shape key weights in the armor JSON. Legacy SKS groups keep their original preset override order and still require the original SKS profile and matching option names. Individual weights take priority over group options.",
+                        "Armor presets can use Ctrl+F1 through Ctrl+F12. Shortcuts are unassigned by default and pause during scene changes and group member selection.",
+                        "Wilds adds Enable Universal Dissolve, off by default. Compatible stock and modded armor can use Amber Crystal, Silver Moon, Ink Bloom or a plain dissolve when toggling visibility, switching presets or applying condition rules.",
+                        "Rise now draws all three dissolve patterns directly through DX12. Existing styles and durations carry over. AVM no longer generates dissolve materials, textures or intermediate meshes. Fixed a dissolve playing when a scene first loads its presets.",
+                        "Wilds and Rise share a compressed shader compiler. AVM unpacks it locally on first use and reuses the cached files.",
+                        "Wilds material editing now shows parameter names and descriptions. Click the info icon for typical ranges and component meanings. Search includes descriptions, and you can supply custom parameter mappings.",
+                        "Wilds pauses shape key control while changing equipment, switching scenes or editing another character in SKS. Fixed invalid character objects interfering with presets and dissolves on preview models.",
+                        "Fixed stale mesh weights in Rise after releasing a shape key or changing scenes.",
+                        "Fixed REFF sometimes overwriting the previous preset when saving after a shortcut switch. Groups that only use legacy SKS options no longer prompt you to rescan for shape keys."
+                    }
+                },
                 {
                     title = "V5.1.0",
                     paragraphs = {
