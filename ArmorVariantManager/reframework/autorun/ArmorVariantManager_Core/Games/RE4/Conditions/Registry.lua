@@ -138,7 +138,15 @@ end
 Registry.register(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_HP"))
 local is_re9 = require("ArmorVariantManager_Core.Games.RE4.GameProfile").re9
 if is_re9 then
-    for _, def in ipairs(require("ArmorVariantManager_Core.Games.RE9.Conditions")) do Registry.register(def) end
+    local actions = require("ArmorVariantManager_Core.Games.RE9.ActionSignals")
+    local read = memoized({}, actions.read)
+    for _, def in ipairs(require("ArmorVariantManager_Core.Games.RE9.Conditions")) do
+        if def.action then
+            local id = def.id
+            def.get = function(ctx) return read(ctx)[id] end
+        end
+        Registry.register(def)
+    end
 else
     Registry.register(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_Vital"))
     Registry.register(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_HasArmor"))
@@ -161,9 +169,13 @@ if not is_re9 then
     for _, def in ipairs(Merged.defs(Registry.get)) do Registry.register(def) end
     for id in pairs(Merged.LEGACY) do if defs[id] then defs[id].legacy = true end end
 else
-    -- 旧版 v3 曾把掉血和回血改写成 hp_change，保留读取入口。
+    -- 旧版 RE4 的持械档位和布尔名称。保持旧规则可读，新规则仍用 RE9 的动作名。
+    for id, source in pairs({is_wheel="is_hold_idle", is_aiming="is_hold_walk"}) do
+        local target = Registry.get(source)
+        Registry.register({id=id, kind="bool", legacy=true, label_key=target.label_key, get=target.get})
+    end
     for _, def in ipairs(Merged.defs(Registry.get)) do
-        if def.id == "hp_change" then def.legacy = true; Registry.register(def) end
+        if def.id == "hp_change" or def.id == "hold_state" then def.legacy = true; Registry.register(def) end
     end
 end
 -- RE9 的动作条件独立求值，不能迁移成仅 RE4 有的合成条件。

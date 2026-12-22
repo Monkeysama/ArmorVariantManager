@@ -144,4 +144,24 @@ add("is_photo_mode", "other", function() return call(singleton("PhotoModeManager
 add("photo_expression", "other", function() return read_photo_expression() end, photo_expression)
 add("is_cutscene", "other", function() return call(singleton("TimelineEventMediator"), "get_IsPlayingCutScene") end)
 add("is_figure", "other", function() return call(call(singleton("GuiManager"), "get_FigureView"), "get_Active") end)
+-- 同一轮求值只读取一次主动作和上身动作。
+for _, id in ipairs({
+    "is_shoot_dry_fire",
+    "is_pump_action",
+    "is_parry",
+    "is_big_parry",
+    "is_dodging",
+    "is_fatal_kick",
+    "is_pursuit_melee",
+    "is_fatal_kill",
+    "is_gun_finisher",
+}) do
+    defs[#defs + 1] = {id=id, category="combat", kind="bool", label_key="cond_re9_"..id, action=true}
+end
+add("parry", "combat", nil, {{0,"无","None"},{1,"招架","Parry"},{2,"完美招架","Perfect parry"}})
+defs[#defs].action = true
+add("melee_action", "combat", nil, {
+    {0,"无","None"}, {1,"近战攻击","Melee attack"}, {2,"眩晕踢击","Stun kick"}, {4,"处决击杀","Finisher"},
+})
+defs[#defs].action = true
 return defs

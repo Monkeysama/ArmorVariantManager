@@ -7,6 +7,7 @@ function Main.start(ctx)
     require("ArmorVariantManager_Core.Games.RE4.GameProfile").select("RE9")
     local targets = require("ArmorVariantManager_Core.Games.RE9.Targets")
     ctx.targets = targets
+    require("ArmorVariantManager_Core.Games.RE9.ActionSignals").init()
     require("ArmorVariantManager_Core.Games.RE4.Main").start(ctx)
     log.info("[ArmorVariantManager] RE9 port loaded")
 end
