@@ -1,3 +1,4 @@
+local ui = require("ArmorVariantManager_Core.UI.ImGui.Canvas")
 local Options = {}
 
 -- 保留崛起原有帧率、渲染比例和多人选项，钩子与界面共用同一设置实例。
@@ -72,45 +73,45 @@ function Options.new(global_config, runtime, T, save_global_settings)
     apply_image_quality()
 
     local function draw_multiplayer_panel()
-        if not imgui.tree_node(T("d2d_settings_multiplayer") .. "##avm_multiplayer") then
+        if not ui.tree_node(T("d2d_settings_multiplayer") .. "##avm_multiplayer") then
             return
         end
-        local changed_multi, new_multi = imgui.checkbox(T("enable_multiplayer") .. "##mp_enable",
+        local changed_multi, new_multi = ui.checkbox(T("enable_multiplayer") .. "##mp_enable",
             global_config.enable_multiplayer ~= false)
         if changed_multi then
             global_config.enable_multiplayer = new_multi == true
             save_global_settings()
         end
-        imgui.text(T("runtime_teammate_hint"))
+        ui.text(T("runtime_teammate_hint"))
         if global_config.enable_multiplayer == false then
-            imgui.text_colored(T("multiplayer_local_only"), 0xFF80C0FF)
+            ui.text_colored(T("multiplayer_local_only"), 0xFF80C0FF)
         else
-            imgui.text_colored(T("multiplayer_desc"), 0xFF909090)
+            ui.text_colored(T("multiplayer_desc"), 0xFF909090)
         end
-        imgui.separator()
-        imgui.text_colored(T("players_title"), 0xFF80C0FF)
+        ui.separator()
+        ui.text_colored(T("players_title"), 0xFF80C0FF)
         local dir = PlayerDir.get()
         if #dir.entries == 0 then
-            imgui.text_colored(T("player_none"), 0xFF8080FF)
-            imgui.text_colored(T("player_none_hint"), 0xFF909090)
+            ui.text_colored(T("player_none"), 0xFF8080FF)
+            ui.text_colored(T("player_none_hint"), 0xFF909090)
         else
             for _, entry in ipairs(dir.entries) do
                 -- - 用目录建表时缓存好的名字：这里每帧都会执行，
                 --   不能每帧为每个玩家各做一次托管调用。
                 local name = entry.name or "?"
                 local tag = entry.is_local and T("player_local") or T("player_other")
-                imgui.text(string.format(T("player_line"), tag, name, tostring(entry.index or "?")))
+                ui.text(string.format(T("player_line"), tag, name, tostring(entry.index or "?")))
             end
             local local_name = (dir.local_entry and dir.local_entry.name) or "?"
-            imgui.text_colored(string.format(T("players_summary"), #dir.entries, local_name), 0xFF80FF80)
+            ui.text_colored(string.format(T("players_summary"), #dir.entries, local_name), 0xFF80FF80)
         end
-        imgui.tree_pop()
+        ui.tree_pop()
     end
 
     local function draw_performance()
         DissolveTransition:draw_ui(T)
-        imgui.separator()
-        local changed_iq_enable, new_iq_enable = imgui.checkbox(T("enable_image_quality") or "Enable Custom Image Quality", global_config.enable_image_quality)
+        ui.separator()
+        local changed_iq_enable, new_iq_enable = ui.checkbox(T("enable_image_quality") or "Enable Custom Image Quality", global_config.enable_image_quality)
         if changed_iq_enable then
             global_config.enable_image_quality = new_iq_enable
             save_global_settings()
@@ -118,14 +119,14 @@ function Options.new(global_config, runtime, T, save_global_settings)
         end
         if global_config.enable_image_quality then
             local current_rate = global_config.image_quality_rate
-            local changed_rate, new_rate = imgui.slider_float(T("image_quality_rate") or "Image Quality (%)", current_rate, 0.1, 4.0)
+            local changed_rate, new_rate = ui.slider_float(T("image_quality_rate") or "Image Quality (%)", current_rate, 0.1, 4.0)
             if changed_rate then
                 global_config.image_quality_rate = new_rate
                 save_global_settings()
                 apply_image_quality()
             end
-            imgui.same_line()
-            imgui.text(string.format("(%d%%)", math.floor(global_config.image_quality_rate * 100)))
+            ui.same_line()
+            ui.text(string.format("(%d%%)", math.floor(global_config.image_quality_rate * 100)))
         end
 
     end

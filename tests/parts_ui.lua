@@ -1,5 +1,6 @@
 package.path = "ArmorVariantManager/reframework/autorun/?.lua;" .. package.path
 local S=dofile("tests/support.lua")
+S.native_controls()
 local prefix="ArmorVariantManager_Core."
 local Parts=require(prefix.."UI.ImGui.Parts")
 local Signals=require(prefix.."Games.Rise.Signals")
@@ -57,6 +58,7 @@ local function fixture(game, options)
 end
 for _, game in ipairs({"Wilds","Rise"}) do
     local armor=fixture(game,{}); armor.draw()
+    assert(armor.trace[1][1]=="mesh" and armor.trace[#armor.trace][1]=="mesh", "no outer armor tree")
     local indices={}
     for _, row in ipairs(armor.trace) do if row[1]=="mesh" then indices[#indices+1]=row[5] end end
     S.equal(indices,game=="Wilds" and {0,1,2,3,4,5} or {2,1,0,4,3},game.." armor order")
@@ -70,7 +72,7 @@ for _, game in ipairs({"Wilds","Rise"}) do
     collapsed.draw(); assert(#collapsed.trace==1)
 end
 local face=fixture("Wilds",{face=true}); face.draw()
-assert(face.trace[2][1]=="text" and face.trace[2][2]=="helm not_equipped")
+assert(face.trace[1][1]=="text" and face.trace[1][2]=="helm not_equipped")
 -- 崛起首槽缺失不能截断后面的合法武器部件，行号保持真实槽位。
 local sparse=fixture("Rise",{weapon=true,sparse=true}); sparse.draw()
 assert(sparse.trace[9][1]=="mesh" and sparse.trace[9][5]==7 and sparse.trace[9][2]=="Mesh_Weapon8")

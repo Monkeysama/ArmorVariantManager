@@ -44,6 +44,7 @@ local env = setmetatable({os={clock=function() return now end},
     re={on_script_reset=function(callback) hooks.reset=callback end,
         on_pre_application_entry=function(name, callback) hooks[name]=callback end},
 }, {__index=_G})
+S.native_controls(env, loaded)
 env.require=function(name)
     if loaded[name] then return loaded[name] end
     loaded[name]=assert(loadfile("ArmorVariantManager/reframework/autorun/" .. name:gsub("%.", "/") .. ".lua", "t", env))()

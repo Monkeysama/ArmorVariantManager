@@ -1,5 +1,6 @@
 package.path = "ArmorVariantManager/reframework/autorun/?.lua;" .. package.path
 local S = dofile("tests/support.lua")
+S.native_controls()
 local Settings = require("ArmorVariantManager_Core.UI.Reff.Settings")
 local Global = require("ArmorVariantManager_Core.Config.Global")
 local Wilds = require("ArmorVariantManager_Core.Games.Wilds.SettingsModel")

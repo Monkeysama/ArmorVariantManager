@@ -1,5 +1,6 @@
 package.path = "ArmorVariantManager/reframework/autorun/?.lua;" .. package.path
 local S = dofile("tests/support.lua")
+S.native_controls()
 local Module = require("ArmorVariantManager_Core.Games.Rise.DissolveTransition")
 local now=0
 local function vector(x,y,z,w) return {x=x,y=y,z=z,w=w} end

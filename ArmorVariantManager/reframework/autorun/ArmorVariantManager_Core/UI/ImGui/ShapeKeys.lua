@@ -1,3 +1,4 @@
+local ui = require("ArmorVariantManager_Core.UI.ImGui.Canvas")
 local Editor = {}
 
 function Editor.new(app)
@@ -36,20 +37,20 @@ function Editor.new(app)
             items[i] = (item.group == "" and T("main_list") or item.group) .. " / " .. item.preset
         end
         if #items > 0 then
-            local changed, index = imgui.combo(T("sks_source"), math.min(source, #items), items)
+            local changed, index = ui.combo(T("sks_source"), math.min(source, #items), items)
             if changed then source, confirm = index, nil end
-            if imgui.button(T("sks_copy")) and sources[source] then
+            if ui.button(T("sks_copy")) and sources[source] then
                 local item = sources[source]
                 confirm = {op="copy", sourceGroup=item.group, sourcePreset=item.preset}
             end
-            imgui.same_line()
+            ui.same_line()
         end
-        if imgui.button(T("sks_follow")) then confirm = {op="reset"} end
+        if ui.button(T("sks_follow")) then confirm = {op="reset"} end
         local timing=view.timing or {mode="instant",curve="linear",enter=300,exit=300}
         local function option(key,items,labels)
             local index=1
             for i,v in ipairs(items) do if timing[key]==v then index=i end end
-            local changed,next_index=imgui.combo(T("sks_"..key),index,labels)
+            local changed,next_index=ui.combo(T("sks_"..key),index,labels)
             if changed then
                 local updated={mode=timing.mode,curve=timing.curve,enter=timing.enter,exit=timing.exit}
                 updated[key]=items[next_index]
@@ -63,7 +64,7 @@ function Editor.new(app)
         end
         if timing.mode=="fade" then
             for _,key in ipairs({"enter","exit"}) do
-                local changed,ms=imgui.input_text(T("sks_"..key),tostring(timing[key]))
+                local changed,ms=ui.input_text(T("sks_"..key),tostring(timing[key]))
                 if changed and tonumber(ms) then
                     local updated={mode=timing.mode,curve=timing.curve,enter=timing.enter,exit=timing.exit}
                     updated[key]=tonumber(ms)
@@ -73,14 +74,14 @@ function Editor.new(app)
             end
         end
         if confirm then
-            if imgui.button(T("sks_confirm")) then
+            if ui.button(T("sks_confirm")) then
                 confirm.group, confirm.preset = group, preset_name
                 local ok, reason = app.shape_tools(confirm, body)
                 error_message = not ok and (reason or T("sks_save_failed")) or nil
                 confirm = nil
             end
-            imgui.same_line()
-            if imgui.button(T("cancel") .. "##shape") then confirm = nil end
+            ui.same_line()
+            if ui.button(T("cancel") .. "##shape") then confirm = nil end
         end
     end
 
@@ -96,19 +97,19 @@ function Editor.new(app)
             end
         end
         if not seen[mesh] then mesh = "" end
-        if not imgui.tree_node(T("sks_filters")) then return end
+        if not ui.tree_node(T("sks_filters")) then return end
         for _, id in ipairs({"expression","face","body","clothing","other"}) do
             if categories[id] then
-                local changed, visible = imgui.checkbox(T("sks_" .. id), not excluded[id])
+                local changed, visible = ui.checkbox(T("sks_" .. id), not excluded[id])
                 if changed then excluded[id] = not visible end
             end
         end
-        local changed, choice = imgui.combo(T("sks_mesh"), index, parts)
+        local changed, choice = ui.combo(T("sks_mesh"), index, parts)
         if changed then mesh = choice == 1 and "" or parts[choice] end
-        if imgui.button(T("sks_clear")) then
+        if ui.button(T("sks_clear")) then
             excluded, mesh, query, only_saved, automatic = {}, "", "", false, false
         end
-        imgui.tree_pop()
+        ui.tree_pop()
     end
 
     function editor.panel(body_id)
@@ -116,29 +117,29 @@ function Editor.new(app)
         local view = editor.context(body_id)
         if not view then return false end
         if not editor.pure then
-            if imgui.checkbox(T("sks_visibility"), not open) then open = false end
-            imgui.same_line()
-            if imgui.checkbox(T("sks_panel"), open) then open = true end
+            if ui.checkbox(T("sks_visibility"), not open, "choice") then open = false end
+            ui.same_line()
+            if ui.checkbox(T("sks_panel"), open, "choice") then open = true end
         end
         if not open then draft=nil; return false end
-        if not view.available then imgui.text(T("sks_unavailable")) end
-        if state.selecting then imgui.text(T("sks_pick"))
+        if not view.available then ui.text(T("sks_unavailable")) end
+        if state.selecting then ui.text(T("sks_pick"))
         else
-            imgui.text(T("sks_working").." · "..(group=="" and T("main_list") or group))
-            if imgui.tree_node(T("sks_more")) then tools(view); imgui.tree_pop() end
+            ui.text(T("sks_working").." · "..(group=="" and T("main_list") or group))
+            if ui.tree_node(T("sks_more")) then tools(view); ui.tree_pop() end
         end
         if body_id == body and state.group == group and (state.presets[state.preset_index] or "") == preset_name then
             local problem = error_message or view.channelError or view.failure
-            if problem then imgui.text_colored(problem, 0xFF0000FF) end
+            if problem then ui.text_colored(problem, 0xFF0000FF) end
             if view.legacyOnly then
-                if view.available and not problem then imgui.text(T("sks_legacy_only")) end
+                if view.available and not problem then ui.text(T("sks_legacy_only")) end
             elseif view.controls then
-                if not state.selecting then imgui.text(T("sks_free")) end
-                local _, text = imgui.input_text(T("sks_search"), query)
+                if not state.selecting then ui.text(T("sks_free")) end
+                local _, text = ui.input_text(T("sks_search"), query)
                 query = text or query
-                _, only_saved = imgui.checkbox(T(state.selecting and "sks_checked" or "sks_saved"), only_saved)
-                imgui.same_line()
-                _, automatic = imgui.checkbox(T("sks_auto_only"), automatic)
+                _, only_saved = ui.checkbox(T(state.selecting and "sks_checked" or "sks_saved"), only_saved)
+                ui.same_line()
+                _, automatic = ui.checkbox(T("sks_auto_only"), automatic)
                 filters(view.controls)
                 local shown = 0
                 for i, row in ipairs(view.controls) do
@@ -151,56 +152,56 @@ function Editor.new(app)
                         and (not automatic or row.expression)
                         and (title .. " " .. parts .. " " .. (row.note or "")):lower():find(query:lower(), 1, true) then
                         shown = shown + 1
-                        imgui.push_id(i)
+                        ui.push_id(i)
                         if #row.parts > 1 then
-                            if imgui.tree_node(title .. " (" .. #row.parts .. ")") then
-                                for _, id in ipairs(row.parts) do imgui.text(id) end
-                                imgui.text(T("sks_shared"))
-                                imgui.tree_pop()
+                            if ui.tree_node(title .. " (" .. #row.parts .. ")") then
+                                for _, id in ipairs(row.parts) do ui.text(id) end
+                                ui.text(T("sks_shared"))
+                                ui.tree_pop()
                             end
-                        else imgui.text(title .. "  " .. parts) end
+                        else ui.text(title .. "  " .. parts) end
                         if row.owner then
-                            imgui.text(T("already_in_group").." · "..row.owner)
+                            ui.text(T("already_in_group").." · "..row.owner)
                         elseif state.selecting then
-                            if row.problem and not row.selected then imgui.text(T("sks_ambiguous"))
+                            if row.problem and not row.selected then ui.text(T("sks_ambiguous"))
                             else
-                                local changed,selected=imgui.checkbox(T("sks_member"),row.selected==true)
+                                local changed,selected=ui.checkbox(T("sks_member"),row.selected==true)
                                 if changed then
                                     local ok, reason = workspace.pick_shape(row.name,selected,view)
                                     error_message = not ok and reason or nil
                                 end
                             end
                         elseif row.blocked or row.problem then
-                            imgui.text(row.blocked and (T("sks_blocked") .. " " .. row.blocked)
+                            ui.text(row.blocked and (T("sks_blocked") .. " " .. row.blocked)
                                 or T(row.problem == "ambiguous" and "sks_ambiguous" or "sks_missing_option"))
                         else
                             local editing = draft and draft.name == row.name
                             local current = editing and draft.value or row.saved or row.value
-                            imgui.set_next_item_width(-100)
-                            local changed, value = imgui.slider_float("##weight", current, 0, 1, "%.3f")
+                            ui.set_next_item_width(-100)
+                            local changed, value = ui.slider_float("##weight", current, 0, 1, "%.3f")
                             if changed then
                                 draft = {name=row.name, value=value}
                                 adjust(row.name, value, true)
                             end
-                            if draft and draft.name == row.name and not (imgui.is_item_active and imgui.is_item_active()) then
+                            if draft and draft.name == row.name and not (ui.is_item_active and ui.is_item_active()) then
                                 adjust(row.name, draft.value)
                                 draft = nil
                             end
                         end
                         if not state.selecting and not row.owner and (row.saved ~= nil or not (row.blocked or row.problem)) then
-                            imgui.same_line()
+                            ui.same_line()
                             if row.saved ~= nil then
                                 if row.reclaimed and not row.problem and not row.blocked then
-                                    if imgui.button(T("sks_reclaim")) then adjust(row.name,row.saved) end
-                                    imgui.same_line()
+                                    if ui.button(T("sks_reclaim")) then adjust(row.name,row.saved) end
+                                    ui.same_line()
                                 end
-                                if imgui.button(T("sks_release")) then adjust(row.name, nil) end
-                            elseif imgui.button(T("sks_take")) then adjust(row.name, row.value) end
+                                if ui.button(T("sks_release")) then adjust(row.name, nil) end
+                            elseif ui.button(T("sks_take")) then adjust(row.name, row.value) end
                         end
-                        imgui.pop_id()
+                        ui.pop_id()
                     end
                 end
-                if shown == 0 then imgui.text(T("sks_empty")) end
+                if shown == 0 then ui.text(T("sks_empty")) end
             end
         end
         return true

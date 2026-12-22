@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TESTS = (
     "tests/entrypoint.lua",
     "tests/app_ui.lua",
+    "tests/native_canvas.lua",
     "tests/material_ui.lua",
     "tests/parts_ui.lua",
     "tests/condition_ui.lua",

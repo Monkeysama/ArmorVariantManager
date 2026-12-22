@@ -16,6 +16,8 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
     for name in pairs(package.loaded) do
         if name:match("^ArmorVariantManager") then package.loaded[name] = nil end
     end
+    S.native_controls()
+    local page = 1
     local frames, draws, resets, errors, imports = {}, {}, {}, {}, {}
     local check_palette_reset, change_scene, render_update, no_hunter, unfocused
     local expected_errors = 0
@@ -173,7 +175,14 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         end
         return {}
     end}
-    _G.imgui = setmetatable({tree_node=function() return true end, checkbox=function(label,v)
+    _G.imgui = setmetatable({
+        begin_panel=function() return true end,
+        mode=function(_,_,weapon)
+            if action=="quick-language" then action=nil; return weapon,true end
+            return weapon
+        end,
+        tabs=function() return page end,
+        tree_node=function() return true end, checkbox=function(label,v)
             checkbox_labels[label]=true
             if action==label then action=nil; return true, not v end
             return false,v
@@ -187,12 +196,19 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             if action=="manual-select" and label=="##manual_file_selector" then action=nil; return true,native_file_index end
             return false,value
         end
+        imgui.list=imgui.combo
+        imgui.material_row=function(i,name,value)
+            if value~=nil then return imgui.checkbox("["..i.."] "..name,value) end
+        end
         imgui.input_text=function(label,value)
             if action=="save" and label=="##new_preset_name_input" then return true,"Captured" end
             return false,value
         end
         imgui.button=function(label)
+            assert(not label:find("##palette_",1,true),"native controls must not expose palette editing")
             if action=="save" and label:find("##p_left",1,true) then action=nil; return true end
+            if action=="adjust" and label:find("##preset_parts",1,true) then action=nil; return true end
+            if action=="close" and label:find("##preset_close",1,true) then action=nil; return true end
             if action=="manual-open" and label=="Manual Find Preset" then action=nil; return true end
             if action=="manual-load" and label=="Load Selected" then action=nil; return true end
             return false
@@ -227,6 +243,19 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
     for _, fn in ipairs(draws) do fn() end
     if populated then
         assert(applied[#applied]["0"].materials.cloth==true,"default applied from original JSON")
+        local before=part_views
+        page=1; draws[1]()
+        assert(part_views==before,"preset browsing must not enumerate parts")
+        action="adjust"; draws[1]()
+        assert(action==nil and part_views==before+1 and captures==0)
+        action="close"; draws[1]()
+        assert(action==nil and captures==0)
+        before=part_views
+        draws[1]()
+        assert(part_views==before,"closed part editor must stop collecting game objects")
+        page=2; draws[1]()
+        assert(part_views==before+1,"parts tab lists equipped parts directly")
+        page=1
         action="select"; draws[1]()
         assert(action==nil and applied[#applied]["0"].materials.cloth==false,"native selection reaches application")
         action="save"; draws[1]()
@@ -292,7 +321,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
                 end
             end
             frames_match(false,true)
-            action="[0] cloth"; draws[1](); assert(action==nil)
+            page=2; action="[0] cloth"; draws[1](); assert(action==nil); page=1
             send("material",{part=0,name="metal",enabled=false})
             frames_match(true,false)
             write_failed=true; assert(not pcall(send,"save",{name="Second"})); write_failed=false
@@ -326,11 +355,16 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             local key="auto_set_selected_preset_as_default"
             assert(field(key).label==expected,"REFF auto-default label must use the current language")
             checkbox_labels={}
-            draws[1]()
+            page=1; draws[1]()
+            page=4; draws[1]()
             assert(checkbox_labels[expected] and not checkbox_labels[key],
                 "native auto-default checkbox must use the current language")
         end
         assert(field("language").value=="en")
+        action="quick-language"; draws[1]()
+        assert(action==nil and snapshot().language=="zh" and _G.__AVM_LANGUAGE=="zh")
+        action="quick-language"; draws[1]()
+        assert(action==nil and snapshot().language=="en" and _G.__AVM_LANGUAGE=="en")
         assert_auto_default_label("Automatically set selected preset as default")
         if game=="mhwilds" then
             assert(field("scan_interval").value==0.5)
@@ -373,6 +407,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
         else
             assert(not field("dissolve_mode") and not checkbox_labels["启用通用溶解"])
         end
+        page=1
         assert(documentation().sections[1].title=="如何配置","help reads the current language instead of a startup copy")
         send("setting",{id="language",value="en"})
         assert_auto_default_label("Automatically set selected preset as default")
@@ -649,7 +684,7 @@ for _, scenario in ipairs({{"mhwilds"}, {"mhrise"}, {"unknown"}, {"mhwilds", tru
             for index,file in ipairs(file_list.files) do
                 if file.path=="ArmorVariantManager/backup/manual_backup.json" then native_file_index=index end
             end
-            action="manual-open"; draws[1](); assert(action==nil)
+            page=1; action="manual-open"; draws[1](); assert(action==nil)
             action="manual-select"; draws[1](); assert(action==nil)
             write_failed_path="ArmorVariantManager/armor.json"
             action="manual-load"; draws[1](); assert(action==nil)

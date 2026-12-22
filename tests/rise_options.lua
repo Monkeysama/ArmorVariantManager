@@ -1,5 +1,6 @@
 package.path = "ArmorVariantManager/reframework/autorun/?.lua;" .. package.path
 local S = dofile("tests/support.lua")
+S.native_controls()
 local Options = require("ArmorVariantManager_Core.Games.Rise.Options")
 local hooks, writes, fps, change, saved = {}, {}, 0, nil, 0
 local app, renderer = {}, {}

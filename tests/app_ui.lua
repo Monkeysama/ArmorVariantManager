@@ -1,5 +1,6 @@
 package.path = "ArmorVariantManager/reframework/autorun/?.lua;" .. package.path
 local S = dofile("tests/support.lua")
+S.native_controls()
 local Fixture = dofile("tests/app_fixture.lua")
 sdk = {is_managed_object=function() return true end}
 
@@ -24,7 +25,8 @@ for _, game in ipairs({"Wilds", "Rise"}) do
     ws.update_group_names_list()
     ws.select_group("Normal")
     local view={new_preset_name="", new_group_name="", sort_temp_list={}, sort_selected_index=1, auto_find_log=""}
-    local button, auto, labels
+    local button, auto, labels, input
+    local part_draws=0
     imgui=setmetatable({
         begin_table=function() return true end,
         tree_node=function(label) labels[label]=true; return true end,
@@ -36,17 +38,58 @@ for _, game in ipairs({"Wilds", "Rise"}) do
             return false,value
         end,
         button=function(label) if label==button then button=nil; return true end return false end,
+        list=function(_,value) return false,value end,
         combo=function(_,value) return false,value end,
-        input_text=function(_,value) return false,value end,
+        input_text=function(id,value)
+            if input and id==input.id then
+                local name=input.name
+                input=nil
+                return true,name
+            end
+            return false,value
+        end,
         slider_float=function(_,value) return false,value end,
     }, {__index=function() return function() end end})
     local draw=require("ArmorVariantManager_Core.UI.ImGui.Presets").new(app,view)
     local function frame(click)
         button,labels=click,{}
-        draw("armor")
+        draw("armor",function() part_draws=part_draws+1 end)
         assert(button==nil, tostring(click))
         assert(labels["materials in Normal"], "native group material preview remains available")
     end
+    local captures=0
+    app.backend.capture=function(config,group,id,weapon,contains)
+        assert(config==ws.config and group=="Normal" and id=="armor")
+        assert(contains(0,"cloth") and not contains(0,"other"))
+        captures=captures+1
+        return {["0"]={materials={cloth=false}}}
+    end
+    frame("native_new_preset##p_left")
+    assert(view.preset_editor and part_draws==1 and config_writes==0)
+    input={id="##preset_name",name="  "}
+    frame("save##preset_save")
+    assert(view.preset_editor and captures==0)
+    input={id="##preset_name",name=" B "}
+    frame("save##preset_save")
+    assert(view.save_error=="native_preset_exists" and config_writes==0 and captures==0)
+    frame("native_close##preset_close")
+    assert(not view.preset_editor and not view.save_error and view.new_preset_name==" B ")
+    input={id="##new_preset_name_input",name="Fresh"}
+    frame("native_adjust_parts##preset_parts")
+    assert(view.preset_editor and view.new_preset_name=="Fresh")
+    config_failed=true
+    frame("save##preset_save")
+    assert(view.preset_editor and view.save_error=="config disk full" and view.new_preset_name=="Fresh")
+    assert(not ws.config.groups.Normal.presets.Fresh and config_writes==1 and captures==1)
+    config_failed=false
+    frame("save##preset_save")
+    assert(not view.preset_editor and view.new_preset_name=="" and config_writes==2 and captures==2)
+    assert(ws.config.groups.Normal.presets.Fresh["0"].materials.cloth==false and not ws.config.presets.Fresh)
+    S.equal(ws.config.groups.Normal.preset_order,{"A","B","Fresh"})
+    local after=part_draws
+    frame()
+    assert(after==part_draws,"closing the editor stops collecting parts")
+    assert(app.delete_preset("Fresh","armor"))
     frame("sort##p_sort")
     frame("move_down##sd_1")
     S.equal(view.sort_temp_list,{"B","A"})

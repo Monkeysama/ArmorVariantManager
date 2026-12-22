@@ -1,3 +1,4 @@
+local ui = require("ArmorVariantManager_Core.UI.ImGui.Canvas")
 -- 仅接管材质显隐，不启用整个 Mesh 或 GameObject。
 local Draw = require("ArmorVariantManager_Core.Games.Rise.DrawDissolve")
 local StyleChoices = require("ArmorVariantManager_Core.Config.DissolveStyles")
@@ -442,19 +443,19 @@ function Module.new(deps)
     -- Draw inline in AVM settings; the transition has no standalone panel.
     function st:draw_ui(translate)
         local previous_enabled, previous_duration, previous_style = self.enabled, self.duration, self.style
-        local changed,value=imgui.checkbox(translate('enable_dissolve')..'##avm_dissolve',self.enabled)
+        local changed,value=ui.checkbox(translate('enable_dissolve')..'##avm_dissolve',self.enabled)
         if changed then self.enabled=value end
         local changed_duration,changed_style=false,false
         if self.enabled then
             local labels={}
             for index,option in ipairs(Module.options) do labels[index]=translate(option.label) end
             local current=style_indices[self.style] or style_indices[Module.default_style]
-            local changed_selection,selected=imgui.combo(translate('dissolve_style')..'##avm_dissolve_style',current,labels)
+            local changed_selection,selected=ui.combo(translate('dissolve_style')..'##avm_dissolve_style',current,labels)
             if changed_selection and selected~=current then
                 self.style,changed_style=Module.options[selected].value,true
             end
             local duration
-            changed_duration,duration=imgui.slider_float(translate('dissolve_duration')..'##avm_dissolve',self.duration,0.1,2.0)
+            changed_duration,duration=ui.slider_float(translate('dissolve_duration')..'##avm_dissolve',self.duration,0.1,2.0)
             if changed_duration then self.duration=duration end
         end
         if changed or changed_duration or changed_style then
@@ -470,7 +471,7 @@ function Module.new(deps)
                 self.settings_error = reason or 'Dissolve settings save failed'
             end
         end
-        if self.settings_error then imgui.text_colored(tostring(self.settings_error), 0xFF8080FF) end
+        if self.settings_error then ui.text_colored(tostring(self.settings_error), 0xFF8080FF) end
     end
     if not deps.clock or deps.store then
         local ok,cfg=pcall(store.load, SETTINGS_PATH)

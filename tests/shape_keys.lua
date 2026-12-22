@@ -1,5 +1,6 @@
 package.path = "ArmorVariantManager/reframework/autorun/?.lua;" .. package.path
 local S = dofile("tests/support.lua")
+S.native_controls()
 local Fixture = dofile("tests/app_fixture.lua")
 local ShapeKeys = require("ArmorVariantManager_Core.Presets.ShapeKeys")
 local ShapeKeyLink = require("ArmorVariantManager_Core.Runtime.ShapeKeyLink")
@@ -353,12 +354,13 @@ for _, game in ipairs({"Wilds", "Rise"}) do
     imgui = setmetatable({
         text_colored=function(text) assert(not text:match("^UI Error"), text) end,
         begin_table=function() return true end,
-        combo=function(label, index, labels)
+        list=function(label, index, labels)
             assert(label ~= "##sks_option", "retired legacy option editor")
             if label == "##group_selector" then recorded = labels end
             return false, index
         end,
     }, {__index=function() return function() end end})
+    imgui.combo=imgui.list
     draw(body)
     S.equal(recorded, {"main_list"}, game.." uses only AVM groups in the selector")
     do
@@ -383,7 +385,7 @@ for _, game in ipairs({"Wilds", "Rise"}) do
         imgui.checkbox = function(_, value) return false, value end
         local function click(label)
             imgui.button = function(id) return label == id end
-            draw(body)
+            draw(body,function() end)
         end
         form.new_group_name="Face"
         fail=true

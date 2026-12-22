@@ -1,5 +1,15 @@
 local Localization = {
     ["en"] = {
+        ["native_no_material"] = "No matching materials in this group.",
+        ["native_presets"] = "Presets",
+        ["native_parts"] = "Parts",
+        ["native_adjust_parts"] = "Edit Parts",
+        ["native_new_preset"] = "New Preset",
+        ["native_preset_live"] = "Closing keeps your edits without creating a preset.",
+        ["native_preset_exists"] = "Name already used in this group. Choose another.",
+        ["native_close"] = "Close",
+        ["native_rules"] = "Rules",
+        ["native_rules_wait"] = "Switch to a playable hunter to edit transformation rules.",
         ["heel_title"] = "Ground Clipping Fix",
         ["heel_enable"] = "Enable ground clipping fix",
         ["heel_height"] = "Height offset (cm)",
@@ -53,7 +63,7 @@ local Localization = {
         ["auto_find_preset"] = "Auto Find Preset",
 
         -- 预设管理
-        ["presets_manager"] = "Presets Manager",
+        ["presets_manager"] = "Preset Options",
         ["create_new_preset"] = "Create New Preset:",
         ["name"] = "Name",
         ["save_preset"] = "Save as New Preset",
@@ -98,7 +108,6 @@ local Localization = {
         ["filter_materials_hint"] = "type to filter...",
 
         -- 防具部件
-        ["armor_parts"] = "Armor Parts",
         ["helm"] = "Helm",
         ["body"] = "Body",
         ["arm"] = "Arm",
@@ -275,7 +284,6 @@ local Localization = {
         ["damage_countdown"] = "%s s left",
         ["auto_find_success"] = "Preset found and applied.",
         ["auto_find_fail"] = "No matching preset found.",
-        ["armor_parts"] = "Current Armor Parts",
         ["select_all"] = "All",
         ["invert_select"] = "Invert",
         ["priority"] = "Priority",
@@ -317,6 +325,16 @@ local Localization = {
         ["players_summary_short"] = "Players: local=%s | others=%d",
     },
     ["zh"] = {
+        ["native_no_material"] = "当前分组没有匹配的材质。",
+        ["native_presets"] = "预设管理",
+        ["native_parts"] = "部件外观",
+        ["native_adjust_parts"] = "调整部件",
+        ["native_new_preset"] = "新增预设",
+        ["native_preset_live"] = "实时预览，关闭后保留当前调整，不创建预设。",
+        ["native_preset_exists"] = "当前分组已有同名预设，请换一个名称。",
+        ["native_close"] = "关闭",
+        ["native_rules"] = "变身管理",
+        ["native_rules_wait"] = "请切换到可操作的猎人后编辑变身规则。",
         ["heel_title"] = "陷地修复",
         ["heel_enable"] = "启用陷地修复",
         ["heel_height"] = "修正高度 (cm)",
@@ -370,7 +388,7 @@ local Localization = {
         ["auto_find_preset"] = "自动查找预设",
 
         -- 预设管理
-        ["presets_manager"] = "预设管理",
+        ["presets_manager"] = "预设选项",
         ["create_new_preset"] = "创建新预设:",
         ["name"] = "名称",
         ["save_preset"] = "保存为新预设",
@@ -415,7 +433,6 @@ local Localization = {
         ["filter_materials_hint"] = "输入过滤...",
 
         -- 防具部件
-        ["armor_parts"] = "当前防具部件",
         ["helm"] = "头部",
         ["body"] = "身体",
         ["arm"] = "手臂",
@@ -592,7 +609,6 @@ local Localization = {
         ["damage_countdown"] = "剩余 %s 秒",
         ["auto_find_success"] = "已找到并应用预设。",
         ["auto_find_fail"] = "未找到匹配的预设。",
-        ["armor_parts"] = "当前防具部件",
         ["select_all"] = "全选",
         ["invert_select"] = "反选",
         ["priority"] = "优先级",

@@ -485,15 +485,15 @@ end
 print("PASS: checked-only height control, checked zero reset, unchecked preview/manual/global/default/transform isolation, preset persistence, backups, legacy fallback, priority/rollback and per-character runtime")
 local source=assert(io.open("ArmorVariantManager/reframework/autorun/ArmorVariantManager_Core/UI/ImGui/Presets.lua")):read("a")
 local preset_ui = 1
-local correction_ui = assert(source:find('imgui.checkbox(T("heel_title")', preset_ui, true))
-local preset_table = assert(source:find('imgui.begin_table("PresetsLayout"', preset_ui, true))
-local preset_table_end = assert(source:find('imgui.end_table()', preset_table, true))
+local correction_ui = assert(source:find('ui.checkbox(T("heel_title")', preset_ui, true))
+local preset_table = assert(source:find('ui.list("##group_selector"', preset_ui, true))
+local preset_table_end = assert(source:find('ui.input_text("##new_preset_name_input"', preset_table, true))
 local group_preview = assert(source:find('-- 分组材质预览', preset_table_end, true))
-local auto_find_button = assert(source:find('imgui.button(T("auto_find_preset"))', group_preview, true))
-local auto_find_result = assert(source:find('if view.auto_find_log ~= "" then imgui.text_colored', auto_find_button, true))
-local preset_ui_end = assert(source:find('-- 排序面板', auto_find_result, true))
+local auto_find_button = assert(source:find('ui.button(T("auto_find_preset"))', group_preview, true))
+local auto_find_result = assert(source:find('if view.auto_find_log ~= "" then ui.text_colored', auto_find_button, true))
+local preset_ui_end = assert(source:find('ui.dialog("members"', auto_find_result, true))
 assert(correction_ui > auto_find_result and correction_ui < preset_ui_end,
     "Legacy correction controls must follow preset/group controls, auto-find button and results inside preset management")
-assert(not source:find('imgui.tree_node(T("heel_title"))', 1, true), "No standalone legacy correction section")
+assert(not source:find('ui.tree_node(T("heel_title"))', 1, true), "No standalone legacy correction section")
 
 print("PASS: native armor height controls remain below presets, groups and automatic-finder feedback")

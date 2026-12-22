@@ -1,3 +1,4 @@
+local ui = require("ArmorVariantManager_Core.UI.ImGui.Canvas")
 local Materials = {}
 
 -- 控件只读取界面上下文并提交编辑；对象访问与武器开关策略来自游戏适配。
@@ -9,21 +10,30 @@ function Materials.new(deps)
         local context = deps.context()
         local mesh_component, reason = access.mesh(game_object)
         if reason == "loading" then
-            imgui.text_colored(label .. " " .. deps.translate("type_loading"), 0xFF808080)
+            ui.text_colored(label .. " " .. deps.translate("type_loading"), 0xFF808080)
             return
         end
         if mesh_component then
-            if imgui.tree_node(label) then
+            -- 新增预设时展开当前组涉及的部位。崛起的 mask 也保留已取消的项。
+            local group = context.preset_editor and context.group ~= "" and context.config.groups[context.group]
+            local members = group and group.mask and group.mask[tostring(part_index)]
+            local expand = false
+            if members then
+                for _, checked in pairs(members) do
+                    if checked then expand = true; break end
+                end
+            end
+            if ui.tree_node(label, expand) then
                 -- 1. 整体 Mesh 开关
                 local is_enabled = call(mesh_component, "get_Enabled")
                 if context.picking then
-                    imgui.text(deps.translate("sks_pick"))
+                    ui.text(deps.translate("sks_pick"))
                 elseif access.weapon_mesh_locked and context.weapon then
-                    imgui.begin_disabled(true)
-                    imgui.checkbox(deps.translate("enable_mesh"), true)
-                    imgui.end_disabled()
+                    ui.begin_disabled(true)
+                    ui.checkbox(deps.translate("enable_mesh"), true)
+                    ui.end_disabled()
                 else
-                    local changed, new_value = imgui.checkbox(deps.translate("enable_mesh"), is_enabled)
+                    local changed, new_value = ui.checkbox(deps.translate("enable_mesh"), is_enabled)
                     if changed then
                         call(mesh_component, "set_Enabled", new_value)
                         -- 记录手动显隐意图
@@ -53,8 +63,8 @@ function Materials.new(deps)
                     end
 
                     -- 全选 / 反选 / 过滤框：与"启用模型"checkbox 同行
-                    imgui.same_line()
-                    if imgui.button(deps.translate("select_all") .. "##sa_" .. s_idx) then
+                    ui.same_line()
+                    if ui.button(deps.translate("select_all") .. "##sa_" .. s_idx) then
                         -- 收集所有可操作材质的当前状态
                         local all_on = true
                         for k = 0, mat_count - 1 do
@@ -101,10 +111,10 @@ function Materials.new(deps)
                         end
                     end
 
-                    imgui.same_line()
+                    ui.same_line()
 
                     -- 反选按钮：将可操作材质的当前状态取反
-                    if imgui.button(deps.translate("invert_select") .. "##inv_" .. s_idx) then
+                    if ui.button(deps.translate("invert_select") .. "##inv_" .. s_idx) then
                         for k = 0, mat_count - 1 do
                             local mn = call(mesh_component, "getMaterialName", k)
                             if mn and mat_is_operable(mn) then
@@ -132,119 +142,94 @@ function Materials.new(deps)
                     end
 
                     -- 过滤输入框（与全选/反选同行）
-                    imgui.same_line()
-                    imgui.set_next_item_width(140)
+                    ui.same_line()
+                    ui.set_next_item_width(210)
                     local flt_cur = context.filters[part_index] or ""
-                    local flt_changed, flt_val = imgui.input_text("##matflt_" .. s_idx, flt_cur)
+                    local flt_changed, flt_val = ui.input_text("##matflt_" .. s_idx, flt_cur, deps.translate("d2d_material_search_hint"))
                     if flt_changed then context.filters[part_index] = flt_val end
                     if flt_cur ~= "" then
-                        imgui.same_line()
-                        if imgui.button("x##fltclr_" .. s_idx) then context.filters[part_index] = "" end
+                        ui.same_line()
+                        if ui.button("x##fltclr_" .. s_idx) then context.filters[part_index] = "" end
                     end
 
-                    -- 材质列表
-                    imgui.separator()
-                    imgui.text(deps.translate("materials") .. " (" .. tostring(mat_count) .. "):")
+                    -- 同一个材质可能受多个全局组控制，提示放在材质行末尾。
+                    local selected
+                    local function global_note(name)
+                        local groups = deps.global_groups(part_index, name)
+                        if #groups == 0 then return end
+                        if not selected then
+                            local id = deps.body_id()
+                            selected = id and deps.selected(id) or {}
+                        end
+                        local note, hidden
+                        for _, group in ipairs(groups) do
+                            local data = context.config.groups and context.config.groups[group]
+                            local preset = selected[group]
+                            if not preset or preset == "" then preset = data and data.default_preset end
+                            local values = data and data.presets and data.presets[preset]
+                            local materials = values and values[s_idx] and values[s_idx].materials
+                            local locked = materials and materials[name] == false
+                            if locked or context.selecting then
+                                local key = locked and "in_global_group_hidden" or "in_global_group_visible"
+                                local text = string.format(deps.translate(key), group)
+                                note = note and (note .. " · " .. text) or text
+                                hidden = hidden or locked
+                            end
+                        end
+                        return note, hidden
+                    end
 
-                    -- 材质列表（过滤后显示）
-                    local filter_str = string.lower(context.filters[part_index] or "")
+                    ui.separator()
+                    local heading = ui.heading(deps.translate("materials"))
+                    local filter = string.lower(context.filters[part_index] or "")
+                    local shown = 0
                     for i = 0, mat_count - 1 do
-                        local mat_name = call(mesh_component, "getMaterialName", i)
-                        if mat_name then
-                            -- 过滤：名称不含关键字则跳过
-                            if filter_str == "" or string.find(string.lower(mat_name), filter_str, 1, true) then
-                                local is_mat_enabled = call(mesh_component, "getMaterialsEnable", i)
-                                local owner = deps.owner(part_index, mat_name)
-                                local global_groups = deps.global_groups(part_index, mat_name)
-                                -- A. 分组创建模式
+                        local name = call(mesh_component, "getMaterialName", i)
+                        if name and (filter == "" or string.find(string.lower(name), filter, 1, true)) then
+                            local owner = deps.owner(part_index, name)
+                            local editable
+                            if context.selecting then
+                                editable = context.new_global or not owner or owner == context.editing_group
+                            else
+                                editable = deps.in_context(part_index, name)
+                            end
+                            if editable then
+                                shown = shown + 1
+                                local note, hidden = global_note(name)
                                 if context.selecting then
-                                    local is_selected = context.pending[s_idx] and context.pending[s_idx][mat_name]
-                                    if owner and owner~=context.editing_group and not context.new_global then
-                                        -- 普通分组不能选择已被其他普通分组占用的材质
-                                        imgui.text_colored(string.format("[%d] %s (%s: %s)", i, mat_name, deps.translate("already_in_group"), owner), 0xFF808080)
-                                    else
-                                        local changed_sel, new_sel = imgui.checkbox(string.format("[%d] %s", i, mat_name), is_selected or false)
-                                        if changed_sel then
-                                            if not context.pending[s_idx] then context.pending[s_idx] = {} end
-                                            context.pending[s_idx][mat_name] = new_sel
-                                        end
-                                        if #global_groups > 0 then
-                                            local bid_hint = deps.body_id()
-                                            local ag_saved = (bid_hint and deps.selected(bid_hint)) or {}
-                                            for _, gname in ipairs(global_groups) do
-                                                local g_data = context.config.groups and context.config.groups[gname]
-                                                local pname = ag_saved[gname]
-                                                if not pname or pname == "" then pname = g_data and g_data.default_preset end
-                                                local def_preset = g_data and pname and g_data.presets and g_data.presets[pname]
-                                                local global_hidden = def_preset and def_preset[s_idx] and def_preset[s_idx].materials and (def_preset[s_idx].materials[mat_name] == false)
-                                                if global_hidden then
-                                                    imgui.same_line()
-                                                    imgui.text_colored(string.format(deps.translate("in_global_group_hidden"), gname), 0xFF4080FF)
-                                                else
-                                                    imgui.same_line()
-                                                    imgui.text_colored(string.format(deps.translate("in_global_group_visible"), gname), 0xFF80C0FF)
-                                                end
-                                            end
-                                        end
+                                    local pending = context.pending[s_idx]
+                                    local changed, value = ui.material_row(i, name, pending and pending[name] or false, note, hidden)
+                                    if changed then
+                                        if not pending then pending = {}; context.pending[s_idx] = pending end
+                                        pending[name] = value
                                     end
                                 else
-                                    -- B. 正常管理模式
-                                    if deps.in_context(part_index, mat_name) then
-                                        local mat_label = string.format("[%d] %s", i, mat_name)
-                                        -- 优先用 context.overrides 里的意图值显示 checkbox，避免全局锁强制隐藏后 checkbox 跳回未勾选
-                                        local intent_val = (context.overrides[body_id]
-                                            and context.overrides[body_id][s_idx]
-                                            and context.overrides[body_id][s_idx].materials
-                                            and context.overrides[body_id][s_idx].materials[mat_name])
-                                        local display_val = (intent_val ~= nil) and intent_val or is_mat_enabled
-                                        local mat_changed, mat_new_val = imgui.checkbox(mat_label, display_val)
-                                        if mat_changed then
-                                            -- 记录用户意图值到 context.overrides（全局锁不影响存储的意图）
-                                            if body_id and part_index then
-                                                deps.edit(body_id, part_index, mat_name, mat_new_val, mesh_component)
-                                            end
-                                            -- 实际渲染时应用全局锁：被全局隐藏的材质始终保持隐藏
-                                            local render_val
-                                            if mat_new_val == true and deps.hidden(part_index, mat_name) then
-                                                render_val = false
-                                            else
-                                                render_val = mat_new_val
-                                            end
-                                            call(mesh_component, "setMaterialsEnable", i, render_val)
+                                    -- 勾选框反映用户意图，全局隐藏只影响模型的实际显隐。
+                                    local part = context.overrides[body_id] and context.overrides[body_id][s_idx]
+                                    local value = part and part.materials and part.materials[name]
+                                    if value == nil then value = call(mesh_component, "getMaterialsEnable", i) or false end
+                                    local changed, enabled = ui.material_row(i, name, value, note, hidden)
+                                    if changed then
+                                        if body_id and part_index then
+                                            deps.edit(body_id, part_index, name, enabled, mesh_component)
                                         end
-                                        if #global_groups > 0 then
-                                            local bid_hint2 = deps.body_id()
-                                            local ag_saved2 = (bid_hint2 and deps.selected(bid_hint2)) or {}
-                                            for _, gname in ipairs(global_groups) do
-                                                local g_data = context.config.groups and context.config.groups[gname]
-                                                local pname2 = ag_saved2[gname]
-                                                if not pname2 or pname2 == "" then pname2 = g_data and g_data.default_preset end
-                                                local def_preset = g_data and pname2 and g_data.presets and g_data.presets[pname2]
-                                                local global_hidden = def_preset and def_preset[s_idx] and def_preset[s_idx].materials and (def_preset[s_idx].materials[mat_name] == false)
-                                                if global_hidden then
-                                                    imgui.same_line()
-                                                    imgui.text_colored(string.format(deps.translate("in_global_group_hidden"), gname), 0xFF4080FF)
-                                                end
-                                            end
-                                        end
-                                        if deps.palette then
-                                            deps.palette(body_id, part_index, mat_name, i)
-                                        end
-                                    else
-                                        if context.group == "" and owner then
-                                            imgui.text_colored(string.format("[%d] %s (%s: %s)", i, mat_name, deps.translate("already_in_group"), owner), 0xFF804040)
-                                        end
+                                        call(mesh_component, "setMaterialsEnable", i, enabled and not deps.hidden(part_index, name))
                                     end
                                 end
+                            elseif owner and (context.selecting or context.group == "") then
+                                shown = shown + 1
+                                ui.material_row(i, name, nil, deps.translate("group") .. " · " .. owner)
                             end
                         end
                     end
+                    ui.heading_count(heading, shown)
+                    if shown == 0 then ui.text_colored(deps.translate("native_no_material"),0xff808080) end
                 end
-                imgui.tree_pop()
+                ui.tree_pop()
             end
         else
             -- 如果没有 Mesh 组件，显示禁用状态的文本
-            imgui.text_colored(label .. " " .. deps.translate("no_mesh"), 0xFF808080)
+            ui.text_colored(label .. " " .. deps.translate("no_mesh"), 0xFF808080)
         end
     end
 end

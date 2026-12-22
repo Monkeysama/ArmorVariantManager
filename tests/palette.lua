@@ -445,7 +445,7 @@ do
     assert(editor.undo(request,context) and not selected.palette,"the remaining W edit can still be undone")
 end
 
--- 原生编辑器在展开时按需读取；读写均使用真实应用接口。
+-- REFF 按需读取参数和双语映射，通过真实应用接口保存和移除覆盖。
 do
     local preset, writes, reads = {}, 0, 0
     local fail = false
@@ -466,45 +466,32 @@ do
     app.workspace.config = {presets={Selected=preset, Other={}}}
     local state = app.workspace.state
     state.presets, state.body_id = {"Selected", "Other"}, "armor"
-    local editor = require("ArmorVariantManager_Core.UI.ImGui.Palette").new(app)
-    local action, input, field, failure, tooltip, profile_error
-    app.global_config.language = "en"
-    _G.imgui = setmetatable({
-        button=function(label) return action == label end,
-        input_text=function(label, value)
-            if label=="y##palette_0_0" then field=value; return input~=nil, input or value end
-            return false, value
-        end,
-        text_colored=function(message)
-            if message:find("bad.json", 1, true) then profile_error=message else failure=message end
-        end,
-        is_item_hovered=function() return true end,
-        set_tooltip=function(message) tooltip=message end,
-    },{__index=function() return function() end end})
-    function imgui.combo(_, index) return false, index end
-    editor("armor",0,"cloth",0)
+    local editor = ReffPalette.new({params=app.material_params,set=app.set_preset_material_param})
+    local context = {id="armor",group="",selected="Selected",config=app.workspace.config}
+    local request = {part=0,material="cloth",group="",preset="Selected",materialEditing=true,
+        param="Tint",component="y",value=0.75}
+    editor.snapshot(context)
     assert(reads==0)
-    action="palette_edit##palette_0_0"; editor("armor",0,"cloth",0)
-    assert(reads==1 and tonumber(field)==0.2)
-    assert(failure=="Tint" and tooltip=="Note")
-    assert(profile_error)
-    app.global_config.language = "zh"
-    action=nil; editor("armor",0,"cloth",0)
-    assert(failure=="着色" and tooltip=="说明")
-    action="palette_save##palette_0_0y"; input="0.75"; fail=true
-    editor("armor",0,"cloth",0)
-    assert(failure=="disk full" and preset.palette==nil)
-    fail=false; input=nil
-    editor("armor",0,"cloth",0)
+    local result=editor.params(request,context)
+    local param=result.params[1]
+    assert(reads==1 and param.value[2]==0.2)
+    S.equal(param.meaning.label,{zh="着色",en="Tint"})
+    S.equal(param.meaning.note,{zh="说明",en="Note"})
+    S.equal(result.profile.errors,{"bad.json"})
+    fail=true
+    local ok,reason=editor.action(request,context)
+    assert(not ok and reason=="disk full" and preset.palette==nil)
+    fail=false
+    assert(editor.action(request,context))
     S.equal(preset.palette["0"].cloth,{Tint={y=0.75}})
     assert(reads==1 and writes==1)
-    action="palette_remove##palette_0_0y"
-    editor("armor",0,"cloth",0)
+    request.value=nil
+    assert(editor.action(request,context))
     assert(preset.palette==nil and writes==2)
-    state.preset_index=2
-    editor("armor",0,"cloth",0)
+    state.preset_index,context.selected=2,"Other"
+    request.value=0.5
+    assert(not editor.action(request,context))
     assert(app.workspace.config.presets.Other.palette==nil and reads==1)
-    _G.imgui=nil
 end
 
 print("PASS palette")

@@ -31,6 +31,7 @@ sync_main_release.py
 !/tests/support.lua
 !/tests/app_fixture.lua
 !/tests/app_ui.lua
+!/tests/native_canvas.lua
 !/tests/config_compatibility.lua
 !/tests/config_store.lua
 !/tests/config_session.lua

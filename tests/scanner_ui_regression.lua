@@ -172,7 +172,7 @@ assert(context_resets == 3)
 assert(equipment_clears == 3 and mesh_clears == 3, "Scene cleanup releases adapter-owned object caches")
 main_source = assert(io.open("ArmorVariantManager/reframework/autorun/ArmorVariantManager_Core/UI/ImGui/Main.lua")):read("a")
 local ui_start = 1
-local tree = assert(main_source:find('imgui.tree_node(T("mod_name"))', ui_start, true))
+local tree = assert(main_source:find('ui.begin_panel(T("mod_name"))', ui_start, true))
 local pause = assert(main_source:find("if runtime.is_suspended() then", ui_start, true))
 assert(tree < pause, "Native UI entry remains present while suspended")
 print("PASS: isolated object/character failures, bounded burst, rescan interval, preserved UI/cache, scene changes, missing scene, loading, menus, fast-travel fade-in and native UI entry")

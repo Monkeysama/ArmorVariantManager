@@ -14,7 +14,7 @@ local function same_value(first, second)
     return true
 end
 
--- REFF 撤销只作用于当前装备和预设；原生入口继续使用共用的保存事务。
+-- REFF 撤销只作用于当前装备和预设。
 function ReffPalette.new(deps)
     local self = {}
     local history, history_id, history_preset = {}, nil, nil

@@ -1,12 +1,13 @@
 package.path = "ArmorVariantManager/reframework/autorun/?.lua;" .. package.path
 local S = dofile("tests/support.lua")
+S.native_controls()
 local prefix = "ArmorVariantManager_Core."
 local Panel = require(prefix .. "UI.ImGui.Materials")
 local SceneObject = require(prefix .. "Games.Rise.SceneObject")
 local Visibility = require(prefix .. "Presets.Visibility")
 
 local function fixture(game, options)
-    local trace, edits = {}, {}
+    local trace, edits, rows = {}, {}, {}
     local part = options.weapon and "7" or 0
     local key = tostring(part)
     local mesh = {enabled=false, names={"cloth", "locked", "owned"}, values={true, false, true}}
@@ -41,7 +42,10 @@ local function fixture(game, options)
         find_type_definition=function() if not options.loading then return td end end}
     env.imgui=setmetatable({}, {__index=function(_, method)
         return function(label, value)
-            if method == "tree_node" then return not options.closed end
+            if method == "tree_node" then
+                if options.initial_only then return value end
+                return not options.closed
+            end
             if method == "checkbox" then
                 if options.action == label then return true, not value end
                 return false, value
@@ -50,6 +54,13 @@ local function fixture(game, options)
             if method == "input_text" then return options.action == "filter", options.action == "filter" and "LOCK" or value end
         end
     end})
+    env.imgui.heading=function() return #rows end
+    env.imgui.heading_count=function(first,count) assert(count==#rows-first) end
+    env.imgui.material_row=function(index,name,value,note,hidden)
+        rows[#rows+1]={name=name,value=value,note=note,hidden=hidden}
+        if value~=nil then return env.imgui.checkbox("["..index.."] "..name,value) end
+    end
+    env.imgui.columns=function() error("materials must stay in a single list") end
     local draw=Panel.new({access=require(prefix .. "Games." .. game .. ".MaterialView").new(),
         context=function() return context end, translate=env.T,
         edit=function(id, index, name, value)
@@ -59,7 +70,7 @@ local function fixture(game, options)
         owner=env.get_material_group_owner, global_groups=env.get_material_global_groups,
         in_context=env.is_material_in_current_context, hidden=env.is_globally_hidden,
         body_id=env.get_body_id, selected=env.get_effective_group_presets})
-    return {trace=trace, context=context, edits=edits, mesh=mesh, env=env,
+    return {rows=rows, trace=trace, context=context, edits=edits, mesh=mesh, env=env,
         draw=function()
             _G.sdk, _G.imgui = env.sdk, env.imgui
             local target=object
@@ -81,11 +92,27 @@ end
 for _, game in ipairs({"Wilds", "Rise"}) do
     for _, weapon in ipairs({false,true}) do
         local key=weapon and "7" or "0"
+        local editor=fixture(game,{weapon=weapon,initial_only=true,group="Hide"})
+        local mask={cloth=false}
+        editor.context.config.groups.Hide.mask={[key]=mask}
+        editor.context.preset_editor=true
+        editor.draw()
+        assert(#editor.rows==0)
+        mask.cloth=true
+        editor.context.preset_editor=false
+        editor.draw()
+        assert(#editor.rows==0)
+        editor.context.preset_editor=true
+        editor.draw()
+        assert(#editor.rows>0 and #editor.edits==0)
         local locked=fixture(game,{weapon=weapon,action="[1] locked"}); locked.draw()
         assert(locked.context.overrides.armor[key].materials.locked==true)
         assert(locked.mesh.values[2]==false, "global hide wins over the visible checkbox intent")
         local owned=fixture(game,{weapon=weapon,action="[2] owned"}); owned.draw()
         assert(owned.context.overrides.armor[key].materials.owned==nil)
+        assert(#owned.rows==3 and owned.rows[1].name=="cloth" and owned.rows[1].value==false)
+        assert(owned.rows[2].hidden and owned.rows[2].note=="in_global_group_hidden")
+        assert(owned.rows[3].value==nil and owned.rows[3].note:find("Owner",1,true))
         local normal=fixture(game,{weapon=weapon,selecting=true,action="[2] owned"}); normal.draw()
         assert(normal.context.pending[key]==nil, "normal groups cannot select an owned material")
         local global=fixture(game,{weapon=weapon,selecting=true,global=true,action="[2] owned"}); global.draw()
@@ -108,6 +135,7 @@ for _, game in ipairs({"Wilds", "Rise"}) do
     assert(mesh.mesh.enabled==(game=="Wilds"), "Rise weapon mesh is not directly editable")
     local filtered=fixture(game,{action="filter"}); filtered.draw()
     assert(filtered.context.filters[0]=="LOCK")
+    assert(#filtered.rows==1 and filtered.rows[1].name=="locked")
     for _, condition in ipairs({"empty","missing","loading","closed","invalid"}) do
         local panel=fixture(game,{[condition]=true,action="[0] cloth"}); panel.draw()
         assert(#panel.edits==0)
