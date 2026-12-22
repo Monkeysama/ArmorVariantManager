@@ -96,13 +96,13 @@ function Equipment.new(safe_get_game_object, global_config, preview_character_na
     -- =============================================================================
     -- 辅助函数：获取指定 Character 的 Body ID (Name)
     -- =============================================================================
-    local function get_character_body_id(character)
+    local function get_character_body_id(character, validated_object)
         if not character then return nil end
         if not sdk.is_managed_object(character) then return nil end
 
         -- 0. 检查缓存
         local cache_key = nil
-        local game_obj_cache = safe_get_game_object(character, "body_id_cache_key")
+        local game_obj_cache = validated_object or safe_get_game_object(character, "body_id_cache_key")
         if game_obj_cache then
             cache_key = tostring(game_obj_cache)
         else
@@ -129,7 +129,7 @@ function Equipment.new(safe_get_game_object, global_config, preview_character_na
 
         -- 2. 回退机制，用于主菜单等没有 app.Character 组件的情况，作为 via.Transform 遍历子节点查找 Body 对象
         if not result_id then
-            local game_obj = safe_get_game_object(character, "body_id_fallback")
+            local game_obj = game_obj_cache
             if game_obj then
                 local transform = game_obj:call("get_Transform")
                 if transform then

@@ -5,9 +5,10 @@ local now, scene_id = 10, 1
 local characters, transforms, players, master = {}, {}, {}, nil
 local object_reads, clears, resets = 0, 0, 0
 local scene = {}
-local element_reads = 0
+local element_reads, snapshots, expansions = 0, 0, 0
 local function array(items)
-    return { get_elements = function()
+    return { add_ref = function() snapshots = snapshots + 1 end, get_elements = function()
+        expansions = expansions + 1
         return setmetatable({}, {
             __len = function() return #items end,
             __index = function(_, i)
@@ -100,7 +101,9 @@ local function members(list)
     for _, char in ipairs(list) do assert(not result[char], "Duplicate actor"); result[char] = true end
     return result
 end
+local before_roster = object_reads
 local found = members(actors.all())
+assert(object_reads == before_roster + 4, "Validate each of the two live players and two cached actors once")
 assert(found[local_char] and found[remote] and found[preview] and found[cached] and not found[npc])
 assert(actors.can_transform(local_char) and actors.can_transform(remote))
 assert(not actors.can_transform(preview) and not actors.can_transform(cached) and not actors.can_transform(npc))
@@ -201,7 +204,11 @@ local baseline = full_scans
 now = now + 11
 for i = 1, 9 do assert(actors.tick()) end
 assert(full_scans == baseline + 1, "A background sweep must start during gameplay")
+assert(snapshots == 1)
+local prior_expansions = expansions
 local first_read = element_reads
+assert(actors.tick() and expansions == prior_expansions + 1 and element_reads == first_read,
+    "Expand the background array separately from collection and iteration")
 now = now + 0.6
 calls = #lookups
 for i = 1, 16 do
@@ -222,9 +229,9 @@ twin.go.draw = false
 assert(not members(actors.all())[twin])
 for i = 1, 9 do assert(actors.tick()) end
 assert(full_scans == baseline + 2)
-local previous_reads = element_reads
+local previous_reads, old_expansions = element_reads, expansions
 scene_id = scene_id + 1
-assert(not actors.tick() and previous_reads == element_reads, "Never read an old scene array")
+assert(not actors.tick() and previous_reads == element_reads and expansions == old_expansions, "Never read an old scene array")
 assert(not actors.guard:update() and next(actors.cached()) == nil)
 
 local dead = actor("Pl003_00", "ch03_dead")

@@ -25,7 +25,7 @@ function SceneObject.new()
     end
 
     local function is_marked_dead(component)
-        if not component then return false end
+        if not next(dead_object_until) then return false end
         local ok, key = pcall(tostring, component)
         if not ok or not key then return false end
         local until_time = dead_object_until[key]

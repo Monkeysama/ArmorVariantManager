@@ -58,7 +58,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
 
     -- 扫描器状态 (用于分帧处理)
     local scanner = {
-        state = "IDLE", -- IDLE, PROCESSING, BACKGROUND
+        state = "IDLE", -- IDLE, PROCESSING, SNAPSHOT, BACKGROUND
         transforms = nil, -- 待处理的 Transforms 列表
         count = 0,
         index = 1,
@@ -118,7 +118,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         local draw_status, is_draw = pcall(function() return game_obj:call("get_Draw") end)
         if not draw_status or is_draw == false then return end
         -- 尝试获取 Body ID 来进一步验证
-        local body_id = get_character_body_id(char)
+        local body_id = get_character_body_id(char, game_obj)
         if not body_id then return end
         local name = game_obj:call("get_Name")
         if from_transform and not preview_character_names[name] and not string.match(name, "^Pl") then return end
@@ -180,10 +180,16 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         if not method_cache.Scene_findComponents or not type_cache.via_transform then return end
         local transforms = method_cache.Scene_findComponents:call(scene, type_cache.via_transform)
         if not transforms then return end
-        -- 跨帧保留 Lua 列表。原生数组在批次结束前就可能失效。
-        scanner.transforms = transforms:get_elements()
-        scanner.count = #scanner.transforms
-        scanner.state = background and "BACKGROUND" or "PROCESSING"
+        if background then
+            -- 大场景的查找和展开各需数毫秒。临时数组交给 Lua 持有，下一帧核对场景后立即展开。
+            transforms:add_ref()
+            scanner.transforms = transforms
+            scanner.state = "SNAPSHOT"
+        else
+            scanner.transforms = transforms:get_elements()
+            scanner.count = #scanner.transforms
+            scanner.state = "PROCESSING"
+        end
         scanner.index = 1
         scanner.scene_key = key
         scanner.generation = runtime_guard.generation
@@ -204,6 +210,13 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
             scanner.force_rescan = true
             runtime_guard:block_frame()
             return false
+        end
+
+        if scanner.state == "SNAPSHOT" then
+            scanner.transforms = scanner.transforms:get_elements()
+            scanner.count = #scanner.transforms
+            scanner.state = "BACKGROUND"
+            return true
         end
 
         if due then
@@ -283,61 +296,29 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         transform_player_characters = {}
         local chars = {}
         local seen_objs = {} -- 用于去重，Key: GameObject Address
+        local function add_player(player)
+            local char = player and player:call("get_Character")
+            if not char or not sdk.is_managed_object(char) then return end
+            -- 主猎人也可能出现在实例列表里，同一轮只验证一次。
+            local id = tostring(char)
+            if transform_player_characters[id] then return end
+            transform_player_characters[id] = char
+            local object = safe_get_game_object(char, "get_all_characters")
+            if not object then return end
+            local ok, draw = pcall(object.call, object, "get_Draw")
+            if ok and draw == false then return end
+            local key = tostring(object)
+            -- 名册中的玩家允许使用自定义 PFB 名，不受扫描器的 ch03 条件限制。
+            if not seen_objs[key] and get_character_body_id(char, object) then
+                chars[#chars + 1] = char
+                seen_objs[key] = true
+            end
+        end
         local pm = get_player_manager()
         if pm then
-            -- 遍历 InstancedPlayer (通常包含所有玩家)
-            local count = pm:call("get_InstancedPlayerNum")
-            if count then
-                for i = 0, count - 1 do
-                    local player = pm:call("getInstancedPlayer", i)
-                    if player then
-                        local char = player:call("get_Character")
-                        if char and sdk.is_managed_object(char) then
-                            transform_player_characters[tostring(char)] = char
-                            local game_obj_ok, game_obj = (function() local go = safe_get_game_object(char, "get_all_characters_instanced") if not go then return false end return true, go end)()
-                            if game_obj_ok and game_obj and sdk.is_managed_object(game_obj) then
-                                -- 检查角色是否被游戏原生隐藏 (例如在使用装备箱时)
-                                local draw_status, is_draw = pcall(function() return game_obj:call("get_Draw") end)
-                                if not (draw_status and is_draw == false) then
-                                    local key = tostring(game_obj)
-                                    if not seen_objs[key] then
-                                        local bid = get_character_body_id(char)
-                                        -- PlayerManager 返回的就是已实例化玩家；Body ID 允许 PFB 自定义名称，
-                                        -- 不能再限制为原版 ch03 前缀，否则预设不会应用到改名装备。
-                                        if bid then
-                                            table.insert(chars, char)
-                                            seen_objs[key] = true
-                                        end
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-            -- 获取 MasterPlayer (本地玩家)
-            local master = pm:call("getMasterPlayer")
-            if master then
-                local char = master:call("get_Character")
-                if char and sdk.is_managed_object(char) then
-                    transform_player_characters[tostring(char)] = char
-                    local game_obj_ok, game_obj = (function() local go = safe_get_game_object(char, "get_all_characters_master") if not go then return false end return true, go end)()
-                    if game_obj_ok and game_obj and sdk.is_managed_object(game_obj) then
-                        local draw_status, is_draw = pcall(function() return game_obj:call("get_Draw") end)
-                        if not (draw_status and is_draw == false) then
-                            local key = tostring(game_obj)
-                            if not seen_objs[key] then
-                                local bid = get_character_body_id(char)
-                                -- 同上：主玩家的自定义 Body ID 也必须参与预设应用循环。
-                                if bid then
-                                    table.insert(chars, char)
-                                    seen_objs[key] = true
-                                end
-                            end
-                        end
-                    end
-                end
-            end
+            local count = pm:call("get_InstancedPlayerNum") or 0
+            for i = 0, count - 1 do add_player(pm:call("getInstancedPlayer", i)) end
+            add_player(pm:call("getMasterPlayer"))
         end
         -- 名册短暂缺人时只补回符合原场景筛选条件的外观，不延续战斗资格。
         for id, char in pairs(previous) do
