@@ -76,12 +76,21 @@ for (const game of ['Rise', 'Wilds']) for (const width of [1280, 390]) {
     }
     await corset.locator('.el-checkbox').click();
     await by('.chosen-member').nth(1).waitFor();
+    if (game === 'Rise') {
+      assert.match(await by('.chosen-member').nth(1).innerText(), /Corset/);
+      assert.doesNotMatch(await by('.workspace').innerText(), /#ABCDEF01/);
+      await by('.shape-filter input').fill('Corset');
+      assert.equal(await by('.shape-row').count(),1);
+      await by('.shape-filter input').fill('');
+    }
     assert.equal(await by('.shape-panel input[type=range]').count(),0);
     await capture('picker');
     await click('.create-group-button');
     await by('.edit-members-button').waitFor();
     await click('.shape-tabs button:last-child');
     await corset.locator('input[type=range]').waitFor();
+    assert.match(await corset.innerText(), /束腰 · Corset/);
+    assert.doesNotMatch(await corset.innerText(), /#ABCDEF01/);
     assert.equal(await by('.shape-row').count(),1);
     assert.equal(await by('.shape-panel').getByText('组合选项').count(),0);
     await by('#preset-name').fill('收腰');

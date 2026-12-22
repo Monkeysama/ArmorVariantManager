@@ -266,3 +266,39 @@ do
     package.loaded[module],package.loaded[sculpt_module]=previous,previous_sculpt
 end
 print("PASS: Rise channel mesh restoration, ownership, instance replacement and optional refresh")
+
+do
+    local id="#ABCDEF01"
+    local mock={}
+    function mock.channels() return {{name=id,raw_name="Test_Key",parts={"f_arm001"}}} end
+    local active
+    function mock.get(name) assert(name==id); return active or 0,active and "external:avm" or "sculpt" end
+    function mock.set(_,name,v) assert(name==id); active=v; return true end
+    function mock.release(_,name) assert(name==id); active=nil; return true end
+    local channels=require("ArmorVariantManager_Core.Runtime.ShapeChannels")
+    local c=channels.connect(mock,"avm",{game="mhrise",paused={},scan=0})
+    local view={}
+    c.view(view)
+    local keys=require("ArmorVariantManager_Core.Presets.ShapeKeys")
+    local preset={}
+    assert(keys.adjust(preset,id,.75))
+    local row=keys.channels(view,preset)[1]
+    assert(row.rawName=="Test_Key" and not row.label and row.name==id and row.saved==.75)
+    c.push(keys.values(preset))
+    assert(active==.75 and preset.sks_values[id]==.75 and not preset.sks_values[row.rawName])
+    c.push({})
+    assert(active==nil)
+    -- 两个展示名按 SKS 的原名规则会被合并，按旧编号却可以分别控制。
+    function mock.channels() return {
+        {name=id,raw_name="Test_Key"},{name="#12345678",raw_name="TestKey"},
+    } end
+    function mock.get() return 0,"sculpt" end
+    local weights={}
+    function mock.set(_,name,v) weights[name]=v; return true end
+    c=channels.connect(mock,"avm",{game="mhrise",paused={},scan=0})
+    c.view(view)
+    assert(#view.channels==2 and not view.channels[1].problem and not view.channels[2].problem)
+    c.push({[id]=.25,["#12345678"]=.5})
+    assert(weights[id]==.25 and weights["#12345678"]==.5)
+end
+print("PASS: Rise mesh names preserve preset identifiers and independent weights")

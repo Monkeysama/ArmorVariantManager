@@ -72,6 +72,7 @@ export interface ShapeSculpt { name: string; folder?: string }
 export interface ShapeTiming { mode: 'instant' | 'fade' | 'dissolve'; enter: number; exit: number; curve: 'linear' | 'smooth' | 'in' | 'out' | 'step' }
 export interface ShapeSource { group: string; preset: string }
 export interface ShapeChannel {
+  rawName?: string;
   label?: string; note?: string; category?: 'face' | 'expression' | 'body' | 'clothing' | 'other';
   name: string; parts: string[]; value?: number; saved?: number;
   expression?: boolean; blocked?: string; problem?: string; owner?: string; selected?: boolean; reclaimed?: boolean;

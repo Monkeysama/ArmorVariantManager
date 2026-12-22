@@ -9,6 +9,10 @@ const props = defineProps<{
   snapshot: Snapshot; editor: Editor; busy: boolean; perform: Perform; preview: ShapePreview; t: Translate;
 }>();
 const search = ref('');
+function channelTitle(row: ShapeChannel) {
+  const raw = row.rawName || row.name;
+  return row.label && row.label !== raw ? row.label + ' · ' + raw : raw;
+}
 const part = ref('');
 const bound = ref(false);
 const automatic = ref(false);
@@ -60,7 +64,7 @@ const shown = computed(() => {
     (!automatic.value || row.expression) && !excluded.value.includes(category(row)) &&
     (!slot.value || row.parts.some(id => slotOf(id) === slot.value)) &&
     (!part.value || row.parts.includes(part.value)) &&
-    [row.name, row.label || '', row.note || '', props.t(categories[category(row)]), ...row.parts.map(partName)].some(text => text.toLowerCase().includes(needle)));
+    [row.rawName || row.name, row.label || '', row.note || '', props.t(categories[category(row)]), ...row.parts.map(partName)].some(text => text.toLowerCase().includes(needle)));
 });
 watch(preset, () => { draft.value = undefined; });
 watch([() => props.snapshot.group, () => props.snapshot.bodyId], () => {
@@ -155,12 +159,12 @@ function commit(row: ShapeChannel, event: Event) {
           <div class="shape-name">
             <button v-if="row.parts.length > 1" class="part-row expand" :aria-expanded="expanded.has(row.name)"
               @click="expanded.has(row.name) ? expanded.delete(row.name) : expanded.add(row.name)">{{ t(expanded.has(row.name) ? 'shapeCollapse' : 'shapeExpand') }}</button>
-            <ElCheckbox v-if="snapshot.selectionMode" :model-value="!!row.selected" :aria-label="row.name"
+            <ElCheckbox v-if="snapshot.selectionMode" :model-value="!!row.selected" :aria-label="row.rawName || row.name"
               :disabled="disabled || (!row.selected && !!(row.owner || row.problem))"
               @change="on => perform({ kind: 'select-shape', group: snapshot.group, name: row.name, enabled: !!on })">
-              {{ row.label && row.label !== row.name ? row.label + ' · ' : '' }}{{ row.name }}
+              {{ channelTitle(row) }}
             </ElCheckbox>
-            <strong v-else :title="row.note">{{ row.label && row.label !== row.name ? row.label + ' · ' : '' }}{{ row.name }}</strong>
+            <strong v-else :title="row.note">{{ channelTitle(row) }}</strong>
             <small v-if="row.expression" class="auto">{{ t('shapeAutomatic') }}</small>
             <small v-if="row.parts.length">{{ row.parts.length > 1 ? row.parts.length + ' ' + t('shapeMeshCount') : partName(row.parts[0]) }}</small>
           </div>
@@ -172,9 +176,9 @@ function commit(row: ShapeChannel, event: Event) {
           <small v-else-if="snapshot.selectionMode && row.problem">{{ t(row.problem === 'ambiguous' ? 'shapeConflict' : 'shapeMissing') }}</small>
           <div v-else-if="!snapshot.selectionMode" class="shape-adjust">
             <template v-if="!row.blocked && !row.problem">
-              <input type="range" min="0" max="1" step="0.001" :aria-label="row.name" :disabled="disabled || !editor.editable"
+              <input type="range" min="0" max="1" step="0.001" :aria-label="row.rawName || row.name" :disabled="disabled || !editor.editable"
                 :value="current(row)" @input="previewWeight(row, $event)" @change="commit(row, $event)" @pointercancel="draft = undefined" />
-              <input type="number" min="0" max="1" step="0.001" :aria-label="row.name" :disabled="disabled || !editor.editable"
+              <input type="number" min="0" max="1" step="0.001" :aria-label="row.rawName || row.name" :disabled="disabled || !editor.editable"
                 :value="current(row).toFixed(3)" @change="commit(row, $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
             </template>
             <span v-else class="problem">{{ row.blocked ? t('sksBlocked') + ' · ' + row.blocked : t(row.problem === 'ambiguous' ? 'shapeConflict' : 'shapeMissing') }}

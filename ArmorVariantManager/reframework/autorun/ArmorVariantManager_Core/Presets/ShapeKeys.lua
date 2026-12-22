@@ -61,7 +61,7 @@ function ShapeKeys.channels(view, preset)
     if not view.channels and not next(values) then return end
     local result, missing = {}, {}
     for _, item in ipairs(view.channels or {}) do
-        result[#result + 1] = {name=item.name, parts=item.parts, value=item.value, expression=item.expression,
+        result[#result + 1] = {name=item.name, rawName=item.raw_name, parts=item.parts, value=item.value, expression=item.expression,
             blocked=item.blocked, reclaimed=item.reclaimed, saved=values[item.name], problem=item.problem, label=item.label, note=item.note, category=item.category}
         values[item.name] = nil
     end

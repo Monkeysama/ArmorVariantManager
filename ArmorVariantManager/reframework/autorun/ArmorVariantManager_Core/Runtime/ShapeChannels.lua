@@ -31,13 +31,14 @@ function Channels.connect(api, owner, control)
     local link, held, by_name, list = {}, {}, {}, {}
     local motion = Motion.new()
     local controller = "external:" .. owner
+    local game = control.game or "mhrise"
     local expires, failure = 0
 
     -- get 返回的草稿值可能与键组有效值不同。只查询当前游戏 API 对应的已加载实例。
     local function sculpt()
         local loaded = package and package.loaded
         local core = loaded and loaded["ShapeKeySystem_Core.API"]
-        if type(core) == "table" and core.public == api and core.adapter and core.adapter.id == (control.game or "mhrise") then
+        if type(core) == "table" and core.public == api and core.adapter and core.adapter.id == game then
             local instance = loaded["ShapeKeySystem_Core.Sculpt"]
             if type(instance) == "table" then return instance end
         end
@@ -58,15 +59,17 @@ function Channels.connect(api, owner, control)
                 end
                 if key.expression or key.controller=="expression" then row.expression,row.category=true,"expression" end
             elseif type(name) == "string" and name ~= "" then
+                -- 崛起的网格原名仅用于显示和分类，控制仍使用 SKS 原来的标识。
+                local raw = game == "mhrise" and type(key.raw_name) == "string" and key.raw_name ~= "" and key.raw_name or nil
                 local label = key.label
                 if labels and type(labels.of) == "function" then
                     local ok, text = pcall(labels.of, name)
                     if ok and type(text) == "string" then label = text end
                 end
-                local row = {name=name, parts={}, label=type(label) == "string" and label or nil,
+                local row = {name=name, raw_name=raw, parts={}, label=type(label) == "string" and label or nil,
                     note=type(key.note) == "string" and key.note or nil,
                     expression=key.expression == true or key.controller == "expression"}
-                row.category = category(name, row.label, row.expression)
+                row.category = category(raw or name, row.label, row.expression)
                 for _, part in ipairs(key.parts or {}) do
                     if type(part) == "string" then row.parts[#row.parts + 1] = part end
                 end
@@ -117,7 +120,7 @@ function Channels.connect(api, owner, control)
         view.channelError = failure
         for _, row in ipairs(list) do
             local value, blocked, reason = read(row.name)
-            view.channels[#view.channels + 1] = {name=row.name, parts=row.parts, value=value,
+            view.channels[#view.channels + 1] = {name=row.name, raw_name=row.raw_name, parts=row.parts, value=value,
                 reclaimed=control.paused[row.name], expression=row.expression, label=row.label, note=row.note, category=row.category, blocked=blocked, problem=row.problem or reason}
         end
     end

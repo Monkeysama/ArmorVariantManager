@@ -161,7 +161,7 @@ async function remove() {
         </div>
         <strong v-if="selectedKeys.length">{{ t('shapePanel') }} · {{ selectedKeys.length }}</strong>
         <div v-for="key in selectedKeys" :key="key.name" class="chosen-member">
-          <span>{{ key.name }}<small v-if="key.problem || key.label">{{ key.problem ? t('shapeMissing') : key.label }}</small></span>
+          <span>{{ key.rawName || key.name }}<small v-if="key.problem || key.label">{{ key.problem ? t('shapeMissing') : key.label }}</small></span>
           <ElButton :disabled="disabled" @click="perform({ kind:'select-shape',group:snapshot.group,name:key.name,enabled:false })">{{ t('removeMember') }}</ElButton>
         </div>
       </div>

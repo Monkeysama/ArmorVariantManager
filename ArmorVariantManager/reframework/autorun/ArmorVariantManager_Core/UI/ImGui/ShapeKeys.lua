@@ -145,7 +145,8 @@ function Editor.new(app)
                     local parts = table.concat(row.parts, ", ")
                     local matches = mesh == ""
                     for _, part in ipairs(row.parts) do if part == mesh then matches = true end end
-                    local title = row.label and (row.label .. " · " .. row.name) or row.name
+                    local raw = row.rawName or row.name
+                    local title = row.label and row.label ~= row.rawName and (row.label .. " · " .. raw) or raw
                     if matches and not excluded[row.category or "other"] and (not only_saved or row.saved ~= nil or row.selected)
                         and (not automatic or row.expression)
                         and (title .. " " .. parts .. " " .. (row.note or "")):lower():find(query:lower(), 1, true) then

@@ -250,7 +250,7 @@ function snapshot(materialEditing = false) {
         { name: 'option_cheek_pout_R', parts: [face], value: .1 },
         { name: 'option_nose_up', parts: [face], value: 0 },
 
-        { name: 'Corset', label: '束腰', category: 'clothing' as const, parts: wilds ? [body,'ch03_001_0005'] : [body], value: .3 },
+        { name: wilds ? 'Corset' : '#ABCDEF01', rawName: wilds ? undefined : 'Corset', label: '束腰', category: 'clothing' as const, parts: wilds ? [body,'ch03_001_0005'] : [body], value: .3 },
         { name: 'Cape', parts: [body], value: .22, blocked: 'OtherMod' },
       ].filter(row => state.selectionMode || !owned || owned.keys.includes(row.name)).map(row => ({
         ...row, saved: freeValues.get(freeId(row.name)), selected: stagedKeys.has(row.name),

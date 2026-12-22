@@ -69,7 +69,16 @@ function Presets.new(app, view)
                 if selected then item((T(PART_INDEX_TO_NAME[tonumber(part)]) or part).." · "..mat,items,mat) end
             end
         end
-        for key in pairs(state.pending_shapes) do item(T("sks_panel").." · "..key,state.pending_shapes,key) end
+        local titles={}
+        if next(state.pending_shapes) and app.game and app.game.name=="Rise" and app.shape_keys then
+            for _,row in ipairs(app.shape_keys.view(true).channels or {}) do
+                if state.pending_shapes[row.name] then
+                    local raw=row.raw_name or row.name
+                    titles[row.name]=row.label and row.label~=raw and (row.label.." · "..raw) or raw
+                end
+            end
+        end
+        for key in pairs(state.pending_shapes) do item(T("sks_panel").." · "..(titles[key] or key),state.pending_shapes,key) end
         if count==0 then imgui.text(T("sks_group_hint")) end
         if imgui.button(T(edit and "sks_apply_members" or "confirm_creation").."##gconfirm") then
             local name=edit or view.new_group_name:match("^%s*(.-)%s*$")
