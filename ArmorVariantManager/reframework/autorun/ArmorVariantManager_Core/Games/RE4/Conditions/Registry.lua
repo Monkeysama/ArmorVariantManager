@@ -136,9 +136,11 @@ function Registry.tick(context)
 end
 
 Registry.register(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_HP"))
-Registry.register(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_Vital"))
 local is_re9 = require("ArmorVariantManager_Core.Games.RE4.GameProfile").re9
-if not is_re9 then
+if is_re9 then
+    for _, def in ipairs(require("ArmorVariantManager_Core.Games.RE9.Conditions")) do Registry.register(def) end
+else
+    Registry.register(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_Vital"))
     Registry.register(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_HasArmor"))
     Registry.register(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_WeaponKind"))
 end
@@ -158,7 +160,13 @@ if not is_re9 then
     -- 合成条件(按功能合并的枚举),取值来自上面的布尔条件;被合并的布尔标成 legacy
     for _, def in ipairs(Merged.defs(Registry.get)) do Registry.register(def) end
     for id in pairs(Merged.LEGACY) do if defs[id] then defs[id].legacy = true end end
+else
+    -- 旧版 v3 曾把掉血和回血改写成 hp_change，保留读取入口。
+    for _, def in ipairs(Merged.defs(Registry.get)) do
+        if def.id == "hp_change" then def.legacy = true; Registry.register(def) end
+    end
 end
-Registry.LEGACY = Merged.LEGACY
+-- RE9 的动作条件独立求值，不能迁移成仅 RE4 有的合成条件。
+Registry.LEGACY = is_re9 and {} or Merged.LEGACY
 
 return Registry

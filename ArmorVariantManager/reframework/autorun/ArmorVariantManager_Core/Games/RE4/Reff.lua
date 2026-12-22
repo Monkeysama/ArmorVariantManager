@@ -124,7 +124,7 @@ function Reff.new(deps)
                     row.options[#row.options + 1] = { value = o.value, label = o.label }
                 end
             end
-            if context then
+            if context or def.scene then
                 local ok, value = pcall(def.get, context)
                 if ok and (type(value) == "number" or type(value) == "boolean") then row.value = value end
             end
@@ -159,7 +159,7 @@ function Reff.new(deps)
             local cr = { type = tostring(c.type), op = c.op, value = c.value, known = def ~= nil,
                 label = def and T(def.label_key) or tostring(c.type) }
             if def and def.kind == "enum" and def.value_label then cr.valueLabel = def.value_label(c.value, language()) end
-            if context and def then cr.met = Registry.eval_condition(c, context) == true end
+            if def and (context or def.scene) then cr.met = Registry.eval_condition(c, context) == true end
             row.conditions[ci] = cr
         end
         return row
@@ -344,8 +344,8 @@ function Reff.new(deps)
     local function v3_snapshot(snapshot, cur)
         local context, config, source = cur.context, cur.config, cur.target.source
         snapshot.status = { flags = {} }
-        if context then
-            snapshot.status.hp = TM.get_character_hp_percent(context)
+        if context or is_re9 then
+            if context then snapshot.status.hp = TM.get_character_hp_percent(context) end
             for _, def in ipairs(Registry.visible()) do
                 local ok, value = pcall(def.get, context)
                 if def.kind == "bool" then
