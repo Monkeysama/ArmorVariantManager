@@ -80,7 +80,7 @@ export type ShapePreview = (params: { name: string; value: number; bodyId: strin
 export interface ShapeKeyEditor {
   working?: boolean; editingGroup?: string;
   sculpts?: ShapeSculpt[]; sculpt?: ShapeSculpt; timing?: ShapeTiming; sources?: ShapeSource[];
-  shapeOnly?: boolean; hasChannels?: boolean; channels?: ShapeChannel[]; channelError?: string; available: boolean; editable: boolean; rows: ShapeKeyRow[]; blockedBy?: string; failure?: string }
+  shapeOnly?: boolean; legacyOnly?: boolean; hasChannels?: boolean; channels?: ShapeChannel[]; channelError?: string; available: boolean; editable: boolean; rows: ShapeKeyRow[]; blockedBy?: string; failure?: string }
 export interface Snapshot {
   game: 'Wilds' | 'Rise'; version: string; bodyId: string; weapon: boolean; suspended: boolean;
   gameDisplayHeight?: number;

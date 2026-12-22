@@ -117,6 +117,13 @@ function presetShapeKeyValues() {
   return shapeKeyValues.get(id)!;
 }
 if (shapeKeyFixture) presetShapeKeyValues().set('旧版键组', '已移除的选项');
+if (new URLSearchParams(location.search).has('legacy-only')) {
+  state.group = '旧组合';
+  state.groups.push({ name: state.group, label: state.group, global: false });
+  shapeOnlyGroups.add(state.group);
+  members.set(state.group, { materials: {}, keys: [] });
+  presetShapeKeyValues().set('Coat', 0);
+}
 const scalePreferences = new Map<string, boolean>();
 const previewFixture = new URLSearchParams(location.search).has('preview');
 const previewSeam = new URLSearchParams(location.search).has('preview-seam');
@@ -230,7 +237,8 @@ function snapshot(materialEditing = false) {
       const owned = members.get(state.group);
       value.shapeKeys.editingGroup = editingGroup;
       value.shapeKeys.shapeOnly = !state.selectionMode && shapeOnlyGroups.has(state.group);
-      value.shapeKeys.hasChannels = state.selectionMode || !owned || !!owned.keys.length;
+      value.shapeKeys.legacyOnly = value.shapeKeys.shapeOnly && owned?.keys.length === 0;
+      value.shapeKeys.hasChannels = state.selectionMode || !owned || !!owned.keys.length || value.shapeKeys.legacyOnly;
       value.shapeKeys.sources = [{group:'',preset:'日常'}];
       value.shapeKeys.channels = [
         { name: 'eye_close_L', label: '左眼：闭眼', parts: [face], value: .7, expression: true },

@@ -413,6 +413,50 @@ for _, game in ipairs({"Wilds", "Rise"}) do
         state.weapon = true
         assert(not app.create_new_group("Weapon",body))
     end
+    do
+        local groups = {
+            Legacy={shape_only=true, presets={Plain={}, Off={sks={Face=0}}}},
+            Work={shape_only=true, sks_work={sks={Face="A"}}, presets={}},
+            Mixed={shape_only=true, presets={Both={sks={Face="A"}, sks_values={Smile=0}}}},
+            Empty={shape_only=true, presets={Bad={sks={Face=false}}}},
+        }
+        app.workspace.config = require("ArmorVariantManager_Core.Config.Normalize").apply({groups=groups},
+            require("ArmorVariantManager_Core.Games." .. game .. ".Config"))
+        local state = app.workspace.state
+        state.weapon, state.group, state.presets, state.preset_index = false, "Legacy", {"Plain"}, 1
+        local view = {available=true, groups={}, channels={{name="Length",parts={"Coat"},value=.8}}}
+        app.shape_keys = {view=function() return view end}
+        local reff = ReffShapeKeys.new({view=app.shape_keys.view, members=app.shape_groups, layout=app.shape_layout})
+        local function snapshot(group, selecting)
+            return reff.snapshot({config=app.workspace.config,id=body,group=group,selected="Plain",selecting=selecting})
+        end
+        local legacy = snapshot("Legacy")
+        assert(legacy.legacyOnly and legacy.shapeOnly and #legacy.channels==0 and legacy.presets.Off.Face==0)
+        assert(snapshot("Work").legacyOnly and not snapshot("Empty").legacyOnly)
+        local picker, mixed = snapshot("Legacy",true), snapshot("Mixed")
+        assert(not picker.legacyOnly and picker.channels[1].name=="Length")
+        assert(not mixed.legacyOnly and mixed.channels[1].problem=="missing")
+        assert(not snapshot("").legacyOnly)
+        local panel = require("ArmorVariantManager_Core.UI.ImGui.ShapeKeys").new(app)
+        local shown
+        imgui.text = function(text) shown[text]=true end
+        imgui.text_colored = imgui.text
+        local function render()
+            shown={}
+            assert(panel.panel(body))
+        end
+        render()
+        assert(shown.sks_legacy_only and not shown.sks_empty, game.." legacy group uses presets")
+        view.channelError="scan failed"
+        render()
+        assert(shown["scan failed"] and not shown.sks_legacy_only)
+        view.channelError,view.available=nil,false
+        render()
+        assert(shown.sks_unavailable and not shown.sks_legacy_only)
+        view.available,state.group=true,"Empty"
+        render()
+        assert(shown.sks_empty and not shown.sks_legacy_only)
+    end
     imgui = previous_imgui
 end
 

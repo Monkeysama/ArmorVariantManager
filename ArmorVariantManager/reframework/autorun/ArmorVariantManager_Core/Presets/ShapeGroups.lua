@@ -37,10 +37,26 @@ local function layout(cfg)
     return order, members, owners
 end
 
+-- 旧键组可只在未选中的预设里，选项 0 也代表有效的关闭操作。
+local function has_legacy_picks(owner)
+    if next(Keys.read(owner.sks_work)) then return true end
+    for _, preset in pairs(owner.presets or {}) do
+        if next(Keys.read(preset)) then return true end
+    end
+    return false
+end
+
 -- 只在装备/配置变化时重建。避免在每一帧扫描未激活的旧预设。
 function M.compile(cfg)
     local order, members, owners=layout(cfg)
-    return {config=cfg,order=order,members=members,owners=owners}
+    local legacyOnly = {}
+    for _, name in ipairs(order) do
+        local owner = cfg.groups[name]
+        if owner.shape_only and not next(members[name]) and has_legacy_picks(owner) then
+            legacyOnly[name] = true
+        end
+    end
+    return {config=cfg,order=order,members=members,owners=owners,legacyOnly=legacyOnly}
 end
 
 function M.owners(cfg)
@@ -322,6 +338,7 @@ function M.panel(cfg, state, selected, view, index)
     table.sort(missing)
     for _,key in ipairs(missing) do add({name=key,parts={},problem="missing"}) end
     return {channels=rows,shapeOnly=not picking and pure or nil,
+        legacyOnly=not picking and pure and index.legacyOnly[name] or nil,
         hasChannels=visible and (picking or name~="" or #rows>0) or false,
         timing=options.timing, sculpt=options.sculpt, sources=visible and not picking and M.sources(cfg,name,selected,index) or {},
         working=owner.sks_work~=nil, editingGroup=state.editing_group}

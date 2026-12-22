@@ -107,10 +107,14 @@ function commit(row: ShapeChannel, event: Event) {
     <div class="shape-target">
       <span v-if="snapshot.selectionMode">{{ t('pickHint') }}</span>
       <span v-else><strong>{{ owner }}</strong> · {{ editor.working || !preset ? t('shapeWorking') : preset }}</span>
-      <span>{{ t(snapshot.selectionMode ? 'selected' : 'shapeBound') }} {{ count }} / {{ channels.length }}</span>
+      <span v-if="!editor.legacyOnly">{{ t(snapshot.selectionMode ? 'selected' : 'shapeBound') }} {{ count }} / {{ channels.length }}</span>
     </div>
     <p v-if="editor.channelError || editor.failure" role="alert">{{ editor.channelError || editor.failure }}</p>
     <ShapeTools v-if="mode === 'more'" :snapshot="snapshot" :editor="editor" :perform="perform" :disabled="disabled" :t="t" />
+    <template v-else-if="editor.legacyOnly">
+      <p v-if="!editor.available">{{ t('sksUnavailable') }}</p>
+      <p v-else-if="!editor.channelError && !editor.failure" class="empty-note">{{ t('shapeLegacyOnly') }}</p>
+    </template>
     <template v-else>
       <div class="shape-filter">
         <ElInput v-model="search" clearable :placeholder="t('shapeSearch')" :aria-label="t('shapeSearch')" />

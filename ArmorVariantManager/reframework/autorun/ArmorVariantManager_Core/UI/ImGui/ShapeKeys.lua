@@ -19,6 +19,7 @@ function Editor.new(app)
         if not panel or not panel.hasChannels then open=false; return end
         if panel.shapeOnly or editor.pure then open=panel.shapeOnly==true end
         editor.pure=panel.shapeOnly
+        view.legacyOnly=panel.legacyOnly
         view.controls,view.sources,view.timing=panel.channels,panel.sources,panel.timing
         return view
     end
@@ -127,10 +128,11 @@ function Editor.new(app)
             if imgui.tree_node(T("sks_more")) then tools(view); imgui.tree_pop() end
         end
         if body_id == body and state.group == group and (state.presets[state.preset_index] or "") == preset_name then
-            if view.channelError or view.failure or error_message then
-                imgui.text_colored(error_message or view.channelError or view.failure, 0xFF0000FF)
-            end
-            if view.controls then
+            local problem = error_message or view.channelError or view.failure
+            if problem then imgui.text_colored(problem, 0xFF0000FF) end
+            if view.legacyOnly then
+                if view.available and not problem then imgui.text(T("sks_legacy_only")) end
+            elseif view.controls then
                 if not state.selecting then imgui.text(T("sks_free")) end
                 local _, text = imgui.input_text(T("sks_search"), query)
                 query = text or query

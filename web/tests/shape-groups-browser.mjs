@@ -7,7 +7,34 @@ let browser;
 before(async () => { browser = await chromium.launch({ channel: process.env.AVM_BROWSER_CHANNEL || 'msedge' }); });
 after(async () => { await browser?.close(); });
 
+async function selectGame(page, game) {
+  await page.locator('.workspace').waitFor();
+  if (game === 'Rise') await page.getByRole('button',{name:'Rise only',exact:true}).click();
+  await page.locator('.game-identity').getByText(game === 'Rise' ? '崛起' : '荒野', {exact:true}).waitFor();
+}
+
 for (const game of ['Rise', 'Wilds']) for (const width of [1280, 390]) {
+  test(`${game} legacy SKS presets and member picker at ${width}px`, async t => {
+    const page = await browser.newPage({viewport:{width, height:900}, reducedMotion:'reduce'});
+    t.after(() => page.close());
+    page.setDefaultTimeout(7000);
+    await page.goto(new URL('/tests/fixture.html?shape-keys&controls&legacy-only',
+      process.env.AVM_FIXTURE_URL || 'http://127.0.0.1:5178').href, {timeout:30000});
+    const by = selector => page.locator(selector);
+    await selectGame(page, game);
+    await by('#fixture-controls').evaluate(el => { el.style.display = 'none'; });
+    await by('.shape-panel').getByText(/旧 SKS 键组/).waitFor();
+    assert.doesNotMatch(await by('.shape-panel').innerText(), /重新扫描|0\s*\/\s*0/);
+    assert.equal(await by('.shape-filter').count(), 0);
+    if (process.env.AVM_TEST_OUTPUT) await page.screenshot({path:join(process.env.AVM_TEST_OUTPUT,`${game}-legacy-${width}.png`), fullPage:true});
+    await by('.modes .more').click();
+    await by('.shape-tools').waitFor();
+    await by('.edit-members-button').click();
+    await by('.shape-tabs button:last-child').click();
+    await by('.shape-row').filter({hasText:'Corset'}).waitFor();
+    assert.equal(await by('.shape-panel').getByText(/旧 SKS 键组/).count(), 0);
+  });
+
   test(`${game} mixed group, cancel, pure shape and visibility groups at ${width}px`, async t => {
     const page = await browser.newPage({viewport:{width, height:900}, reducedMotion:'reduce'});
     const errors = [];
@@ -21,8 +48,7 @@ for (const game of ['Rise', 'Wilds']) for (const width of [1280, 390]) {
     await page.goto(new URL('/tests/fixture.html?shape-keys&controls',process.env.AVM_FIXTURE_URL || 'http://127.0.0.1:5178').href);
     const by = selector => page.locator(selector);
     const click = async selector => by(selector).first().click();
-    await by('.workspace').waitFor();
-    if (game === 'Rise') await page.getByRole('button',{name:'Rise only',exact:true}).click();
+    await selectGame(page, game);
     await by('.shape-tabs').waitFor();
     await page.locator('#fixture-controls').evaluate(el => { el.hidden = true; el.style.display = 'none'; });
     assert.equal(await by('.sks-group-list').count(),0);
