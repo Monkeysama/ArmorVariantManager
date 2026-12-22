@@ -111,6 +111,25 @@ cm.get_NPCContextList = nil
 assert(#step() == 1 and not added[partner_body])
 photo.get_IsBoot, view.get_Active = false, false
 assert(#step() == 1 and not added[bm])
+-- 旧主循环按目标 id 记住上次写入的网格。照相返回后原对象和资源路径都可能没变。
+cm.getPlayerContextRefFast.get_GameObject = leon
+photo.getPlayerGameObjectPhotoMode = go("PlayerPhotoObject", (part("40", "ch0100_40_00")))
+local normal = step()[1]
+local prior_copy
+for _ = 1, 2 do
+    photo.get_IsBoot = true
+    local copy = step()[1]
+    assert(copy.config_key == normal.config_key and copy.id ~= normal.id)
+    assert(not prior_copy or copy.source.resource_identity ~= prior_copy.source.resource_identity)
+    prior_copy = copy
+    photo.get_IsBoot = false
+    local restored = step()[1]
+    assert(restored.id == normal.id and restored.source.body == normal.source.body)
+    assert(restored.source.resource_identity ~= normal.source.resource_identity, "return must reapply visibility")
+    targets.request_scan()
+    normal = step()[1]
+    assert(normal.source.resource_identity == restored.source.resource_identity, "stable scan must not reapply")
+end
 cm.getPlayerContextRefFast = nil
 view.get_Active, bm.get_MeshReady = true, false
 assert(#step() == 0)

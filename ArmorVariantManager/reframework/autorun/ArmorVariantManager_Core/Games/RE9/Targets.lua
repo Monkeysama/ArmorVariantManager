@@ -6,6 +6,7 @@ local slot_ids = { ["10"] = "head", ["20"] = "hair", ["40"] = "body" }
 local mesh_type
 local last_result, next_scan = {}, 0
 local last_roots, collected_frame
+local photo_active, photo_revision = false, 0
 local scan_interval = 30
 local current_frame = scan_interval
 
@@ -204,6 +205,11 @@ function Targets.collect()
         roots[#roots + 1] = { role = role, root = go, label = label, context = ctx }
     end
     local photo = context and photo_root()
+    local showing_copy = photo ~= nil
+    if showing_copy ~= photo_active then
+        photo_active, photo_revision = showing_copy, photo_revision + 1
+        next_scan = 0
+    end
     local in_scene = not photo and optional("timeline", puppets, add, context, kind)
     if context then
         keys[#keys + 1] = tostring(context:get_address())
@@ -226,6 +232,10 @@ function Targets.collect()
         for _, entry in ipairs(roots) do
             local source, body, head = scan(entry.root, seen, registrations)
             if source and (entry.role ~= "partner" or body:match("^ch0100_")) then
+                -- 离场时 Viscon 会还原显隐。复用同一个网格返回时也要重写一次，保留角色配置和目标 id。
+                if entry.role == "player" or entry.role == "partner" then
+                    source.resource_identity = source.resource_identity .. "|photo:" .. photo_revision
+                end
                 local key = entry.label .. "_" .. body
                 local id = entry.role .. ":" .. key .. ":" .. tostring(entry.root:get_address())
                 out[#out + 1] = {
