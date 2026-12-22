@@ -2,7 +2,7 @@
 local GroundClippingTargets = {}
 
 function GroundClippingTargets.new(deps)
-    local scene_key, next_scan, models = nil, 0, {}
+    local scene_key, scan_start, models = nil, 0, {}
     local types = {}
     for _, name in ipairs({ "app.HunterDoll", "app.CharacterTimelineEventActorPlayer" }) do
         local definition = sdk.find_type_definition(name)
@@ -120,31 +120,30 @@ function GroundClippingTargets.new(deps)
         return bindings
     end
 
-    -- 只扫描两类明确属于玩家展示的组件，每半秒刷新，场景变化立即丢弃旧列表。
+    -- 切场景时立即找齐两类展示模型，之后错开半个周期，避免两次场景遍历挤在一帧。
     local function scan_models(scene, key)
-        if key ~= scene_key then scene_key, models, next_scan, weapon_cache = key, {}, 0, {} end
-        if os.clock() < next_scan then return end
-        next_scan = os.clock() + 0.5
-        local found = {}
+        local now = os.clock()
+        if key ~= scene_key then scene_key, scan_start, models, weapon_cache = key, now, {}, {} end
         for name, runtime_type in pairs(types) do
-            local ok, components = pcall(function() return scene:call("findComponents(System.Type)", runtime_type) end)
-            if ok and components then
-                local list_ok, list = pcall(function() return components:get_elements() end)
-                if list_ok and list then
-                    for _, component in ipairs(list) do
-                        found[#found + 1] = { component = component,
-                            kind = name == "app.HunterDoll" and "preview" or "cutscene" }
-                    end
-                end
+            local kind = name == "app.HunterDoll" and "preview" or "cutscene"
+            local offset = kind == "preview" and 0.25 or 0
+            local cycle = math.floor((now - scan_start + offset) / 0.5)
+            if not models[name] or models[name].cycle ~= cycle then
+                local ok, list = pcall(function()
+                    local components = scene:call("findComponents(System.Type)", runtime_type)
+                    return components and components:get_elements()
+                end)
+                models[name] = {
+                    kind = kind, components = ok and list or {}, cycle = cycle,
+                }
             end
         end
-        models = found
     end
 
     -- 每个来源独立捕获异常，一个远端玩家离开或一个存档模型重建不影响其他骨架。
     return function()
         local scene, key = deps.get_scene()
-        if not scene or key == "" then scene_key, models, next_scan, weapon_cache = nil, {}, 0, {}; return {} end
+        if not scene or key == "" then scene_key, models, weapon_cache = nil, {}, {}; return {} end
         scan_models(scene, key)
         local targets, by_transform, active_previews = {}, {}, {}
         local function add(character, object, kind, resolve, hunter, actor, ready)
@@ -197,46 +196,48 @@ function GroundClippingTargets.new(deps)
                 end
             end
         end
-        for _, model in ipairs(models) do
-            pcall(function()
-                local component, kind = model.component, model.kind
-                -- 还原仍可读取隐藏骨架；是否允许新增偏移另行核验，避免显示回来后残留旧高度。
-                local function ready()
+        local function add_model(component, kind)
+            -- 还原仍可读取隐藏骨架；是否允许新增偏移另行核验，避免显示回来后残留旧高度。
+            local function ready()
+                local owner = model_object(component)
+                return owner and owner:call("get_Draw") ~= false
+                    and (kind ~= "preview" or not (component:get_field("_RequiresRootSetup")
+                        or component:get_field("_RequiresPartsSetup") or component:get_field("_RequiresWeaponSetup")
+                        or component:get_field("_IsHiddenWhileBuilding")))
+            end
+            if not ready() then return end
+            local skeleton = kind == "preview" and preview_object(component) or nil
+            if kind == "preview" and not skeleton then return end
+            local function resolve()
+                if kind == "preview" then
+                    -- 捕获本次识别的骨架，之后只核验归属；列表变化时仍可还原尚未销毁的旧骨架。
                     local owner = model_object(component)
-                    return owner and owner:call("get_Draw") ~= false
-                        and (kind ~= "preview" or not (component:get_field("_RequiresRootSetup")
-                            or component:get_field("_RequiresPartsSetup") or component:get_field("_RequiresWeaponSetup")
-                            or component:get_field("_IsHiddenWhileBuilding")))
-                end
-                if not ready() then return end
-                local skeleton = kind == "preview" and preview_object(component) or nil
-                if kind == "preview" and not skeleton then return end
-                local function resolve()
-                    if kind == "preview" then
-                        -- 捕获本次识别的骨架，之后只核验归属；列表变化时仍可还原尚未销毁的旧骨架。
-                        local owner = model_object(component)
-                        local parent = owner and owner:call("get_Transform")
-                        local object = parent and model_object(skeleton)
-                        local current = object and object:call("get_Transform")
-                        if not current or current:get_address() ~= skeleton:get_address() then return nil end
-                        for _ = 0, 4 do
-                            if current:get_address() == parent:get_address() then return skeleton, skeleton, object end
-                            current = current:call("get_Parent")
-                            if not current then return nil end
-                        end
-                        return nil
+                    local parent = owner and owner:call("get_Transform")
+                    local object = parent and model_object(skeleton)
+                    local current = object and object:call("get_Transform")
+                    if not current or current:get_address() ~= skeleton:get_address() then return nil end
+                    for _ = 0, 4 do
+                        if current:get_address() == parent:get_address() then return skeleton, skeleton, object end
+                        current = current:call("get_Parent")
+                        if not current then return nil end
                     end
-                    local object = model_object(component)
-                    return component, object and object:call("get_Transform"), object
+                    return nil
                 end
-                local character, _, object = resolve()
-                local hunter = kind == "cutscene" and component:get_field("_HunterComp") or nil
-                local entry = add(character, object, kind, resolve, hunter, kind == "cutscene" and component or nil, ready)
-                if entry and kind == "preview" then
-                    active_previews[skeleton:get_address()] = true
-                    entry.weapons = preview_weapons(skeleton, entry.resolve)
-                end
-            end)
+                local object = model_object(component)
+                return component, object and object:call("get_Transform"), object
+            end
+            local character, _, object = resolve()
+            local hunter = kind == "cutscene" and component:get_field("_HunterComp") or nil
+            local entry = add(character, object, kind, resolve, hunter, kind == "cutscene" and component or nil, ready)
+            if entry and kind == "preview" then
+                active_previews[skeleton:get_address()] = true
+                entry.weapons = preview_weapons(skeleton, entry.resolve)
+            end
+        end
+        for _, model in pairs(models) do
+            for _, component in ipairs(model.components) do
+                pcall(add_model, component, model.kind)
+            end
         end
         -- 存档切换会替换骨架；及时释放不再使用的武器包装对象，不在同一场景持续积累。
         for id in pairs(weapon_cache) do

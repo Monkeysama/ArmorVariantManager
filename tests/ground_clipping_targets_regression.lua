@@ -229,5 +229,13 @@ frame(); near(cr.position.y, 6.4)
 local previous = api; api = Height.new(deps); assert(not previous.is_alive()); near(cr.position.y, 6)
 frame(); near(cr.position.y, 6.4)
 api.shutdown(); near(cr.position.y, 6); frame(); near(cr.position.y, 6)
+local before = scans
+scene_key = "scene-c"
+collect()
+assert(scans == before + 2, "Refresh both sources immediately on scene change")
+now = now + 0.26; collect()
+assert(scans == before + 3, "Scan only one source after a quarter second")
+now = now + 0.25; collect()
+assert(scans == before + 4, "Scan the other source separately")
 os.clock = old_clock
 print("PASS: real target resolver, 1000-frame multi-player/menu isolation, no MasterPlayer, owned preview hierarchy, no duplicate armor/weapon roots, ambiguous models, arbitrary preview names, hidden/rebuilding models, timeline recursion/order, late animation, deduplication, faults, riding, disconnect/replacement, scene transition and reload")
