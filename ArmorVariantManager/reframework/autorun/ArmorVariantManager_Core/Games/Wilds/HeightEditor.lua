@@ -12,7 +12,8 @@ function HeightEditor.new(app)
     local GroundClippingTargets = require("ArmorVariantManager_Core.Games.Wilds.GroundClippingTargets")
     local collect_ground_clipping_targets = GroundClippingTargets.new({
         get_scene = function() return runtime_guard:get_scene() end,
-        get_game_object = safe_get_game_object
+        get_game_object = safe_get_game_object,
+        notice_model = runtime.actors.notice_model,
     })
     local ground_clipping_fix = GroundClippingFix.new({
         is_suspended = function() return runtime_guard.scene_suspended end,

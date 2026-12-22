@@ -65,6 +65,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         scene_key = "",
         generation = 0,
         force_rescan = false,
+        urgent = true,
         -- batch_size 已移至全局配置 global_config.scanner_batch_size
         last_scan_time = 0
     }
@@ -75,6 +76,8 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
     local function flush_scene_reset(reset_dead_marks)
         scanner.state = "IDLE"
         scanner.next_sweep = nil
+        scanner.urgent = true
+        scanner.fast = false
         scanner.preview_name = nil
         scanner.transforms = nil
         scanner.count = 0
@@ -94,11 +97,12 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
 
     runtime_guard = RuntimeGuard.new(flush_scene_reset)
 
-    local SWEEP_INTERVAL, SWEEP_BATCH = 10, 30
+    local SWEEP_INTERVAL, SWEEP_BATCH, FAST_BATCH = 5, 30, 100
 
     -- 扫描失败只丢弃枚举快照，按正常间隔重试；对象缓存与 UI 只在确认换场景后清理。
     local function discard_unreliable_scanner_snapshot()
         scanner.next_sweep = os.clock() + SWEEP_INTERVAL
+        scanner.urgent, scanner.fast = false, false
         scanner.state = "IDLE"
         scanner.preview_name = nil
         scanner.transforms = nil
@@ -143,7 +147,15 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         if not char and type_cache.app_hunter_character then
             char = method_cache.GameObject_getComponent:call(game_obj, type_cache.app_hunter_character)
         end
-        update_cache_entry(char or transform, true)
+        return update_cache_entry(char or transform, true)
+    end
+
+    -- 复用展示人偶和时间轴已解析出的骨架，仍按原来的名称、可见性和装备条件筛选。
+    local function notice_model(object, transform)
+        if runtime_guard.suspended or not object or character_cache[tostring(object)] then return end
+        local name = method_cache.GameObject_get_Name:call(object)
+        if not preview_character_names[name] and not (name and name:match("^Pl")) then return end
+        if cache_actor(object, transform) then scanner.urgent = true end
     end
 
     local function scan_transform_entry(transforms, index)
@@ -167,22 +179,31 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         local player = manager and manager:call("getMasterPlayer")
         local hunter = player and player:call("get_Character")
         local object = hunter and safe_get_game_object(hunter, "scanner_master")
-        if not object or object:call("get_Draw") ~= true or not hunter:call("get_IsSetUp") then return false end
+        if hunter then
+            if not object or object:call("get_Draw") ~= true or not hunter:call("get_IsSetUp") then return false end
+        elseif not next(character_cache) then
+            -- 菜单首次寻找演员时保留完整扫描，找到之后交给按名查询和补偿扫描。
+            return false
+        end
         -- 引擎按名查找也要遍历场景，每帧只查一个，轮次之间只保留名称。
         local name = scanner.preview_name or next(preview_character_names)
         local preview = find:call(scene, name)
-        if preview then cache_actor(preview, preview:call("get_Transform")) end
+        if preview then notice_model(preview, preview:call("get_Transform")) end
         scanner.preview_name = next(preview_character_names, name)
         return true
     end
 
     local function start_scan(scene, key, background)
+        -- 一次请求只尝试一次；场景暂时不能枚举时按原定间隔重试。
+        local fast = scanner.urgent
+        scanner.urgent = false
         if not method_cache.Scene_findComponents or not type_cache.via_transform then return end
         local transforms = method_cache.Scene_findComponents:call(scene, type_cache.via_transform)
         if not transforms then return end
         if background then
             -- 大场景的查找和展开各需数毫秒。临时数组交给 Lua 持有，下一帧核对场景后立即展开。
             transforms:add_ref()
+            scanner.fast = fast
             scanner.transforms = transforms
             scanner.state = "SNAPSHOT"
         else
@@ -200,7 +221,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         local now = os.clock()
         local due = scanner.state ~= "PROCESSING" and (scanner.preview_name or scanner.force_rescan
             or now - scanner.last_scan_time > (global_config.scan_interval or 2.0))
-        local sweep_due = scanner.state == "IDLE" and scanner.next_sweep and now >= scanner.next_sweep
+        local sweep_due = scanner.urgent or (scanner.next_sweep and now >= scanner.next_sweep)
         if not due and not sweep_due and scanner.state == "IDLE" then return true end
 
         local scene, key = runtime_guard:get_scene()
@@ -242,16 +263,20 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
                 scanner.next_sweep = scanner.next_sweep or now
             end
         end
-        if scanner.state == "IDLE" then
-            if sweep_due and not due then
-                scanner.next_sweep = now + SWEEP_INTERVAL
-                start_scan(scene, key, true)
-            end
+        -- 变化发生在慢扫期间时需要新快照。快扫期间的多次变化合并到下一轮，
+        -- 避免大厅里连续有人进出时总从第一个对象重新开始。
+        local interrupt = scanner.state == "BACKGROUND" and not scanner.fast and scanner.urgent
+        if not due and (interrupt or (scanner.state == "IDLE" and sweep_due)) then
+            scanner.next_sweep = now + SWEEP_INTERVAL
+            start_scan(scene, key, true)
             return true
         end
+        if scanner.state == "IDLE" then return true end
         -- 跳过个别已销毁对象；一批内多次失败时停止枚举以限制原生异常数量，但不暂停 UI。
         local batch_size = global_config.scanner_batch_size or 100
-        if scanner.state == "BACKGROUND" then batch_size = math.min(batch_size, SWEEP_BATCH) end
+        if scanner.state == "BACKGROUND" then
+            batch_size = math.min(batch_size, scanner.fast and FAST_BATCH or SWEEP_BATCH)
+        end
         local limit = scanner.index + batch_size - 1
         if limit > scanner.count then limit = scanner.count end
         local failures = 0
@@ -302,6 +327,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
             -- 主猎人也可能出现在实例列表里，同一轮只验证一次。
             local id = tostring(char)
             if transform_player_characters[id] then return end
+            if not previous[id] then scanner.urgent = true end
             transform_player_characters[id] = char
             local object = safe_get_game_object(char, "get_all_characters")
             if not object then return end
@@ -322,7 +348,10 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         end
         -- 名册短暂缺人时只补回符合原场景筛选条件的外观，不延续战斗资格。
         for id, char in pairs(previous) do
-            if not transform_player_characters[id] then pcall(update_cache_entry, char, true) end
+            if not transform_player_characters[id] then
+                scanner.urgent = true
+                pcall(update_cache_entry, char, true)
+            end
         end
         -- 2. 合并缓存中的结果 (由 scanner 异步更新)
         local current_time = os.clock()
@@ -438,6 +467,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
     return {
         guard = runtime_guard,
         tick = tick_scanner,
+        notice_model = notice_model,
         all = get_all_characters,
         local_player = get_local_player_character,
         shape_player = function()

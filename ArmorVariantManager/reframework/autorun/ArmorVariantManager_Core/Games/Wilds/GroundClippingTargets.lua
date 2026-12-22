@@ -226,13 +226,14 @@ function GroundClippingTargets.new(deps)
                 local object = model_object(component)
                 return component, object and object:call("get_Transform"), object
             end
-            local character, _, object = resolve()
+            local character, transform, object = resolve()
             local hunter = kind == "cutscene" and component:get_field("_HunterComp") or nil
             local entry = add(character, object, kind, resolve, hunter, kind == "cutscene" and component or nil, ready)
             if entry and kind == "preview" then
                 active_previews[skeleton:get_address()] = true
                 entry.weapons = preview_weapons(skeleton, entry.resolve)
             end
+            if entry and deps.notice_model then deps.notice_model(object, transform) end
         end
         for _, model in pairs(models) do
             for _, component in ipairs(model.components) do

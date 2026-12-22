@@ -172,6 +172,9 @@ assert(found[local_char] and found[remote] and found[preview])
 assert(actors.local_player() == preview and not actors.can_transform(preview))
 local calls = #lookups
 assert(actors.tick() and #lookups == calls, "Respect the scan interval")
+assert(full_scans == prior + 1 and snapshots == 1, "Coalesce new players and preview into one sweep")
+assert(actors.tick() and actors.tick())
+prior = full_scans
 
 -- 查询失败或主猎人被隐藏时，原有的 Pl* 分帧扫描仍能发现非名册角色。
 transforms = {cached}
@@ -200,11 +203,26 @@ local extra = actor("Pl004_00", "ch03_020_0002")
 transforms = {twin}
 for i = 2, 390 do transforms[i] = npc end
 transforms[391] = extra
+-- 上一轮结束时已收到玩家进出信号，立即取一份新快照；过程中不因连续入场而饿死后半段。
+local event_start = full_scans
+assert(actors.tick() and full_scans == event_start + 1)
+assert(actors.tick())
+local event_reads = element_reads
+assert(actors.tick() and element_reads == event_reads + 100)
+players[3] = nil
+actors.all()
+players[3] = player(teammate)
+actors.all()
+for i = 1, 3 do assert(actors.tick()) end
+assert(element_reads == event_reads + 391 and full_scans == event_start + 1)
+assert(actors.tick() and full_scans == event_start + 2, "Only one follow-up for a burst of changes")
+for i = 1, 5 do assert(actors.tick()) end
 local baseline = full_scans
-now = now + 11
+local previous_snapshots = snapshots
+now = now + 5.1
 for i = 1, 9 do assert(actors.tick()) end
 assert(full_scans == baseline + 1, "A background sweep must start during gameplay")
-assert(snapshots == 1)
+assert(snapshots == previous_snapshots + 1)
 local prior_expansions = expansions
 local first_read = element_reads
 assert(actors.tick() and expansions == prior_expansions + 1 and element_reads == first_read,
@@ -219,16 +237,23 @@ assert(#lookups >= calls + 8 and element_reads > first_read)
 found = members(actors.all())
 assert(found[preview] and found[twin] and found[extra] and not found[npc])
 assert(not actors.can_transform(extra) and not actors.can_transform(twin))
-now = now + 9
+now = now + 4.9
 for i = 1, 9 do assert(actors.tick()) end
 assert(full_scans == baseline + 1, "No immediate repeat after a completed sweep")
-now = now + 2
+now = now + 6.1
 found = members(actors.all())
 assert(found[twin] and found[extra], "Revalidate live models when their TTL expires between sweeps")
 twin.go.draw = false
 assert(not members(actors.all())[twin])
 for i = 1, 9 do assert(actors.tick()) end
 assert(full_scans == baseline + 2)
+assert(actors.tick())
+local new_doll = actor("SaveSelect_HunterXY", "custom_menu")
+actors.notice_model(new_doll.go, new_doll)
+actors.notice_model(npc.go, npc)
+found = members(actors.all())
+assert(found[new_doll] and not found[npc] and not actors.can_transform(new_doll))
+assert(actors.tick() and full_scans == baseline + 3, "A new display model replaces the slow snapshot")
 local previous_reads, old_expansions = element_reads, expansions
 scene_id = scene_id + 1
 assert(not actors.tick() and previous_reads == element_reads and expansions == old_expansions, "Never read an old scene array")

@@ -122,7 +122,11 @@ sdk = {
 Vector3f = { new = function(x, y, z) return { x = x, y = y, z = z } end }
 log = { error = function() errors = errors + 1 end }
 local old_clock = os.clock; os.clock = function() return now end
-local collect = Targets.new({ get_scene = function() return scene, scene_key end })
+local display_models = {}
+local collect = Targets.new({
+    get_scene = function() return scene, scene_key end,
+    notice_model = function(owner, transform) display_models[owner] = transform end,
+})
 local settings = { ["local"] = 10, remote = 20, preview = 30, cg = 40 }
 local selected = lt.id
 local deps = {
@@ -145,6 +149,7 @@ assert(scans == 2, "Do not enumerate models every frame")
 -- 无本机玩家的主菜单/存档/捏脸/公会卡/装备预览：通过组件识别，不依赖名字白名单。
 master, players, dolls = nil, {}, { doll }
 now = 0.6; frame(); near(lr.position.y, 2); near(rr.position.y, 2); near(pr.position.y, 2.3)
+assert(display_models[preview.go] == pt and not display_models[doll.go] and not display_models[local_hunter.go])
 selected = pt.id; assert(api.get_status().body_id == "preview")
 preview.go.name = "new_menu_custom_pfb"
 for i = 1, 1000 do frame(); run("late"); run("render") end
@@ -185,6 +190,7 @@ preview.fields._RequiresPartsSetup = true; frame(); near(pr.position.y, 2)
 preview.fields._RequiresPartsSetup = false; frame(); near(pr.position.y, 2.3)
 -- 没有猎人末段更新的 CG；在线程局部栈中识别玩家演员，未知裸地址完全不解引用。
 dolls, actors = {}, { cg }; now = 1.2; frame(); near(pr.position.y, 2); near(cr.position.y, 2.4)
+assert(display_models[cg.go] == ct)
 selected = ct.id; assert(api.get_status().body_id == "cg")
 run("motion")
 timeline(cg, function() timeline(npc) end)
