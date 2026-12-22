@@ -20,6 +20,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         GameObject_get_Name = sdk.find_type_definition("via.GameObject"):get_method("get_Name"),
         GameObject_getComponent = sdk.find_type_definition("via.GameObject"):get_method("getComponent(System.Type)"),
         -- via.Scene
+        Scene_findGameObject = sdk.find_type_definition("via.Scene"):get_method("findGameObject(System.String)"),
         Scene_findComponents = sdk.find_type_definition("via.Scene"):get_method("findComponents(System.Type)")
     }
 
@@ -73,6 +74,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
     -- 等是用户编辑状态，都没有原生对象引用，清空反而会造成预设显示丢失。
     local function flush_scene_reset(reset_dead_marks)
         scanner.state = "IDLE"
+        scanner.preview_name = nil
         scanner.transforms = nil
         scanner.count = 0
         scanner.index = 1
@@ -94,6 +96,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
     -- 扫描失败只丢弃枚举快照，按正常间隔重试；对象缓存与 UI 只在确认换场景后清理。
     local function discard_unreliable_scanner_snapshot()
         scanner.state = "IDLE"
+        scanner.preview_name = nil
         scanner.transforms = nil
         scanner.count, scanner.index, scanner.scene_key = 0, 1, ""
         scanner.force_rescan = false
@@ -127,13 +130,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         update_cache_entry(characters[index])
     end
 
-    local function scan_transform_entry(transforms, index)
-        local transform = transforms[index]
-        if not transform or not sdk.is_managed_object(transform) then return false end
-        local game_obj = safe_get_game_object(transform, "scanner_transform")
-        if not game_obj then return false end
-        local name = method_cache.GameObject_get_Name:call(game_obj)
-        if not name or (string.sub(name, 1, 2) ~= "Pl" and not preview_character_names[name]) then return true end
+    local function cache_actor(game_obj, transform)
         local char
         if type_cache.app_character then
             char = method_cache.GameObject_getComponent:call(game_obj, type_cache.app_character)
@@ -142,6 +139,35 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
             char = method_cache.GameObject_getComponent:call(game_obj, type_cache.app_hunter_character)
         end
         update_cache_entry(char or transform)
+    end
+
+    local function scan_transform_entry(transforms, index)
+        local transform = transforms[index]
+        if not transform or not sdk.is_managed_object(transform) then return false end
+        local game_obj = safe_get_game_object(transform, "scanner_transform")
+        if not game_obj then return false end
+        local name = method_cache.GameObject_get_Name:call(game_obj)
+        if name and (string.sub(name, 1, 2) == "Pl" or preview_character_names[name]) then
+            cache_actor(game_obj, transform)
+        end
+        return true
+    end
+
+    -- 正常游玩时玩家由 PlayerManager 每帧提供。捏脸等独立模型仍须查找，
+    -- 但不必为了这几个已知名称把整个场景的 Transform 搬到 Lua。
+    local function scan_preview(scene)
+        local find = method_cache.Scene_findGameObject
+        if not find then return false end
+        local manager = get_player_manager()
+        local player = manager and manager:call("getMasterPlayer")
+        local hunter = player and player:call("get_Character")
+        local object = hunter and safe_get_game_object(hunter, "scanner_master")
+        if not object or object:call("get_Draw") ~= true or not hunter:call("get_IsSetUp") then return false end
+        -- 引擎按名查找也要遍历场景，每帧只查一个，轮次之间只保留名称。
+        local name = scanner.preview_name or next(preview_character_names)
+        local preview = find:call(scene, name)
+        if preview then cache_actor(preview, preview:call("get_Transform")) end
+        scanner.preview_name = next(preview_character_names, name)
         return true
     end
 
@@ -150,22 +176,28 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         local current_time = os.clock()
         local scan_interval = global_config.scan_interval or 2.0
         if scanner.state == "IDLE" then
-            if scanner.force_rescan or (current_time - scanner.last_scan_time > scan_interval) then
+            if scanner.preview_name or scanner.force_rescan or (current_time - scanner.last_scan_time > scan_interval) then
                 scanner.force_rescan = false
                 -- 清理过期 Body ID 缓存
-                equipment.prune(current_time)
+                if not scanner.preview_name then equipment.prune(current_time) end
                 local scene, scene_key = runtime_guard:get_scene()
                 if scene then
                     if not runtime_guard:accept_scene(scene_key) then return false end
                     -- 1. 扫描 app.Character (通常数量较少，一次性处理)
-                    if type_cache.app_character then
+                    if not scanner.preview_name and type_cache.app_character then
                         local components = scene:call("findComponents(System.Type)", type_cache.app_character:get_runtime_type())
                         if components then
                             local list = components:get_elements()
                             for i = 1, #list do pcall(scan_character_entry, list, i) end
                         end
                     end
-                    -- 2. 开始 via.Transform 扫描 (分帧处理)
+                    -- 菜单、玩家尚未就绪或按名查询失败时保留原来的分帧扫描。
+                    local ok, ready = pcall(scan_preview, scene)
+                    if ok and ready then
+                        if not scanner.preview_name then scanner.last_scan_time = current_time end
+                        return true
+                    end
+                    scanner.preview_name = nil
                     if method_cache.Scene_findComponents and type_cache.via_transform then
                         local transforms = method_cache.Scene_findComponents:call(scene, type_cache.via_transform)
                         if transforms then

@@ -7,8 +7,15 @@ local object_reads, clears, resets = 0, 0, 0
 local scene = {}
 local function array(items) return { get_elements = function() return items end } end
 function scene:get_address() return scene_id end
+local lookups, full_scans, named = {}, 0, {}
 function scene:call(name, kind)
+    if name == "findGameObject(System.String)" then
+        lookups[#lookups + 1] = kind
+        if self.lookup_error then error("lookup failed") end
+        return named[kind]
+    end
     assert(name == "findComponents(System.Type)")
+    if kind ~= "app.Character" then full_scans = full_scans + 1 end
     return array(kind == "app.Character" and characters or transforms)
 end
 local manager = { call = function(_, name, index)
@@ -56,6 +63,7 @@ local function actor(name, body_id)
     function go:call(method)
         if method == "get_Name" then return self.name end
         if method == "get_Draw" then return self.draw end
+        if method == "get_Transform" then return char end
         if method == "getComponent(System.Type)" then return char end
         error(method)
     end
@@ -125,6 +133,42 @@ characters, transforms, scene_id = {}, {}, 2
 actors.guard:mark_load_end(false)
 assert(not actors.guard:update())
 assert(actors.tick() and resets == 1)
+assert(actors.tick(), "Finish the empty scene batch without a master")
+
+-- MasterPlayer 仍在场时，单独的捏脸模型可能只有 Transform。
+master, players = player(local_char), {player(local_char), player(remote)}
+preview.go.draw, remote.go.draw = true, true
+named[preview.go.name] = preview.go
+local original_call = preview.go.call
+function preview.go:call(method)
+    if method ~= "getComponent(System.Type)" then return original_call(self, method) end
+end
+local prior = full_scans
+now = now + 1
+local checked = {}
+for i = 1, 8 do
+    local before_lookup = #lookups
+    assert(actors.tick() and #lookups == before_lookup + 1, "One name lookup per frame")
+    checked[lookups[#lookups]] = true
+end
+for name in pairs(Actors.preview_names) do assert(checked[name]) end
+assert(full_scans == prior, "Gameplay must not enumerate scene transforms")
+found = members(actors.all())
+assert(found[local_char] and found[remote] and found[preview])
+assert(actors.local_player() == preview and not actors.can_transform(preview))
+local calls = #lookups
+assert(actors.tick() and #lookups == calls, "Respect the scan interval")
+
+-- 查询失败或主猎人被隐藏时，原有的 Pl* 分帧扫描仍能发现非名册角色。
+transforms = {cached}
+scene.lookup_error = true
+now = now + 1
+assert(actors.tick() and full_scans == prior + 1)
+assert(actors.tick() and members(actors.all())[cached])
+scene.lookup_error, local_char.go.draw = false, false
+now = now + 1
+assert(actors.tick() and full_scans == prior + 2)
+local_char.go.draw = true
 
 local dead = actor("Pl003_00", "ch03_dead")
 dead.destroyed = true
