@@ -211,7 +211,8 @@ function Targets.collect()
             add("player", photo or root, kind, context)
         end
     end
-    if context and not photo then optional("partner", partners, add) end
+    -- 照相模式只替换主控，同行里昂仍由可见的 cp_E800 节点显示。
+    if context then optional("partner", partners, add) end
     optional("figure", figures, add)
     -- 条件与快捷键优先使用有玩家上下文的目标,其次才是独立的展示对象。
     for i, entry in ipairs(roots) do

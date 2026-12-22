@@ -86,6 +86,7 @@ cm.get_NPCContextList = obj({ get_Count = 1, get_Item = npc })
 out = step()
 assert(#out == 2 and out[1].label == "Grace" and out[2].is_partner)
 assert(out[2].config_key == "Leon_ch0100_40_00" and not out[2].context)
+local partner_id, partner_body = out[2].id, out[2].source.body
 partner.get_Draw = false
 assert(#step() == 1)
 partner.get_Draw, partner.get_Name = true, "cp_C610"
@@ -94,8 +95,20 @@ partner.get_Name = "cp_E800"
 photo.get_IsBoot = true
 photo.getPlayerGameObjectPhotoMode = go("PlayerPhotoObject", (part("40", "ch0200_40_00")))
 out = step()
-assert(#out == 1 and out[1].config_key == "Grace_ch0200_40_00")
+-- 照相模式只替换主控。同行里昂仍在原 NPC 节点上，沿用原配置和实例。
+assert(#out == 2 and out[1].config_key == "Grace_ch0200_40_00" and out[1].context == cm.getPlayerContextRefFast)
+assert(out[2].id == partner_id and out[2].is_partner and not out[2].context and out[2].config_key == "Leon_ch0100_40_00")
+assert(added[partner_body] and added[out[1].source.body])
+partner.get_Draw = false
+assert(#step() == 1 and not added[partner_body])
+partner.get_Draw = true
+assert(step()[2].id == partner_id and added[partner_body])
+photo.get_IsBoot = false
+out = step()
+assert(out[1].config_key == "Grace_ch0200_40_01" and out[2].id == partner_id)
+photo.get_IsBoot = true
 cm.get_NPCContextList = nil
+assert(#step() == 1 and not added[partner_body])
 photo.get_IsBoot, view.get_Active = false, false
 assert(#step() == 1 and not added[bm])
 cm.getPlayerContextRefFast = nil
