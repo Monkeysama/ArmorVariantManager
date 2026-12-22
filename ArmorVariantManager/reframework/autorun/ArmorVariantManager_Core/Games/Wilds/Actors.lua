@@ -58,7 +58,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
 
     -- 扫描器状态 (用于分帧处理)
     local scanner = {
-        state = "IDLE", -- IDLE, PROCESSING
+        state = "IDLE", -- IDLE, PROCESSING, BACKGROUND
         transforms = nil, -- 待处理的 Transforms 列表
         count = 0,
         index = 1,
@@ -74,6 +74,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
     -- 等是用户编辑状态，都没有原生对象引用，清空反而会造成预设显示丢失。
     local function flush_scene_reset(reset_dead_marks)
         scanner.state = "IDLE"
+        scanner.next_sweep = nil
         scanner.preview_name = nil
         scanner.transforms = nil
         scanner.count = 0
@@ -93,8 +94,11 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
 
     runtime_guard = RuntimeGuard.new(flush_scene_reset)
 
+    local SWEEP_INTERVAL, SWEEP_BATCH = 10, 30
+
     -- 扫描失败只丢弃枚举快照，按正常间隔重试；对象缓存与 UI 只在确认换场景后清理。
     local function discard_unreliable_scanner_snapshot()
+        scanner.next_sweep = os.clock() + SWEEP_INTERVAL
         scanner.state = "IDLE"
         scanner.preview_name = nil
         scanner.transforms = nil
@@ -103,9 +107,8 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         scanner.last_scan_time = os.clock()
     end
 
-    -- 更新单个角色的缓存。返回值 game_obj 为 nil 表示该包装对象已随场景销毁：
-    -- 调用方据此跳过后续访问，避免对死对象反复 invoke 而后台刷错误日志。
-    local function update_cache_entry(char)
+    -- 名册缺员和慢速扫描的缓存续期必须遵守与初次发现相同的筛选条件。
+    local function update_cache_entry(char, from_transform)
         if not char then return end
         -- 安全获取 GameObject 的地址作为唯一标识
         local game_obj = safe_get_game_object(char, "update_cache_entry")
@@ -113,16 +116,18 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         local key = tostring(game_obj)
         -- 过滤掉不绘制的对象 (隐藏对象)
         local draw_status, is_draw = pcall(function() return game_obj:call("get_Draw") end)
-        if draw_status and is_draw == false then return end
+        if not draw_status or is_draw == false then return end
         -- 尝试获取 Body ID 来进一步验证
         local body_id = get_character_body_id(char)
         if not body_id then return end
         local name = game_obj:call("get_Name")
+        if from_transform and not preview_character_names[name] and not string.match(name, "^Pl") then return end
         if not string.find(body_id, "^ch03") and not preview_character_names[name] then return end
         character_cache[key] = {
-            char = char, last_seen = os.clock(),
+            char = char, last_seen = os.clock(), from_transform = from_transform,
             is_editor_preview = name == "CharaMake_HunterXX" or name == "CharaMake_HunterXY"
         }
+        return key
     end
 
     -- get_elements() 的下标访问也可能因对象被销毁而抛错，必须在逐项 pcall 内取值。
@@ -138,7 +143,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         if not char and type_cache.app_hunter_character then
             char = method_cache.GameObject_getComponent:call(game_obj, type_cache.app_hunter_character)
         end
-        update_cache_entry(char or transform)
+        update_cache_entry(char or transform, true)
     end
 
     local function scan_transform_entry(transforms, index)
@@ -171,87 +176,88 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         return true
     end
 
-    -- 批次绑定Scene原生地址与代际；生命周期变化后不继续读取跨帧保存的旧Transform。
+    local function start_scan(scene, key, background)
+        if not method_cache.Scene_findComponents or not type_cache.via_transform then return end
+        local transforms = method_cache.Scene_findComponents:call(scene, type_cache.via_transform)
+        if not transforms then return end
+        -- 跨帧保留 Lua 列表。原生数组在批次结束前就可能失效。
+        scanner.transforms = transforms:get_elements()
+        scanner.count = #scanner.transforms
+        scanner.state = background and "BACKGROUND" or "PROCESSING"
+        scanner.index = 1
+        scanner.scene_key = key
+        scanner.generation = runtime_guard.generation
+    end
+
+    -- 按名查询和补偿扫描并行。主角不可用时立即改用原来的快速全量扫描。
     local function scan_scene_batch()
-        local current_time = os.clock()
-        local scan_interval = global_config.scan_interval or 2.0
-        if scanner.state == "IDLE" then
-            if scanner.preview_name or scanner.force_rescan or (current_time - scanner.last_scan_time > scan_interval) then
-                scanner.force_rescan = false
-                -- 清理过期 Body ID 缓存
-                if not scanner.preview_name then equipment.prune(current_time) end
-                local scene, scene_key = runtime_guard:get_scene()
-                if scene then
-                    if not runtime_guard:accept_scene(scene_key) then return false end
-                    -- 1. 扫描 app.Character (通常数量较少，一次性处理)
-                    if not scanner.preview_name and type_cache.app_character then
-                        local components = scene:call("findComponents(System.Type)", type_cache.app_character:get_runtime_type())
-                        if components then
-                            local list = components:get_elements()
-                            for i = 1, #list do pcall(scan_character_entry, list, i) end
-                        end
+        local now = os.clock()
+        local due = scanner.state ~= "PROCESSING" and (scanner.preview_name or scanner.force_rescan
+            or now - scanner.last_scan_time > (global_config.scan_interval or 2.0))
+        local sweep_due = scanner.state == "IDLE" and scanner.next_sweep and now >= scanner.next_sweep
+        if not due and not sweep_due and scanner.state == "IDLE" then return true end
+
+        local scene, key = runtime_guard:get_scene()
+        if not runtime_guard:accept_scene(key) or (scanner.state ~= "IDLE" and
+            (scanner.generation ~= runtime_guard.generation or scanner.scene_key ~= key)) then
+            discard_unreliable_scanner_snapshot()
+            scanner.force_rescan = true
+            runtime_guard:block_frame()
+            return false
+        end
+
+        if due then
+            scanner.force_rescan = false
+            if not scanner.preview_name then
+                equipment.prune(now)
+                if type_cache.app_character then
+                    local components = scene:call("findComponents(System.Type)", type_cache.app_character:get_runtime_type())
+                    if components then
+                        local list = components:get_elements()
+                        for i = 1, #list do pcall(scan_character_entry, list, i) end
                     end
-                    -- 菜单、玩家尚未就绪或按名查询失败时保留原来的分帧扫描。
-                    local ok, ready = pcall(scan_preview, scene)
-                    if ok and ready then
-                        if not scanner.preview_name then scanner.last_scan_time = current_time end
-                        return true
-                    end
-                    scanner.preview_name = nil
-                    if method_cache.Scene_findComponents and type_cache.via_transform then
-                        local transforms = method_cache.Scene_findComponents:call(scene, type_cache.via_transform)
-                        if transforms then
-                            scanner.transforms = transforms:get_elements()
-                            scanner.count = #scanner.transforms
-                            scanner.index = 1
-                            scanner.scene_key = scene_key
-                            scanner.generation = runtime_guard.generation
-                            scanner.state = "PROCESSING"
-                        else
-                            scanner.last_scan_time = current_time
-                        end
-                    else
-                        scanner.last_scan_time = current_time
-                    end
-                else
-                    scanner.last_scan_time = current_time
-                    scanner.force_rescan = true
-                    runtime_guard:block_frame()
-                    return false
                 end
             end
-        elseif scanner.state == "PROCESSING" then
-            local _, scene_key = runtime_guard:get_scene()
-            if scanner.generation ~= runtime_guard.generation or scene_key == ""
-                or scanner.scene_key ~= scene_key then
-                runtime_guard:accept_scene(scene_key)
+            local ok, ready = pcall(scan_preview, scene)
+            if not ok or not ready then
                 discard_unreliable_scanner_snapshot()
-                scanner.force_rescan = true
-                runtime_guard:block_frame()
-                return false
+                start_scan(scene, key, false)
+                return true
             end
-            -- 跳过个别已销毁对象；一批内多次失败时停止枚举以限制原生异常数量，但不暂停 UI。
-            local batch_size = global_config.scanner_batch_size or 100
-            local limit = scanner.index + batch_size - 1
-            if limit > scanner.count then limit = scanner.count end
-            local failures = 0
-            for i = scanner.index, limit do
-                local ok, valid = pcall(scan_transform_entry, scanner.transforms, i)
-                if not ok or not valid then
-                    failures = failures + 1
-                    if failures >= 8 then
-                        discard_unreliable_scanner_snapshot()
-                        return true
-                    end
+            if not scanner.preview_name then
+                scanner.last_scan_time = now
+                scanner.next_sweep = scanner.next_sweep or now
+            end
+        end
+        if scanner.state == "IDLE" then
+            if sweep_due and not due then
+                scanner.next_sweep = now + SWEEP_INTERVAL
+                start_scan(scene, key, true)
+            end
+            return true
+        end
+        -- 跳过个别已销毁对象；一批内多次失败时停止枚举以限制原生异常数量，但不暂停 UI。
+        local batch_size = global_config.scanner_batch_size or 100
+        if scanner.state == "BACKGROUND" then batch_size = math.min(batch_size, SWEEP_BATCH) end
+        local limit = scanner.index + batch_size - 1
+        if limit > scanner.count then limit = scanner.count end
+        local failures = 0
+        for i = scanner.index, limit do
+            local ok, valid = pcall(scan_transform_entry, scanner.transforms, i)
+            if not ok or not valid then
+                failures = failures + 1
+                if failures >= 8 then
+                    discard_unreliable_scanner_snapshot()
+                    return true
                 end
             end
-            scanner.index = limit + 1
-            -- 检查是否完成
-            if scanner.index > scanner.count then
-                scanner.state = "IDLE"
-                scanner.transforms = nil
-                scanner.last_scan_time = os.clock()
-            end
+        end
+        scanner.index = limit + 1
+        if scanner.index > scanner.count then
+            if scanner.state == "PROCESSING" then scanner.last_scan_time = now end
+            scanner.next_sweep = now + SWEEP_INTERVAL
+            scanner.state = "IDLE"
+            scanner.transforms = nil
         end
         return true
     end
@@ -273,6 +279,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
     end
 
     local function get_all_characters()
+        local previous = transform_player_characters
         transform_player_characters = {}
         local chars = {}
         local seen_objs = {} -- 用于去重，Key: GameObject Address
@@ -286,7 +293,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
                     if player then
                         local char = player:call("get_Character")
                         if char and sdk.is_managed_object(char) then
-                            transform_player_characters[tostring(char)] = true
+                            transform_player_characters[tostring(char)] = char
                             local game_obj_ok, game_obj = (function() local go = safe_get_game_object(char, "get_all_characters_instanced") if not go then return false end return true, go end)()
                             if game_obj_ok and game_obj and sdk.is_managed_object(game_obj) then
                                 -- 检查角色是否被游戏原生隐藏 (例如在使用装备箱时)
@@ -313,7 +320,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
             if master then
                 local char = master:call("get_Character")
                 if char and sdk.is_managed_object(char) then
-                    transform_player_characters[tostring(char)] = true
+                    transform_player_characters[tostring(char)] = char
                     local game_obj_ok, game_obj = (function() local go = safe_get_game_object(char, "get_all_characters_master") if not go then return false end return true, go end)()
                     if game_obj_ok and game_obj and sdk.is_managed_object(game_obj) then
                         local draw_status, is_draw = pcall(function() return game_obj:call("get_Draw") end)
@@ -332,6 +339,10 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
                 end
             end
         end
+        -- 名册短暂缺人时只补回符合原场景筛选条件的外观，不延续战斗资格。
+        for id, char in pairs(previous) do
+            if not transform_player_characters[id] then pcall(update_cache_entry, char, true) end
+        end
         -- 2. 合并缓存中的结果 (由 scanner 异步更新)
         local current_time = os.clock()
         local scan_interval = global_config.scan_interval or 2.0
@@ -342,6 +353,11 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
             -- 角色包装对象可能已随场景销毁；safe_get_game_object 失败时立即丢弃该条目，
             -- 避免之后每帧都对死对象重复 invoke。
             local fresh = current_time - data.last_seen <= cache_ttl
+            -- 慢速枚举可能长于缓存寿命；只复核已发现的对象，不盲目延长失效引用。
+            if not fresh and data.from_transform then
+                local ok, renewed = pcall(update_cache_entry, data.char, true)
+                fresh = ok and renewed == key
+            end
             local game_obj = fresh and not seen_objs[key] and data.char
                 and safe_get_game_object(data.char, "character_cache_validate") or nil
             if fresh and seen_objs[key] then
@@ -391,7 +407,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
             local master_player = player_manager:call("getMasterPlayer")
             if master_player then
                 char = master_player:call("get_Character")
-                if char and sdk.is_managed_object(char) then transform_player_characters[tostring(char)] = true end
+                if char and sdk.is_managed_object(char) then transform_player_characters[tostring(char)] = char end
             end
         end
         -- SKS 的外部通道不带角色参数，不能借用菜单模型、远端玩家或上一帧的角色。
@@ -451,7 +467,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         cached = function() return character_cache end,
         can_transform = function(character)
             return not runtime_guard.suspended and character ~= nil
-                and transform_player_characters[tostring(character)] == true
+                and transform_player_characters[tostring(character)] ~= nil
         end,
     }
 end

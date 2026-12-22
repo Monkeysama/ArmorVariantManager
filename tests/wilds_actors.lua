@@ -5,7 +5,18 @@ local now, scene_id = 10, 1
 local characters, transforms, players, master = {}, {}, {}, nil
 local object_reads, clears, resets = 0, 0, 0
 local scene = {}
-local function array(items) return { get_elements = function() return items end } end
+local element_reads = 0
+local function array(items)
+    return { get_elements = function()
+        return setmetatable({}, {
+            __len = function() return #items end,
+            __index = function(_, i)
+                element_reads = element_reads + 1
+                return items[i]
+            end,
+        })
+    end }
+end
 function scene:get_address() return scene_id end
 local lookups, full_scans, named = {}, 0, {}
 function scene:call(name, kind)
@@ -169,6 +180,52 @@ scene.lookup_error, local_char.go.draw = false, false
 now = now + 1
 assert(actors.tick() and full_scans == prior + 2)
 local_char.go.draw = true
+
+-- 名册暂时缺人：仍可见且符合旧场景筛选条件的玩家保留外观，不借用战斗资格。
+local teammate = actor("Pl003_00", "ch03_012_0002")
+players[3] = player(teammate)
+assert(members(actors.all())[teammate] and actors.can_transform(teammate))
+players[3] = nil
+assert(members(actors.all())[teammate] and not actors.can_transform(teammate))
+players[3] = player(teammate)
+assert(members(actors.all())[teammate] and actors.can_transform(teammate))
+
+-- 低频扫描补齐同名预览及只存在于场景中的模型，不阻塞正常按名查询。
+assert(actors.tick())
+local twin = actor(preview.go.name, "custom_twin")
+local extra = actor("Pl004_00", "ch03_020_0002")
+transforms = {twin}
+for i = 2, 390 do transforms[i] = npc end
+transforms[391] = extra
+local baseline = full_scans
+now = now + 11
+for i = 1, 9 do assert(actors.tick()) end
+assert(full_scans == baseline + 1, "A background sweep must start during gameplay")
+local first_read = element_reads
+now = now + 0.6
+calls = #lookups
+for i = 1, 16 do
+    local before_read = element_reads
+    assert(actors.tick() and element_reads - before_read <= 30)
+end
+assert(#lookups >= calls + 8 and element_reads > first_read)
+found = members(actors.all())
+assert(found[preview] and found[twin] and found[extra] and not found[npc])
+assert(not actors.can_transform(extra) and not actors.can_transform(twin))
+now = now + 9
+for i = 1, 9 do assert(actors.tick()) end
+assert(full_scans == baseline + 1, "No immediate repeat after a completed sweep")
+now = now + 2
+found = members(actors.all())
+assert(found[twin] and found[extra], "Revalidate live models when their TTL expires between sweeps")
+twin.go.draw = false
+assert(not members(actors.all())[twin])
+for i = 1, 9 do assert(actors.tick()) end
+assert(full_scans == baseline + 2)
+local previous_reads = element_reads
+scene_id = scene_id + 1
+assert(not actors.tick() and previous_reads == element_reads, "Never read an old scene array")
+assert(not actors.guard:update() and next(actors.cached()) == nil)
 
 local dead = actor("Pl003_00", "ch03_dead")
 dead.destroyed = true
