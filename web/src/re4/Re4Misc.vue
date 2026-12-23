@@ -51,7 +51,7 @@ const setting = (id:'weapon_hide_storage' | 'portrait_distance' | 'portrait_heig
 
     <section class="re4-panel re4-panel-body">
       <div class="re4-panel-title">{{ t('settings') }}</div>
-      <div v-if="snapshot.configVersion === 3" class="re4-row">
+      <div v-if="snapshot.game !== 'Onimusha' && snapshot.configVersion === 3" class="re4-row">
         <ElSwitch :model-value="snapshot.armorMirror" :disabled="busy" size="small"
           @change="v => perform({ kind: 'armor-mirror', character: snapshot.character, enabled: v === true })" />
         <span>{{ t('armorMirror') }}</span><span class="re4-muted re4-small">{{ t('armorMirrorHint') }}</span>

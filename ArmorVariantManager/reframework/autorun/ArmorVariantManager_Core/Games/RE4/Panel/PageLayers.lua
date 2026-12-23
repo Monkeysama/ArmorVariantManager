@@ -491,10 +491,12 @@ function Page.draw(ctx, x, y, w)
                         t("paletteRefNone"), t("paletteRefBroken"),
                         function(v) ctx.act({ kind = "palette-ref", layer = layer, option = opt.name, scheme = v }) end,
                         { disabled = nf_off, tip = (not card.is_base) and t("paletteRefOptionHint") or nil })
-                    R.ref_select(ctx, TF, "dis:" .. oid, t("dissolveRef"), R.dissolve_names(snap), opt.dissolve,
-                        t("dissolveRefNone"), t("dissolveRefBroken"),
-                        function(v) ctx.act({ kind = "dissolve-ref", layer = layer, option = opt.name, preset = v }) end,
-                        { disabled = nf_off })
+                    if snap.game ~= "Onimusha" then
+                        R.ref_select(ctx, TF, "dis:" .. oid, t("dissolveRef"), R.dissolve_names(snap), opt.dissolve,
+                            t("dissolveRefNone"), t("dissolveRefBroken"),
+                            function(v) ctx.act({ kind = "dissolve-ref", layer = layer, option = opt.name, preset = v }) end,
+                            { disabled = nf_off })
+                    end
                     cy = cy + TF:height() + 6
                     cy = cy + R.sks_box(ctx, st, oid, mx0, cy, mw, opt.sks, function(group, value)
                         ctx.act({ kind = "sks-ref", layer = layer, option = opt.name, group = group, value = value })

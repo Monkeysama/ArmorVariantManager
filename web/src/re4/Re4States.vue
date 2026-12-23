@@ -208,7 +208,7 @@ const { from: dragFrom, drop: dropAt, start: startDrag } = usePointerReorder('.r
             <span v-if="st.palette && st.hp" class="re4-muted re4-small">{{ t('paletteByHp') }}</span>
           </div>
           <!-- 溶解预设(全局库):这个状态引起的切换用它;「—」= 默认预设 -->
-          <div class="re4-target" :class="{ 're4-nf-lock': nfOff }" :inert="nfOff">
+          <div v-if="snapshot.game !== 'Onimusha'" class="re4-target" :class="{ 're4-nf-lock': nfOff }" :inert="nfOff">
             <span class="re4-muted re4-small">{{ t('dissolveRef') }}</span>
             <ElSelect class="re4-sel-target" :model-value="st.dissolve ?? ''" :empty-values="[null, undefined]" :disabled="busy" size="small" :aria-label="t('dissolveRef')"
               @change="v => perform({ kind: 'state-dissolve', ...c(), index: k + 1, preset: String(v ?? '') })">
@@ -218,7 +218,7 @@ const { from: dragFrom, drop: dropAt, start: startDrag } = usePointerReorder('.r
             </ElSelect>
           </div>
           <!-- 武器显示:命中时隐藏武器;和状态组一样按优先级独占 -->
-          <div class="re4-target" :class="{ 're4-nf-lock': nfOff }" :inert="nfOff">
+          <div v-if="snapshot.supports?.weaponHide !== false" class="re4-target" :class="{ 're4-nf-lock': nfOff }" :inert="nfOff">
             <span class="re4-muted re4-small">{{ t('weaponsTarget') }}</span>
             <ElSelect class="re4-sel-target" :model-value="st.weapons ?? ''" :empty-values="[null, undefined]" :disabled="busy" size="small" :aria-label="t('weaponsTarget')"
               @change="v => perform({ kind: 'state-weapons', ...c(), index: k + 1, mode: String(v ?? '') })">

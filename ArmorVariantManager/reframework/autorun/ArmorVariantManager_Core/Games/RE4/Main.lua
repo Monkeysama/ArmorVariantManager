@@ -2661,7 +2661,7 @@ function Main.start(ctx)
         -- armor 是不是 body 的完整重导出),不是"这份预设"或"这条轴"的属性。
         -- 不按 armor 当前在不在(has_armor_mesh)来决定要不要显示这个开关:皮肤切换会让
         -- armor 随时冒出来,提前开好镜像、等 armor 出现时直接生效,比现开现关更顺手。
-        if is_base then
+        if is_base and profile.name ~= "Onimusha" then
             local ch_am, want_mirror = imgui.checkbox(
                 T("armor_mirror_label") .. "###armormirror_" .. id_prefix, config.armor_mirrors_body)
             if ch_am then commit(kind_id, Ops.set_armor_mirror(config, want_mirror)) end

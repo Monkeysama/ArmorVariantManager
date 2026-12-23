@@ -45,7 +45,7 @@ function Page.draw(ctx, x, y, w)
         cy = cy + used + 2
     end
     local s = snap.settings
-    if snap.game ~= "RE9" and snap.configVersion == 3 then
+    if snap.game == "RE4" and snap.configVersion == 3 then
         setting_row(t("armorMirror"), snap.armorMirror == true, t("armorMirrorHint"),
             function(v) ctx.act({ kind = "armor-mirror", enabled = v }) end)
     end
@@ -61,8 +61,10 @@ function Page.draw(ctx, x, y, w)
         setting_row(t("heightEnabled"), s.heightEnabled ~= false, t("heightEnabledHint"),
             function(v) ctx.act({ kind = "setting", id = "height_enabled", value = v }) end, s.newFeatures == false)
     end
-    setting_row(t("weaponHide"), s.weaponHideStorage == true, nil,
-        function(v) ctx.act({ kind = "setting", id = "weapon_hide_storage", value = v }) end)
+    if not snap.supports or snap.supports.weaponHide ~= false then
+        setting_row(t("weaponHide"), s.weaponHideStorage == true, nil,
+            function(v) ctx.act({ kind = "setting", id = "weapon_hide_storage", value = v }) end)
+    end
     -- 溶解相关的设置在「溶解」页(PageDissolve.lua)
     -- 打开 / 关闭独立面板的快捷键(主键 + 可选修饰键)
     local g = ctx.global_config or {}

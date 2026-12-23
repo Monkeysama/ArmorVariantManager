@@ -370,7 +370,7 @@ function nameTitle(card: Card, key: string) {
                     <ElOption v-if="schemeMissing(opt.palette)" :value="opt.palette!" :label="t('paletteRefBroken') + '：' + opt.palette" disabled />
                   </ElSelect></label>
                 <!-- 溶解预设:切到这个预设 / 选项时的溶解用它(在溶解页新建和编辑预设) -->
-                <label class="re4-height">{{ t('dissolveRef') }}
+                <label v-if="snapshot.game !== 'Onimusha'" class="re4-height">{{ t('dissolveRef') }}
                   <ElSelect :model-value="opt.dissolve ?? ''" :empty-values="[null, undefined]" size="small" style="width:11em" :disabled="busy" :aria-label="t('dissolveRef')"
                     @change="v => setDissolve(card, opt.name, String(v))">
                     <ElOption value="" :label="t('dissolveRefNone')" />

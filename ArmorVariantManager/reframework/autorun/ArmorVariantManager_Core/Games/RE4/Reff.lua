@@ -525,8 +525,8 @@ function Reff.new(deps)
                 extrasInstalled = deps.extras_installed ~= nil and deps.extras_installed() == true,
                 uiDissolveTime = tonumber(g.ui_dissolve_time) or 1.0,
                 -- 「溶解」页的溶解预设库(全局,见 DissolveStyles):{ default, list = { name, shape, edge }, shapes }
-                dissolvePresets = DissolveStyles.presets_view(type(g.dissolve_presets) == "table" and g.dissolve_presets
-                    or DissolveStyles.clean_presets({}, nil)),
+                dissolvePresets = profile.name ~= "Onimusha" and DissolveStyles.presets_view(type(g.dissolve_presets) == "table" and g.dissolve_presets
+                    or DissolveStyles.clean_presets({}, nil)) or nil,
                 previewDistance = tonumber(g.portrait_distance) or 3.0, previewHeight = tonumber(g.portrait_height) or 0.0 },
             -- 别的 mod 注册的溶解效果提供者(EffectProviders.lua);没有就是空表,杂项页不显示这一行
             effectProviders = Dissolve.get_effect_providers(),

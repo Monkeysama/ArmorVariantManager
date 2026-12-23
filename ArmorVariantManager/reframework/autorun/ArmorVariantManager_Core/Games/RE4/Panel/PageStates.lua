@@ -197,19 +197,23 @@ local function draw_targets(ctx, k, st, x, y, w)
     end
     ref_row("spal:" .. k, t("paletteRef"), R.scheme_names(snap), st.palette, t("paletteRefNone"), t("paletteRefBroken"),
         function(val) ctx.act({ kind = "state-palette", index = k, scheme = val }) end, st.paletteResult)
-    ref_row("sdis:" .. k, t("dissolveRef"), R.dissolve_names(snap), st.dissolve, t("dissolveRefNone"), t("dissolveRefBroken"),
-        function(val) ctx.act({ kind = "state-dissolve", index = k, preset = val }) end)
-    -- 武器显示
-    D.text_mid(t("weaponsTarget"), x, cy, ROW, nf_off and C.faint or C.muted, W.small(), sel_w)
-    select_values("sweap:" .. k, bx, cy + 1, sel_w, { t("weaponsKeep"), t("weaponsStowed"), t("weaponsAll") },
-        { "", "stowed", "all" }, st.weapons or "", { disabled = nf_off }, function(val)
-            ctx.act({ kind = "state-weapons", index = k, mode = val })
-        end)
-    if st.weapons then
-        local wt, wc = U.result_text(st.weaponsResult, states, t)
-        if wt ~= "" then D.text_mid(wt, bx + sel_w + 8, cy, ROW, RES_COLOR[wc] or C.muted, W.small(), max(0, x + w - bx - sel_w - 8)) end
+    if snap.game ~= "Onimusha" then
+        ref_row("sdis:" .. k, t("dissolveRef"), R.dissolve_names(snap), st.dissolve, t("dissolveRefNone"), t("dissolveRefBroken"),
+            function(val) ctx.act({ kind = "state-dissolve", index = k, preset = val }) end)
     end
-    cy = cy + ROW + 6
+    -- 武器显示
+    if not snap.supports or snap.supports.weaponHide ~= false then
+        D.text_mid(t("weaponsTarget"), x, cy, ROW, nf_off and C.faint or C.muted, W.small(), sel_w)
+        select_values("sweap:" .. k, bx, cy + 1, sel_w, { t("weaponsKeep"), t("weaponsStowed"), t("weaponsAll") },
+            { "", "stowed", "all" }, st.weapons or "", { disabled = nf_off }, function(val)
+                ctx.act({ kind = "state-weapons", index = k, mode = val })
+            end)
+        if st.weapons then
+            local wt, wc = U.result_text(st.weaponsResult, states, t)
+            if wt ~= "" then D.text_mid(wt, bx + sel_w + 8, cy, ROW, RES_COLOR[wc] or C.muted, W.small(), max(0, x + w - bx - sel_w - 8)) end
+        end
+        cy = cy + ROW + 6
+    end
     -- 状态组
     local groups = snap.groups or {}
     for ti, tg in ipairs(st.targets) do
