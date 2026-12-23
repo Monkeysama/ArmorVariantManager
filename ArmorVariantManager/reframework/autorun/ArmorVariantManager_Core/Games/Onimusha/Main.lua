@@ -45,6 +45,7 @@ function Main.start(ctx)
     ctx.targets = require("ArmorVariantManager_Core.Games.Onimusha.Targets")
     profile.slots = ctx.targets.order
     profile.conditions = require("ArmorVariantManager_Core.Games.Onimusha.Conditions")
+    ctx.targets.prune_material_names = require("ArmorVariantManager_Core.Games.RE4.Utils").prune_material_names
     local settings = json.load_file(profile.config_dir .. "/Diagnostics.json")
     if type(settings) == "table" and settings.enabled == true then
         ctx.frame_sample = diagnostics(ctx.targets)

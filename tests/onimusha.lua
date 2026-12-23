@@ -39,6 +39,19 @@ local manager = obj({["isPlayerReady(System.Boolean)"]=true, getControllingPlaye
 sdk = {typeof=function(t) return t end, is_managed_object=function(o) return o ~= nil end,
     find_type_definition=function() end,
     get_managed_singleton=function(name) if name == "app.PlayerManager" then return manager end end}
+local roots, hooks = {}, {}
+local demo = obj({get_IsBusy=false, get_IsBusyLoad=false})
+local scene = obj({["findGameObject(System.String)"]=function(name) return roots[name] end})
+sdk.get_native_singleton = function() return scene end
+sdk.call_native_func = function() return scene end
+sdk.get_managed_singleton = function(name)
+    if name == "app.PlayerManager" then return manager end
+    if name == "app.DemoMediator" then return demo end
+end
+sdk.find_type_definition = function(name)
+    if name == "app.PlayerUICharacter" then return {get_method=function(_, key) return key end} end
+end
+sdk.hook = function(name, pre, post) hooks[name] = pre or post end
 local errors, frames, files = {}, {}, {}
 local function noop() end
 local messages = {}
@@ -86,3 +99,36 @@ info.get_CharacterValid = false
 targets.tick()
 assert(#targets.collect() == 0)
 print("PASS: Onimusha gameplay, visibility, conditions, resource change and unload")
+
+local function frame()
+    for _, f in ipairs(frames) do f() end
+    assert(#errors == 0, table.concat(errors, "\n"))
+    return targets.collect()
+end
+local function actor(tr) return obj({get_Valid=true,get_Transform=obj({get_Child=tr})}) end
+info.get_CharacterValid = true
+local preview, pm = part("Body","ch001_00_00.mesh")
+roots.Player_UI = actor(preview)
+hooks["onCreateModel()"]()
+local both = frame()
+assert(#both == 2 and both[2].borrowed and both[2].context == ctx)
+assert(both[2].config_key == t.config_key and both[2].id ~= t.id and not pm.getMaterialsEnable)
+pm.getMesh.get_ResourcePath = "ch001_03_00.mesh"
+assert(frame()[2].config_key == "Musashi_ch001_03_00")
+assert(not files["ArmorVariantManagerOnimusha/Musashi_ch001_03_00.json"])
+hooks["onDestroy()"]()
+roots.Player_UI = nil
+assert(#frame() == 1)
+demo.get_IsBusyLoad = true
+assert(#frame() == 0)
+demo.get_IsBusyLoad, demo.get_IsBusy = false, true
+local amulet = part("ch001_45_00","ch001_45_00.mesh")
+local face = part("ch001_00_10_event","ch001_00_10_event.mesh",amulet)
+local event, em = part("ch001_00_00_event","ch001_00_00_event.mesh",face)
+roots.Pl000_00 = actor(event)
+local cut = frame()
+assert(#cut == 1 and cut[1].source.head and cut[1].config_key == t.config_key and not cut[1].context)
+assert(cut[1].source.amulet and not em.getMaterialsEnable)
+demo.get_IsBusy = false
+assert(frame()[1].id == changed.id)
+print("PASS: menu, rebuild, uncaptured preview, loading, event and return")

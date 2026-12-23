@@ -152,7 +152,7 @@ lua tests/entrypoint.lua path/to/unpacked/reframework/autorun
 
 ### Onimusha 开发适配
 
-REFramework 标识为 `onimusha_wots`。游戏内武藏由 `PlayerManager.getControllingPlayer` 定位，按普通 Body 资源名区分套装，人形和鬼形分别记录材质。配置位于 `reframework/data/ArmorVariantManagerOnimusha/`。脚本通过 Mesh 的材质和分组接口控制显隐，保留游戏对整件部件的显示控制。装备界面和过场副本尚未接入。
+REFramework 标识为 `onimusha_wots`。游戏内武藏由 `PlayerManager.getControllingPlayer` 定位，按普通 Body 资源名区分套装，人形和鬼形分别记录材质。配置位于 `reframework/data/ArmorVariantManagerOnimusha/`。脚本通过 Mesh 的材质和分组接口控制显隐，保留游戏对整件部件的显示控制。装备菜单按 Player_UI 查找预览副本，过场播放期间按 Pl000_00 查找武藏，加载期间暂停。副本只使用对应普通身体已有的配置，单独记录运行状态。只有鬼化身体或名字不匹配时跳过。
 
 离线入口为 `tests/onimusha.lua`。实机需验证换装、鬼化与还原、切场景、显隐回滚和面板操作，REFF 宿主的游戏标识为 `ONIMUSHA_WOTS`。
 

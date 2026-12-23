@@ -656,6 +656,16 @@ function Main.start(ctx)
     -- 返回这个目标该用哪个配置键;nil = 没有可用配置(不受管)。
     -- 第二个返回值说明是怎么定下来的,给面板显示用。
     local function resolve_config_key(target)
+        if profile.name == "Onimusha" and target.borrowed then
+            -- A preview must not initialize a partial default or shadow a later gameplay capture.
+            local key = target.config_key
+            if not loaded_configs[cfg_key(key)] then
+                if resolved_key_cache[key] == nil then
+                    resolved_key_cache[key] = json.load_file(get_config_path(key)) ~= nil
+                end
+                if not resolved_key_cache[key] then return nil, "none" end
+            end
+        end
         if profile.name ~= "RE4" then return target.config_key, "character" end
         local char = target.ident and target.ident.character
         local kid = target.kind_id
@@ -2919,7 +2929,7 @@ function Main.start(ctx)
             -- 键可能是 nil(认出角色但那个角色还没有配置)。这种也要成组显示,
             -- 否则用户看不到"认出来了、只是还没配"这个状态。
             local key = resolve_config_key(t)
-            local gid = key or (t.ident and t.ident.character)
+            local gid = key or (profile.name ~= "Onimusha" and t.ident and t.ident.character)
             if gid then
                 local g = groups[gid]
                 if not g then
