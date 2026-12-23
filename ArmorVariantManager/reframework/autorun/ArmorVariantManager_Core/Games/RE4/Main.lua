@@ -1893,6 +1893,7 @@ function Main.start(ctx)
     end)
 
     re.on_frame(function()
+        local started = ctx.frame_sample and os.clock()
         local ok, err = pcall(frame_logic)
         if not ok then note_error("on_frame", err) end
         -- 整套造型快捷键:看这一帧新按下的 Alt + 数字;切换提示画在左上角
@@ -1912,6 +1913,7 @@ function Main.start(ctx)
             panel.draw()
             panel.draw_inputs()
         end
+        if started then ctx.frame_sample(os.clock() - started) end
     end)
 
     -- ============================================================

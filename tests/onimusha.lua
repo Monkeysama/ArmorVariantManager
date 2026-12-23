@@ -41,7 +41,9 @@ sdk = {typeof=function(t) return t end, is_managed_object=function(o) return o ~
     get_managed_singleton=function(name) if name == "app.PlayerManager" then return manager end end}
 local errors, frames, files = {}, {}, {}
 local function noop() end
-log = {info=noop, warn=noop, error=function(m) errors[#errors+1]=m end}
+local messages = {}
+files["ArmorVariantManagerOnimusha/Diagnostics.json"] = {enabled=true}
+log = {info=function(m) messages[#messages+1]=m end, warn=noop, error=function(m) errors[#errors+1]=m end}
 json = {load_file=function(path) return files[path] end,
     dump_file=function(path, v) files[path]=v; return true end}
 reframework = {get_game_name=function() return "onimusha_wots" end}
@@ -67,7 +69,11 @@ registry.tick(ctx)
 hp.get_Health = 20
 registry.tick(ctx)
 assert(registry.get("hp_decreased").get(ctx))
-for _, f in ipairs(frames) do f() end
+for i=1,600 do
+    for _, f in ipairs(frames) do f() end
+end
+local records = table.concat(messages, "\n")
+assert(records:find("oni_mode=true") and records:find("600 frames avg"), records)
 assert(#errors == 0, table.concat(errors, "\n"))
 local captured = utils.capture_current_as_preset(t.source)
 assert(captured.oni_body and captured.hair and captured.body)

@@ -1,3 +1,43 @@
+-- Optional session logging. Sample outside the timed callback and retain only strings.
+local function diagnostics(targets)
+    local Registry = require("ArmorVariantManager_Core.Games.RE4.Conditions.Registry")
+    local elapsed, frames, previous = 0, 0
+    local function sample()
+        local rows = {}
+        for _, t in ipairs(targets.collect()) do
+            local mesh = t.source.body
+            local count = mesh:call("get_MaterialNum")
+            local row = t.id .. " materials=" .. tostring(count)
+            if count > 0 then
+                row = row .. " first=" .. tostring(mesh:call("getMaterialName", 0))
+                    .. "/" .. tostring(mesh:call("getMaterialsEnable", 0))
+            end
+            if t.context then
+                for _, id in ipairs({"oni_mode", "in_battle", "boss_battle"}) do
+                    local active = Registry.eval_condition({type=id, value=true}, t.context)
+                    row = row .. " " .. id .. "=" .. tostring(active)
+                end
+            end
+            rows[#rows+1] = row
+        end
+        return #rows == 0 and "no targets" or table.concat(rows, " | ")
+    end
+    log.info("[AVM Onimusha] diagnostics enabled")
+    return function(dt)
+        elapsed, frames = elapsed + dt, frames + 1
+        if frames % 15 == 0 then
+            local ok, state = pcall(sample)
+            if not ok then state = "sample error: " .. tostring(state) end
+            if state ~= previous then log.info("[AVM Onimusha] " .. state) end
+            previous = state
+        end
+        if frames == 600 then
+            log.info(("[AVM Onimusha] %d frames avg %.3f ms"):format(frames, elapsed * 1000 / frames))
+            elapsed, frames = 0, 0
+        end
+    end
+end
+
 local Main = {}
 function Main.start(ctx)
     local profile = require("ArmorVariantManager_Core.Games.RE4.GameProfile")
@@ -5,6 +45,10 @@ function Main.start(ctx)
     ctx.targets = require("ArmorVariantManager_Core.Games.Onimusha.Targets")
     profile.slots = ctx.targets.order
     profile.conditions = require("ArmorVariantManager_Core.Games.Onimusha.Conditions")
+    local settings = json.load_file(profile.config_dir .. "/Diagnostics.json")
+    if type(settings) == "table" and settings.enabled == true then
+        ctx.frame_sample = diagnostics(ctx.targets)
+    end
     require("ArmorVariantManager_Core.Games.RE4.Main").start(ctx)
 end
 return Main

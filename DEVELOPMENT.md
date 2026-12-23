@@ -155,3 +155,5 @@ lua tests/entrypoint.lua path/to/unpacked/reframework/autorun
 REFramework 标识为 `onimusha_wots`。游戏内武藏由 `PlayerManager.getControllingPlayer` 定位，按普通 Body 资源名区分套装，人形和鬼形分别记录材质。配置位于 `reframework/data/ArmorVariantManagerOnimusha/`。脚本通过 Mesh 的材质和分组接口控制显隐，保留游戏对整件部件的显示控制。装备界面和过场副本尚未接入。
 
 离线入口为 `tests/onimusha.lua`。实机需验证换装、鬼化与还原、切场景、显隐回滚和面板操作，REFF 宿主的游戏标识为 `ONIMUSHA_WOTS`。
+
+在游戏的 `reframework/data/ArmorVariantManagerOnimusha/Diagnostics.json` 中写入 `{"enabled":true}` 后重载脚本可开启诊断。每 15 帧抽样记录目标、身体首个材质和鬼化、战斗、首领战条件的变化，每 600 帧记录一次 AVM 的 on_frame 平均耗时（os.clock，含独立面板，排除诊断抽样和单独的绘制回调）。默认关闭，改为 false 后重载生效。
