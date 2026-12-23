@@ -3471,16 +3471,22 @@ function Main.start(ctx)
         end
     end)
 
-    -- REFF 面板显示时屏蔽游戏的鼠标并接管光标模式(键盘不拦)。装不上(类型变了)只记日志,不影响其他功能。
-    pcall(function()
-        local InputGuard = require("ArmorVariantManager_Core.Games.RE4.InputGuard")
-        if profile.name ~= "RE4" then return end
-        InputGuard.install(function()
-            return global_config.block_game_mouse ~= false
-                and (InputGuard.reff_visible() or (Main.panel ~= nil and Main.panel.is_open()))
-        end,
-            function(msg) log.warn(msg) end)
-    end)
+    -- RE4 接管鼠标，鬼武者只固定镜头旋转。两者共用面板开关。
+    do
+        local ok, err = pcall(function()
+            local InputGuard = require("ArmorVariantManager_Core.Games.RE4.InputGuard")
+            local function active()
+                return global_config.block_game_mouse ~= false
+                    and ((Main.panel ~= nil and Main.panel.is_open()) or InputGuard.reff_visible())
+            end
+            if profile.name == "RE4" then
+                InputGuard.install(active, log.warn or log.info)
+            elseif profile.name == "Onimusha" then
+                require("ArmorVariantManager_Core.Games.Onimusha.CameraGuard").install(active)
+            end
+        end)
+        if not ok then (log.warn or log.info)("[AVM] InputGuard: " .. tostring(err)) end
+    end
 
     -- 整套造型快捷键:Alt + 数字切到绑定的整套造型(手动选择),按住 Alt 时不让游戏读到绑定的数字键(换武器)。
     -- 只作用于主控角色;一个都没绑时不碰键盘
