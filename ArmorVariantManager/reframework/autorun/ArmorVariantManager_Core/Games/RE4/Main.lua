@@ -1060,9 +1060,11 @@ function Main.start(ctx)
         presets = function() return global_config.dissolve_presets end,
         vec4 = function(x, y, z, w) return Vector4f.new(x, y, z, w) end,
     })
-    local ok_styles, err_styles = pcall(Dissolve.register_effect_provider, dissolve_styles.provider)
-    if not ok_styles and log and log.error then log.error("[AVM] dissolve styles: " .. tostring(err_styles)) end
-    local styles_preloaded = false
+    local styles_preloaded = profile.name == "Onimusha"
+    if not styles_preloaded then
+        local ok_styles, err_styles = pcall(Dissolve.register_effect_provider, dissolve_styles.provider)
+        if not ok_styles and log and log.error then log.error("[AVM] dissolve styles: " .. tostring(err_styles)) end
+    end
 
     local function on_palette_write(m, j, param, value)
         if param == "Dissolve_Flag" then Dissolve.set_flag_base(m, j, value) end
@@ -1800,6 +1802,7 @@ function Main.start(ctx)
             if not ok then note_error("dissolve styles preload", err) end
         end
         -- 推进正在跑的溶解过渡(和有没有目标无关:目标消失时动画自己会清掉)
+        if Dissolve.sync_targets then Targets.collect() end
         Dissolve.update()
         frame_heights = {}
         frame_sks = {}

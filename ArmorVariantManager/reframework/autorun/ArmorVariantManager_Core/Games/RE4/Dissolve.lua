@@ -1,6 +1,6 @@
 -- 溶解过渡(移植自 MHWilds 差分管理器 4.4.0-community 的 Dissolve.lua)。
 --
--- 只对带 `Dissolve_Rate` 变量的材质生效(LIL_Toon_RE4_Dissolve 这类溶解模板);其余材质照旧瞬间开关。
+-- 鬼武者由 Onimusha.Morph 在渲染期间写入原生变身参数。其他游戏只对带 `Dissolve_Rate` 变量的材质生效(LIL_Toon_RE4_Dissolve 这类溶解模板);其余材质照旧瞬间开关。
 -- 变量语义(实测 RE4 的 Shinano 溶解模板,和崛起 DissolveTransition 的已验证做法一致):
 --   Dissolve_Rate  xyz = 已溶掉的比例 0..1(0 完整,1 全消失),w = Reversing(0 中心向外;1 外向中心)
 --   Dissolve_Flag  mdf2 默认 (1,0,0,0);动画期间 y 固定写 0,x/z/w 保持原值
@@ -49,6 +49,14 @@ local driven = {}           -- mesh_j -> 血量驱动上次写入的进度
 local last_clock = os.clock()
 local frame_dt = 0
 
+local Morph = GameProfile.name == "Onimusha" and require("ArmorVariantManager_Core.Games.Onimusha.Morph")
+if Morph then
+    local function cancel(key)
+        mat_anims[key], driven[key] = nil, nil
+    end
+    function Dissolve.sync_targets(seen) Morph.sync(seen, cancel) end
+end
+
 local function try(f) local ok, r = pcall(f); if ok then return r end; return nil end
 
 -- settings = { enabled, dur, forward };nil / 未启用 = 瞬间开关
@@ -60,6 +68,7 @@ function Dissolve.use(settings)
 end
 
 local function find_var(mesh, j)
+    if Morph then return Morph.find(mesh, j) end
     local name = try(function() return mesh:call("getMaterialName", j) end) or ""
     local key = tostring(mesh) .. "_" .. tostring(j) .. "_" .. name
     local v = var_cache[key]
@@ -83,6 +92,7 @@ end
 -- u = 动画进度 0..1;消失方溶掉 u,出现方溶掉 1 - u。forward 只决定溶解图的走向
 local function write(mesh, j, v, phase, forward, u)
     local rate = phase == "hide" and u or (1 - u)
+    if Morph then return Morph.write(mesh, v, rate) end
     try(function() mesh:call("setMaterialFloat4", j, v.rate, Vector4f.new(rate, rate, rate, forward and 0 or 1)) end)
     if v.flag then
         local f = v.flag0
@@ -92,6 +102,7 @@ end
 
 -- 恢复 mdf2 的值(进度 0,IsMorphed 按原值)
 local function restore(mesh, j, v)
+    if Morph then return Morph.release(v) end
     try(function() mesh:call("setMaterialFloat4", j, v.rate, Vector4f.new(0, 0, 0, 0)) end)
     if v.flag then
         local f = v.flag0

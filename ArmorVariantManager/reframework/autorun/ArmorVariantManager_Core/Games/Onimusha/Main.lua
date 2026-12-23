@@ -50,6 +50,8 @@ function Main.start(ctx)
     if type(settings) == "table" and settings.enabled == true then
         ctx.frame_sample = diagnostics(ctx.targets)
     end
+    require("ArmorVariantManager_Core.Games.Onimusha.Morph").install(ctx.frame_sample ~= nil)
+    ctx.targets.sync_dissolve = require("ArmorVariantManager_Core.Games.RE4.Dissolve").sync_targets
     require("ArmorVariantManager_Core.Games.RE4.Main").start(ctx)
 end
 return Main

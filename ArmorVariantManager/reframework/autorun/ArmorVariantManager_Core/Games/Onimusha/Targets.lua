@@ -120,6 +120,7 @@ function Targets.collect()
     local message = not ok and tostring(err) or nil
     if message and message ~= last_error then log.error("[AVM Onimusha] " .. message) end
     last_error = message
+    Targets.sync_dissolve(seen)
     Targets.prune_material_names(seen)
     Visibility.refresh(seen)
     for _, target in ipairs(result) do
