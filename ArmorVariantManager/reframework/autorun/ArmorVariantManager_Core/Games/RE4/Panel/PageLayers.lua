@@ -57,7 +57,7 @@ local function derive(snap)
     end
     d.known = {}
     for _, k in ipairs(d.all_keys) do d.known[k] = true end
-    -- 每个部位里材质、组有没有被预设用到(Viscon.usage),决定两段默认展开哪一段
+    -- 保留预设已经用到的单个网格组，避免隐藏后无法修改
     local full, sparse = {}, {}
     local function split_into(dest, values)
         local per = {}
@@ -79,18 +79,17 @@ local function derive(snap)
     end
     d.usage = {}
     for _, s in ipairs(d.slots) do
-        local mu, gu = Viscon.usage(full[s.id], sparse[s.id])
+        local _, gu = Viscon.usage(full[s.id], sparse[s.id])
         -- show_groups:只有一个组、又有材质时,组只是整件开关,材质完全能代替,不显示组段;
         -- 但预设已经用到这个组(比如 RE9 移植版用 Viscon 000 藏整件)时照常显示,免得改不回来。
-        -- both:两段都显示才谈得上收起哪一段;只有一段时它总是展开
         local n = { material = 0, group = 0 }
         for _, m in ipairs(s.materials) do
             local k = m.kind == "group" and "group" or "material"
             n[k] = n[k] + 1
         end
         local show_groups = n.group > 1 or (n.group == 1 and (n.material == 0 or gu))
-        d.usage[s.id] = { material = mu, group = gu, show_groups = show_groups,
-            both = n.material > 0 and show_groups }
+        d.usage[s.id] = { show_groups = show_groups }
+        if n.material > 0 and show_groups then d.can_switch_view = true end
     end
     -- 组与组之间取值不同的重叠:below = 被下面的组覆盖,above = 覆盖上面的组
     d.overlaps = {}
@@ -501,24 +500,9 @@ function Page.draw(ctx, x, y, w)
                         ctx.act({ kind = "sks-ref", layer = layer, option = opt.name, group = group, value = value })
                     end)
                     -- 有部位同时列出材质和组时,顶上给「材质 | 网格组」切换,一次只看一类(两类都照常生效)。
-                    -- 默认按预设用到哪一类:只用到组就先看组,否则先看材质;手动选过按选项记住
+                    -- 默认看材质，手动切换后按选项记住。
                     st.view = st.view or {}
-                    local view = nil
-                    do
-                        local any_both, mu, gu = false, false, false
-                        for _, s in ipairs(d.slots) do
-                            local u = d.usage[s.id] or {}
-                            if u.both then
-                                any_both = true
-                                mu = mu or u.material
-                                gu = gu or u.group
-                            end
-                        end
-                        if any_both then
-                            local open_m = Viscon.default_open(mu, gu)
-                            view = st.view[oid] or (open_m and "material" or "group")
-                        end
-                    end
+                    local view = d.can_switch_view and (st.view[oid] or "material") or nil
                     local secs = sections(d, t, card, opt.values or {}, view)
                     if #secs == 0 then
                         D.text_mid(t("noMaterials"), mx0, cy, 22, C.muted, W.small(), mw)

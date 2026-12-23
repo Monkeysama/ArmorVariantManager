@@ -231,6 +231,38 @@ local function assert_clean(where)
     assert(#warnings == 0, where .. ": " .. tostring(warnings[1]))
 end
 
+-- 仅网格组有关闭项时也先显示材质，手动选择只影响当前选项。
+do
+    local c = fake_controller()
+    local snapshot = c.snapshot
+    function c.snapshot()
+        local s = snapshot()
+        s.groups = {}
+        s.base.presets[1].values["body/Viscon 001"] = false
+        return s
+    end
+    local p = new_panel(c)
+    p.set_open(true)
+    p._ctx.goto_page("base")
+    local open = { ["base|日常"] = true }
+    p._ui.page_state.base = { open = open }
+    local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
+    local segments, selected = W.segments
+    W.segments = function(_, _, _, items, current)
+        if items[1][2] == "material" then selected = current; return "group" end
+    end
+    frame(p)
+    assert(selected == "material", tostring(selected))
+    frame(p)
+    assert(selected == "group")
+    open["base|日常"], open["base|战斗"] = nil, true
+    frame(p)
+    assert(selected == "material")
+    W.segments = segments
+    p.set_open(false)
+    assert_clean("material first")
+end
+
 -- ---------------------------------------------------------------- 逐页点遍
 local ctrl = fake_controller()
 local p = new_panel(ctrl)
