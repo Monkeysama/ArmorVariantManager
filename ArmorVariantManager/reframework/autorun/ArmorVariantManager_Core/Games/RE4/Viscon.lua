@@ -190,7 +190,8 @@ function Viscon.flush()
 end
 
 local function restore(entry)
-    if not entry then return end
+    -- 卸载时组件可能已经销毁。没有待还原的开关时不要再查询它的 GameObject。
+    if not entry or (not next(entry.originals) and not next(entry.mat_originals)) then return end
     pcall(function()
         if not ready(entry.mesh) then return end
         for part, original in pairs(entry.originals) do

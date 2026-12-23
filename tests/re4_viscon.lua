@@ -35,6 +35,14 @@ local Viscon = require("ArmorVariantManager_Core.Games.RE4.Viscon")
 assert(Viscon.name(3) == "Viscon 003" and Viscon.is_name("Viscon 003"))
 assert(not Viscon.is_name("Viscon 3") and not Viscon.is_name("Body"))
 
+-- 菜单关闭时副本可能已销毁。没有待还原的开关就不能再访问组件。
+local expired = mesh({}, {0}, 1)
+Viscon.add(expired, "preview.mesh")
+local touched = false
+expired.call = function() touched = true; error("destroyed") end
+Viscon.refresh({})
+assert(not touched, "read destroyed preview without pending changes")
+
 -- 组号去重、去掉越界的、排序
 local body = mesh({}, { 3, 0, 3, 7, 1 }, 5)
 local shadow = mesh({}, { 3, 0, 3, 7, 1 }, 5)
