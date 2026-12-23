@@ -22,7 +22,9 @@ local last_hp, last_context
 local last_frame = -1
 local dec, inc = false, false
 
+local custom = require("ArmorVariantManager_Core.Games.RE4.GameProfile").conditions
 local function current_hp(context)
+    if custom then return custom.health(context) end
     if not context then return nil end
     local ok, hp = pcall(function() return context:call("get_HitPoint") end)
     if not ok or not hp or not sdk.is_managed_object(hp) then return nil end

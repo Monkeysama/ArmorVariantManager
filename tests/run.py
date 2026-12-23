@@ -27,6 +27,7 @@ DEFAULT_TESTS = (
     "tests/re4_palette_fade.lua",
     "tests/re4_mdf2.lua",
     "tests/re4_targets.lua",
+    "tests/onimusha.lua",
     "tests/re9_targets.lua",
     "tests/re9_conditions.lua",
     "tests/re4_input_guard.lua",

@@ -18,9 +18,11 @@ local DissolveStyles = require("ArmorVariantManager_Core.Games.RE4.DissolveStyle
 local SksLink = require("ArmorVariantManager_Core.Games.RE4.SksLink")
 -- 默认贴图失效规则;加载失败就不做判断,不影响调色盘本身。
 -- RE4:离线材质库生成,按母材质签名认;RE9:由 RE4 的规则合并成一份不分母材质的通用规则(effects_generic)
-local is_re9 = require("ArmorVariantManager_Core.Games.RE4.GameProfile").re9
+local profile = require("ArmorVariantManager_Core.Games.RE4.GameProfile")
+local is_re9 = profile.re9
 local ok_effects, MaterialEffects = pcall(require, is_re9 and "ArmorVariantManager_Core.Games.RE9.MaterialEffects"
     or "ArmorVariantManager_Core.Games.RE4.MaterialEffects")
+if profile.name == "Onimusha" then ok_effects = false end
 local effects_index = ok_effects and Palette.effects_index(MaterialEffects) or nil
 local effects_generic = nil
 if ok_effects and type(MaterialEffects) == "table" and type(MaterialEffects.masters) == "table" then
@@ -288,7 +290,7 @@ function Reff.new(deps)
         for _, slot in ipairs(deps.visible_slots(source, config.armor_mirrors_body == true)) do
             local mesh = Utils.get_mesh(source, slot)
             -- 「替换 mdf」能不能用:ok / packed(不是松散文件)/ plugin(原生插件太旧)
-            local replace = not is_re9 and mesh and MdfReplace.check(mesh) or nil
+            local replace = profile.name == "RE4" and mesh and MdfReplace.check(mesh) or nil
             local ok, count = pcall(function() return mesh and mesh:call("get_MaterialNum") or 0 end)
             for j = 0, (ok and count or 0) - 1 do
                 local okc, c = pcall(palette_info, mesh, j, profiles)
@@ -530,7 +532,7 @@ function Reff.new(deps)
             effectProviders = Dissolve.get_effect_providers(),
             characters = {}, character = "", notice = notice,
             -- RE9 没有的功能(见 Main.lua 里 is_re9 的分支);RE4 不发,网页按全部可用处理
-            supports = is_re9 and { height = false, weaponHide = true, mouseGuard = false, mdfReplace = false } or nil,
+            supports = profile.name ~= "RE4" and { height = false, weaponHide = is_re9, mouseGuard = false, mdfReplace = false } or nil,
             preview = deps.preview and deps.preview.snapshot() or nil }
         notice = nil
         local cur, groups, order = current()
@@ -660,7 +662,6 @@ function Reff.new(deps)
             for j = 0, count - 1 do
                 if mesh:call("getMaterialName", j) == p.material then
                     local preset, reason = Mdf2.export(mesh, j, p.material, Palette, effects_index)
-                    local profile = require("ArmorVariantManager_Core.Games.RE4.GameProfile")
                     local directory = profile.config_dir .. "/mdf2_presets/" .. profile.name .. "/"
                     local path = directory .. name .. ".json"
                     if not deps.palette_dump(path, preset) then return false end
@@ -675,7 +676,7 @@ function Reff.new(deps)
         -- 替换 mdf:把这个槽位网格的 mdf2 里涉及的调色覆盖值写进原文件并当场换上,随后清空这些覆盖值(见 MdfReplace.lua)。
         -- 换上要等几帧(资源异步加载),清配置和存盘在那时做;这里只开始
         ["palette-replace"] = function(p, cfg, cur)
-            if is_re9 then return false end
+            if profile.name ~= "RE4" then return false end
             local slot = str(p.slot)
             local mesh = Utils.get_mesh(cur.target.source, slot)
             if not mesh then return false end

@@ -141,7 +141,7 @@ export interface Re4EffectProvider {
   labels?: Record<string, Re4EffectLabel> | unknown[];   // 空表从 Lua 来时可能是 []
 }
 // RE9 沿用 RE4 的 Lua 与数据契约，快照里的 game 只用来显示游戏名。
-export type Re4Game = 'RE4' | 'RE9';
+export type Re4Game = 'RE4' | 'RE9' | 'Onimusha';
 // 游戏不支持的功能为 false;缺省(RE4)即全部可用
 export interface Re4Supports { height?: boolean; weaponHide?: boolean; mouseGuard?: boolean; mdfReplace?: boolean }
 export interface Re4Snapshot {

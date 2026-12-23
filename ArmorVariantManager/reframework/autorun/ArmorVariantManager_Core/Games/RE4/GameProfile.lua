@@ -14,12 +14,13 @@ local GameProfile = { name = "RE4", re9 = false, config_dir = "ArmorVariantManag
     materials = true, material_bits = false, groups_min = 2 }
 
 function GameProfile.select(name)
+    GameProfile.slots, GameProfile.conditions = nil, nil
     GameProfile.name = name
     GameProfile.re9 = name == "RE9"
-    GameProfile.config_dir = GameProfile.re9 and "ArmorVariantManagerRE9" or "ArmorVariantManager"
+    GameProfile.config_dir = name == "RE4" and "ArmorVariantManager" or "ArmorVariantManager" .. name
     GameProfile.materials = true
     GameProfile.material_bits = GameProfile.re9
-    GameProfile.groups_min = GameProfile.re9 and 1 or 2
+    GameProfile.groups_min = name == "RE4" and 2 or 1
 end
 
 return GameProfile

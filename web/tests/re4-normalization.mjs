@@ -104,6 +104,7 @@ test('hotkeys survive empty-table shapes (null skip lists, null list)', () => {
 test('RE9 snapshots use the RE4 page; MH snapshots do not', () => {
   assert.equal(isRe4Snapshot({ game: 'RE4' }), true);
   assert.equal(isRe4Snapshot({ game: 'RE9' }), true);
+  assert.equal(isRe4Snapshot({ game: 'Onimusha' }), true);
   assert.equal(isRe4Snapshot({ game: 'Wilds' }), false);
   assert.equal(isRe4Snapshot({ game: 'Rise' }), false);
   assert.equal(isRe4Snapshot(null), false);

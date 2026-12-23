@@ -21,7 +21,9 @@ local function get_hitpoint(context)
     return nil
 end
 
+local custom = require("ArmorVariantManager_Core.Games.RE4.GameProfile").conditions
 function M.get(context)
+    if custom then return custom.percent(context) end
     local hp = get_hitpoint(context)
     if not hp then return nil end
     local ok, ratio = pcall(function() return hp:call("get_HitPointRatio") end)
@@ -33,6 +35,7 @@ end
 -- 「条件判断」面板(见 tools/re4/attic/)。留着是因为 TransformManager 还导出了一层
 -- (set_character_hp_percent),调试时在控制台里直接用很方便。
 function M.set_percent(context, percent)
+    if custom then return end
     local hp = get_hitpoint(context)
     if not hp then return end
     local maximum = require("ArmorVariantManager_Core.Games.RE4.GameProfile").re9 and "get_CurrentMaximumHitPoint" or "get_DefaultHitPoint"

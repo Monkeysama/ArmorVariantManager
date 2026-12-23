@@ -7,10 +7,10 @@ local ImGuiV3 = require("ArmorVariantManager_Core.Games.RE4.ImGuiV3")
 local MdfReplace = require("ArmorVariantManager_Core.Games.RE4.MdfReplace")
 
 function Main.start(ctx)
-    -- RE9 复用本模块(见 GameProfile.lua):is_re9 时关掉 RE9 没有的功能,配置存到 RE9 自己的目录。
+    -- RE9 复用本模块(见 GameProfile.lua):profile.re9 时关掉 RE9 没有的功能,配置存到 RE9 自己的目录。
     -- 不另开 GameProfile 局部变量:Main.start 的局部变量已在 Lua 的 200 个上限边上
-    local is_re9 = require("ArmorVariantManager_Core.Games.RE4.GameProfile").re9
-    local config_dir = require("ArmorVariantManager_Core.Games.RE4.GameProfile").config_dir
+    local profile = require("ArmorVariantManager_Core.Games.RE4.GameProfile")
+    local config_dir = profile.config_dir
     local mod_name = "ArmorVariantManager"
     local version = ctx.version
     -- 移植自 MHRise/MHWorld 差分管理器(v2.4.5 崛起版 / v3.3.0),按 RE4(chainsaw.*)的
@@ -38,7 +38,7 @@ function Main.start(ctx)
     -- height_enabled:模型高度总开关(高度本身按预设 / 选项存在角色配置里,见 HeightFix.lua)
     -- dissolve_presets:溶解预设库(全局,「溶解」页;DissolveStyles.clean_presets)
     local global_config = { language = "en", ui_dissolve_enabled = true, ui_dissolve_time = 1.0, block_game_mouse = true,
-        height_enabled = not is_re9, dissolve_presets = DissolveStyles.clean_presets(nil, nil) }
+        height_enabled = profile.name == "RE4", dissolve_presets = DissolveStyles.clean_presets(nil, nil) }
     local function load_global_settings()
         local loaded = json.load_file(global_config_path)
         if not loaded then return end
@@ -94,7 +94,8 @@ function Main.start(ctx)
     local function T(key)
         local lang = global_config.language or "en"
         if not Localization[lang] then lang = "en" end
-        return Localization[lang][key] or tostring(key)
+        local labels = profile.conditions and profile.conditions.labels[lang]
+        return (labels and labels[key]) or Localization[lang][key] or tostring(key)
     end
 
     local function TP(key, is_base)
@@ -245,7 +246,7 @@ function Main.start(ctx)
     -- **默认开启** —— 护甲和身体用同一套材质导出是常见做法,开着比关着更常对。
     -- 见 TransformManager.resolve 里的实际逻辑;这里只是配置层的默认值/归一化。
     local function default_config()
-        if is_re9 then
+        if profile.name ~= "RE4" then
             local config = ModelV3.new_config()
             config.armor_mirrors_body = false
             return config
@@ -655,7 +656,7 @@ function Main.start(ctx)
     -- 返回这个目标该用哪个配置键;nil = 没有可用配置(不受管)。
     -- 第二个返回值说明是怎么定下来的,给面板显示用。
     local function resolve_config_key(target)
-        if is_re9 then return target.config_key, "character" end
+        if profile.name ~= "RE4" then return target.config_key, "character" end
         local char = target.ident and target.ident.character
         local kid = target.kind_id
         local ck = (char or "?") .. "/" .. tostring(kid)
@@ -1012,7 +1013,7 @@ function Main.start(ctx)
     local hotkey_logic = nil
     -- 武器显示:这一帧主控角色胜出的条件状态要求的模式("stowed" / "all" / nil)
     local frame_weapons = nil
-    if is_re9 then Main.weapon_visibility = require("ArmorVariantManager_Core.Games.RE9.Weapons") end
+    if profile.re9 then Main.weapon_visibility = require("ArmorVariantManager_Core.Games.RE9.Weapons") end
     local function load_palette_profiles(reload)
         if palette_profiles and not reload then return palette_profiles, palette_by_id end
         local extras, errors = {}, {}
@@ -1640,7 +1641,7 @@ function Main.start(ctx)
         -- 预览期间要跳过:那时 mesh 上的状态是故意和 resolved 不一致的,不是漂移。
         local drifted = false
         if (not changed) and (not mesh_swapped) and (not force_reapply) and (not preview_active)
-            and not is_re9 and (frame_counter % DRIFT_CHECK_INTERVAL == 0) then
+            and not profile.re9 and (frame_counter % DRIFT_CHECK_INTERVAL == 0) then
             for _, slot in ipairs(Utils.slots(source)) do
                 local slot_data = resolved and resolved[slot]
                 if slot_data then
@@ -1798,9 +1799,9 @@ function Main.start(ctx)
         if Utils.end_frame then Utils.end_frame() end
         frame_weapons = nil
         local targets = Targets.collect()
-        if is_re9 then Main.release_missing_re9_targets(targets) end
+        if profile.name ~= "RE4" then Main.release_missing_re9_targets(targets) end
         if #targets == 0 then
-            if is_re9 then Main.weapon_visibility.apply(nil) end
+            if profile.re9 then Main.weapon_visibility.apply(nil) end
             if height_fix then height_fix.set_targets(frame_heights) end
             return
         end
@@ -1828,7 +1829,7 @@ function Main.start(ctx)
         frame_counter = frame_counter + 1
 
         -- 可见性组的原值记录跟着目标网格走(Viscon.refresh);RE9 由它的 Targets 扫描时维护
-        if not is_re9 and frame_counter % DRIFT_CHECK_INTERVAL == 0 then
+        if profile.name == "RE4" and frame_counter % DRIFT_CHECK_INTERVAL == 0 then
             local seen = {}
             for _, target in ipairs(targets) do
                 for _, slot in ipairs(Utils.slots(target.source)) do
@@ -1868,11 +1869,11 @@ function Main.start(ctx)
         if not ok_sks then note_error("sks_link", err_sks) end
 
         -- 武器显示放在目标循环之后:要用玩家配置这一帧解出来的 weapons(apply_target 里记下)
-        if is_re9 then
+        if profile.re9 then
             local ok_ws, err_ws = pcall(Main.weapon_visibility.apply, targets[1].weapons, frame_weapons,
                 global_config.weapon_hide_storage == true)
             if not ok_ws then note_error("weapon_hide_storage", err_ws) end
-        else
+        elseif profile.name == "RE4" then
             local ok_ws, err_ws = pcall(apply_weapon_hide_storage, context, frame_weapons)
             if not ok_ws then note_error("weapon_hide_storage", err_ws) end
         end
@@ -1884,7 +1885,7 @@ function Main.start(ctx)
 
     -- 脚本重置时把改过的可见性组还原(材质开关没有原值记录,不还原)
     re.on_script_reset(function()
-        if is_re9 then
+        if profile.re9 then
             local ok, err = pcall(Main.weapon_visibility.apply, nil)
             if not ok then note_error("weapon_hide_storage", err) end
         end
@@ -2121,7 +2122,7 @@ function Main.start(ctx)
         return who or kid or "?"
     end
     local function slot_label(slot)
-        if is_re9 then
+        if profile.re9 then
             -- RE9 的部位名按网格文件名里的编号(Localization 的 re9_slot_* / re9_part_*);表里没有的编号显示「网格 YY」
             local id = slot:match("^mesh_(%d%d)$")
             local rkey = id and ("re9_part_" .. id) or ("re9_slot_" .. slot)
@@ -2947,7 +2948,7 @@ function Main.start(ctx)
     end
 
     local function draw_panel()
-        if not ui_tree((is_re9 and T("re9_title") or T("title")) .. " v" .. version) then return end
+        if not ui_tree((profile.re9 and T("re9_title") or T("title")) .. " v" .. version) then return end
 
         -- 语言开关放在最顶上、且在所有提前 return 之前:否则"未找到角色"那类提示会卡在
         -- 用户看不懂的语言里,而他又没地方切。标签固定写「中文」,英文界面下也能认出来。
@@ -2988,8 +2989,8 @@ function Main.start(ctx)
 
         -- 隐藏收纳武器是全局功能,不属于任何一个角色分组,画在分组逻辑之外,就一个勾选框。
         imgui.separator()
-        if is_re9 then imgui.text(T("re9_visibility_hint")) end
-        do
+        if profile.re9 then imgui.text(T("re9_visibility_hint")) end
+        if profile.name ~= "Onimusha" then
             local ch_st, st = imgui.checkbox(T("weapon_hide_storage_enabled") .. "###wh_storage",
                 global_config.weapon_hide_storage == true)
             if ch_st and Ops.set_global(global_config, "weapon_hide_storage", st) then
@@ -3458,7 +3459,7 @@ function Main.start(ctx)
     -- REFF 面板显示时屏蔽游戏的鼠标并接管光标模式(键盘不拦)。装不上(类型变了)只记日志,不影响其他功能。
     pcall(function()
         local InputGuard = require("ArmorVariantManager_Core.Games.RE4.InputGuard")
-        if is_re9 then return end
+        if profile.name ~= "RE4" then return end
         InputGuard.install(function()
             return global_config.block_game_mouse ~= false
                 and (InputGuard.reff_visible() or (Main.panel ~= nil and Main.panel.is_open()))
@@ -3555,7 +3556,7 @@ function Main.start(ctx)
     -- 模型高度。装不上只记日志,不影响其他功能
     -- 按需安装(见 Main.features_on):新版特性一直关着就不装它的引擎阶段回调
     Main.install_height_fix = function()
-        if is_re9 then return end
+        if profile.name ~= "RE4" then return end
         local ok_hf, err_hf = pcall(function()
             height_fix = require("ArmorVariantManager_Core.Games.RE4.HeightFix").new({
                 skeleton_of = Utils.get_skeleton_transform,
@@ -3614,7 +3615,7 @@ function Main.start(ctx)
     local reff_ok, reff_err = pcall(function()
         -- 全身预览:相机与 GPU 交接在 Portrait.lua,网页只发心跳。拿不到玩家时不画。
         local portrait, portrait_web
-        if not is_re9 then
+        if profile.name == "RE4" then
         portrait, portrait_web = require("ArmorVariantManager_Core.Games.RE4.Portrait").connect({
             settings = function()
                 return { enabled = global_config.portrait_enabled == true,

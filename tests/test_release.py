@@ -117,7 +117,7 @@ class ReleaseTests(unittest.TestCase):
             root = Path(temporary)
             with release_inputs(root), patch.object(release, "RE_PLUGIN", release.REFF_PLUGIN):
                 core = release.AUTORUN_SOURCE / "ArmorVariantManager_Core"
-                for name in ("Game.lua", "UI/Reff/Bridge.lua", "Games/RE4/Main.lua", "Games/RE9/Main.lua"):
+                for name in ("Game.lua", "UI/Reff/Bridge.lua", "Games/RE4/Main.lua", "Games/RE9/Main.lua", "Games/Onimusha/Main.lua"):
                     path = core / name
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text("return {}", encoding="utf-8")
@@ -130,13 +130,13 @@ class ReleaseTests(unittest.TestCase):
                 with zipfile.ZipFile(archive) as z:
                     files = z.namelist()
                     self.assertFalse(any("/Wilds/" in f or "/Rise/" in f or f.endswith(".rtex.6") for f in files))
-                    self.assertEqual(sum(f.endswith(".lua") for f in files), 5)
+                    self.assertEqual(sum(f.endswith(".lua") for f in files), 6)
                     self.assertIn(b"1.2.3-re", z.read("reframework/autorun/ArmorVariantManager.lua"))
                     self.assertTrue(any(f.endswith("portrait.rtex.5") for f in files))
                     self.assertTrue(any(f.endswith(".dll") for f in files))
                     self.assertEqual(sum("/Dissolve/" in f for f in files), 3)
                     manifest = json.loads(z.read("reframework/reff/plugins/monkeysama.avm/manifest.json"))
-                    self.assertEqual(manifest["games"], ["RE4", "RE9"])
+                    self.assertEqual(manifest["games"], ["RE4", "RE9", "ONIMUSHA_WOTS"])
                     self.assertEqual(manifest["version"], "1.2.3-re")
                 (directory / "reframework/autorun/extra.lua").write_text("return {}", encoding="utf-8")
                 with self.assertRaises(RuntimeError):

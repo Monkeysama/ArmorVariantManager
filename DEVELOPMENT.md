@@ -44,7 +44,7 @@ build_release.py                      发布目录、ZIP 与库存检查
 .github/workflows/release.yml          tag 发布与同版本日志提取
 ```
 
-共享业务不直接依赖游戏 SDK；游戏适配层处理托管对象和专属能力。`Game.detect` 标记为 `standalone` 的游戏（RE4、RE9）由入口直接调用 `Games/<游戏>/Main.lua` 的 `start({game, version, author})`，不装配共享 `App` 与预览；RE4 的 REFF 接口在 `Games/RE4/Reff.lua`，只复用共享的 `UI/Reff/Bridge.lua` 注册；它的配置模型与 MH 的 groups 不同，迁入共享界面前先证明旧配置行为不变。界面通过 `App` 操作配置，角色活动状态不能混入界面选择状态。旧 JSON 与公开业务 `require` 转接仍有兼容用途，不按文件名批量删除。
+共享业务不直接依赖游戏 SDK；游戏适配层处理托管对象和专属能力。`Game.detect` 标记为 `standalone` 的游戏（RE4、RE9、Onimusha）由入口直接调用 `Games/<游戏>/Main.lua` 的 `start({game, version, author})`，不装配共享 `App` 与预览；RE4 的 REFF 接口在 `Games/RE4/Reff.lua`，只复用共享的 `UI/Reff/Bridge.lua` 注册；它的配置模型与 MH 的 groups 不同，迁入共享界面前先证明旧配置行为不变。界面通过 `App` 操作配置，角色活动状态不能混入界面选择状态。旧 JSON 与公开业务 `require` 转接仍有兼容用途，不按文件名批量删除。
 
 ## 开发环境
 
@@ -125,11 +125,11 @@ release/release-notes.md
 
 tag 的版本会写入产物中的 Lua 入口和 REFF 清单，源码不改。省略 `--tag` 时沿用 Lua 入口版本，也可用 `--version` 指定本地候选版本；`--release-notes` 提取该版本日志到包外。
 
-生化版从 `resident-evil` 的固定源码标签构建。安装 web 依赖并设置 `REFF_ROOT` 后运行 `python build_release.py --game re --tag re-v4.4.15 --release-notes release/notes.md`。对应更新日志标题为 `## 4.4.15-re`，插件版本为 `4.4.15-re`，压缩包为 `ArmorVariantManager-RE-v4.4.15.zip`。更新版本时同步维护 `tools/re_entry.lua` 的默认版本。生化版独立构建 REFF 入口，仅带 RE4、RE9 适配器及所需共享模块、RE4 预览 DLL、portrait.rtex.5 和溶解资源。
+生化版从 `resident-evil` 的固定源码标签构建。安装 web 依赖并设置 `REFF_ROOT` 后运行 `python build_release.py --game re --tag re-v4.4.15 --release-notes release/notes.md`。对应更新日志标题为 `## 4.4.15-re`，插件版本为 `4.4.15-re`，压缩包为 `ArmorVariantManager-RE-v4.4.15.zip`。更新版本时同步维护 `tools/re_entry.lua` 的默认版本。生化版独立构建 REFF 入口，仅带 RE4、RE9、Onimusha 适配器及所需共享模块、RE4 预览 DLL、portrait.rtex.5 和溶解资源。
 
 将审核过的提交标记为 `re-vX.Y.Z`，推送该标签后，在[生化版发行仓库](https://github.com/Dimcirui/ArmorVariantManager-RE)运行发布工作流。上游仅保存源码标签。怪猎版的 `v*` 发布流程保持不变。
 
-通用包同时供 RE4、RE9 使用，入口按 REFramework 报告的游戏选择适配。REFF 清单声明 `MHWILDS`、`MHRISE`、`RE4` 和 `RE9`（`build_release.py` 的 `UNIVERSAL_GAMES`；旧的 `--game` 单游戏参数不含 RE4、RE9）；RE9 与 RE4 共用 RE4 页面，快照的 `supports` 标出 RE9 没有的功能，网页据此隐藏。预览 DLL 支持荒野和 RE4。包里 RE4 内置溶解样式的噪声图是 RE4 的贴图版本（`.tex.143221013`），RE9 读不到。`tools/re4/`、`tools/re9/` 的脚本不进包。包内只有 Lua、独立预览 DLL、预览资产和 REFF 插件页面；不包含独立许可证、说明、更新日志、源码、测试、用户数据或 REFramework/REFF 本体。必要许可合并到页面的 `avm-notices` 元数据，源码许可文件继续保留。Lua、JavaScript、CSS 和 HTML 注释在打包副本中移除，字符串与游戏内帮助内容不变。
+通用包同时供 RE4、RE9、Onimusha 使用，入口按 REFramework 报告的游戏选择适配。REFF 清单声明 `MHWILDS`、`MHRISE`、`RE4`、`RE9` 和 `ONIMUSHA_WOTS`（`build_release.py` 的 `UNIVERSAL_GAMES`；旧的 `--game` 单游戏参数不含 RE4、RE9、Onimusha）；RE9 与 RE4 共用 RE4 页面，快照的 `supports` 标出 RE9 没有的功能，网页据此隐藏。预览 DLL 支持荒野和 RE4。包里 RE4 内置溶解样式的噪声图是 RE4 的贴图版本（`.tex.143221013`），RE9 读不到。`tools/re4/`、`tools/re9/` 的脚本不进包。包内只有 Lua、独立预览 DLL、预览资产和 REFF 插件页面；不包含独立许可证、说明、更新日志、源码、测试、用户数据或 REFramework/REFF 本体。必要许可合并到页面的 `avm-notices` 元数据，源码许可文件继续保留。Lua、JavaScript、CSS 和 HTML 注释在打包副本中移除，字符串与游戏内帮助内容不变。
 
 同名产物已存在时默认拒绝覆盖，确认目标后才能用 `--overwrite`。旧自动化显式使用的 `--game wilds`、`--game rise`、`--game all` 仍保留原输出含义，日常构建不需要这些参数。
 
@@ -148,3 +148,10 @@ lua tests/entrypoint.lua path/to/unpacked/reframework/autorun
 只同步发布清单中的 AVM 自有程序项，移出已退休的旧 UI、旧输入桥及 `.bak.lua`。不要清理整个 `autorun`、共享 D2D 或 REFF 核心；用户 JSON 不随程序覆盖。保留安装清单与可独立执行的恢复办法，恢复时同样先退出游戏。
 
 实机检查针对改动记录游戏、版本、场景及结果，例如预设切换/回滚、换装与切场、REFF 开关和预览缩放。失败时先恢复可用程序，再根据日志修复，不在用户会话中自动按键或重置脚本。
+
+
+### Onimusha 开发适配
+
+REFramework 标识为 `onimusha_wots`。游戏内武藏由 `PlayerManager.getControllingPlayer` 定位，按普通 Body 资源名区分套装，人形和鬼形分别记录材质。配置位于 `reframework/data/ArmorVariantManagerOnimusha/`。脚本通过 Mesh 的材质和分组接口控制显隐，保留游戏对整件部件的显示控制。装备界面和过场副本尚未接入。
+
+离线入口为 `tests/onimusha.lua`。实机需验证换装、鬼化与还原、切场景、显隐回滚和面板操作，REFF 宿主的游戏标识为 `ONIMUSHA_WOTS`。

@@ -165,7 +165,7 @@ function Utils.get_body_updater(context)
 end
 
 -- 固定槛位,来自 chainsaw.PlayerBodyUpdater 的公共 getter(实测里昂验证过)。
-Utils.MESH_SLOTS = { "body", "head", "hair", "armor" }
+Utils.MESH_SLOTS = GameProfile.slots or { "body", "head", "hair", "armor" }
 -- RE9 的槛位顺序(按网格文件名里的部位编号):常用的身体 40、头部 10、头发 20 在前,左手 02、右手 01、
 -- 下半身 50 其次,其他部件按编号排在后面,饰品(手表、耳钉、眼镜、绕胸皮带、背包)最后。只影响显示和遍历顺序
 local RE9_FIRST = { body = 1, head = 2, hair = 3, mesh_02 = 4, mesh_01 = 5, mesh_50 = 6 }
@@ -530,7 +530,7 @@ end
 -- 四个槛位当前 mesh 实例的身份串。mesh 被换掉(换装、模型重载、重生、场景切换)时它会变,
 -- 而 mesh 一换,我们之前写进去的材质开关就全丢了 —— 这是"差分被冲掉"的主因。
 function Utils.get_mesh_identity(source)
-    local parts = { GameProfile.re9 and source.resource_identity or nil }
+    local parts = { GameProfile.name ~= "RE4" and source.resource_identity or nil }
     for _, slot in ipairs(Utils.slots(source)) do
         local mesh = Utils.get_mesh(source, slot)
         table.insert(parts, slot .. "=" .. (mesh and tostring(mesh) or "nil"))

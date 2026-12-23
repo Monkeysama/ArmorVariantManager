@@ -19,8 +19,8 @@
 local Mdf2 = {}
 
 Mdf2.MAGIC = 4605005
-local is_re9 = require("ArmorVariantManager_Core.Games.RE4.GameProfile").re9
-Mdf2.VERSION = is_re9 and 51 or 32
+local mdf51 = require("ArmorVariantManager_Core.Games.RE4.GameProfile").name ~= "RE4"
+Mdf2.VERSION = mdf51 and 51 or 32
 Mdf2.PRESET_VERSION = 5
 
 local function utf16(data, offset)
@@ -55,7 +55,7 @@ function Mdf2.parse(data)
     if u(data, "<I4", 0) ~= Mdf2.MAGIC then error("not an mdf2 file") end
     -- 头里的 version 字段固定是 1;mdf2 的格式版本看文件扩展名(RE4 是 .32,只支持它),插件也是这样认的
     local count = u(data, "<I2", 6)
-    local extra = is_re9 and 8 or 0
+    local extra = mdf51 and 8 or 0
     if 16 + count * (100 + extra) > #data then error("truncated mdf2 header") end
     local out = { version = Mdf2.VERSION, materials = {} }
     for m = 0, count - 1 do
@@ -228,7 +228,7 @@ function Mdf2.preset_from_runtime(name, props, textures, mmtr)
     }
 end
 local function read_file(rel)
-    if is_re9 then
+    if mdf51 then
         local native_path = rel:match("^natives/(.+)$")
         local file = native_path and io.open("$natives/" .. native_path, "rb")
         if not file then return nil, "loose MDF2 file is unavailable" end
@@ -274,7 +274,7 @@ function Mdf2.export(mesh, j, material, palette, effects_index)
         props[#props + 1] = { name = e.name, count = is4 and 4 or 1, values = is4 and (v or {}) or { v or 0 } }
     end
     local textures = {}
-    local n = is_re9 and 0 or (tonumber(mesh:call("getMaterialTextureNum", j)) or 0)
+    local n = mdf51 and 0 or (tonumber(mesh:call("getMaterialTextureNum", j)) or 0)
     for t = 0, n - 1 do
         local tname = mesh:call("getMaterialTextureName", j, t)
         local holder = mesh:call("getMaterialTexture", j, t)

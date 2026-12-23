@@ -35,7 +35,8 @@ CHANGELOG = ROOT / "CHANGELOG.md"
 NATIVE_LICENSES = SOURCE_REFRAMEWORK / "plugins" / "source" / "THIRD_PARTY_LICENSES.txt"
 GAMES = {"wilds": "MHWILDS", "rise": "MHRISE"}
 # 生化版只包含两款 RE 游戏,旧版 all 参数仍只构建 Wilds 和 Rise。
-RE_GAMES = ["RE4", "RE9"]
+RE_ADAPTERS = {"RE4": "RE4", "RE9": "RE9", "Onimusha": "ONIMUSHA_WOTS"}
+RE_GAMES = list(RE_ADAPTERS.values())
 UNIVERSAL_GAMES = [*GAMES.values(), *RE_GAMES]
 RE_PLUGIN = ROOT / "web/.cache/re/monkeysama.avm"
 RE_ENTRY = ROOT / "tools/re_entry.lua"
@@ -65,7 +66,7 @@ def lua_files(game: str):
                 path = RE_ENTRY
             elif rel.as_posix() not in {"ArmorVariantManager_Core/Game.lua",
                                          "ArmorVariantManager_Core/UI/Reff/Bridge.lua"} and not (
-                    rel.parts[:2] == ("ArmorVariantManager_Core", "Games") and rel.parts[2] in RE_GAMES):
+                    rel.parts[:2] == ("ArmorVariantManager_Core", "Games") and rel.parts[2] in RE_ADAPTERS):
                 continue
         yield path, rel
 
@@ -226,7 +227,7 @@ def ensure_inputs(game: str = "universal") -> None:
     if game == "re":
         core = AUTORUN_SOURCE / "ArmorVariantManager_Core"
         required.extend([RE_ENTRY, core / "Game.lua", core / "UI/Reff/Bridge.lua",
-                         *(core / "Games" / name / "Main.lua" for name in RE_GAMES)])
+                         *(core / "Games" / name / "Main.lua" for name in RE_ADAPTERS)])
     missing = [str(path) for path in required if not path.exists()]
     if missing:
         raise RuntimeError("Missing release inputs:\n" + "\n".join(missing))
@@ -415,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
     versions.add_argument("--tag", help="Git tag, for example v4.4.0. Requires matching CHANGELOG.md notes.")
     parser.add_argument("--release-notes", type=Path, help="Write the matching changelog section outside the package.")
     parser.add_argument("--game", choices=("universal", *GAMES, "re", "all"), default="universal",
-                        help="Use re for RE4/RE9. Defaults to universal. wilds/rise/all retain legacy targets.")
+                        help="Use re for RE4/RE9/Onimusha. Defaults to universal. wilds/rise/all retain legacy targets.")
     parser.add_argument("--output-dir", type=Path, default=RELEASE_ROOT, help="Output directory. Defaults to release/.")
     parser.add_argument("--overwrite", action="store_true", help="Replace an existing release with the same version.")
     args = parser.parse_args(argv)

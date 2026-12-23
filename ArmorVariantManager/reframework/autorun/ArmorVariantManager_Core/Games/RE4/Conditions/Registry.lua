@@ -137,7 +137,10 @@ end
 
 Registry.register(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_HP"))
 local is_re9 = require("ArmorVariantManager_Core.Games.RE4.GameProfile").re9
-if is_re9 then
+local custom = require("ArmorVariantManager_Core.Games.RE4.GameProfile").conditions
+if custom then
+    for _, def in ipairs(custom.defs) do Registry.register(def) end
+elseif is_re9 then
     local actions = require("ArmorVariantManager_Core.Games.RE9.ActionSignals")
     local read = memoized({}, actions.read)
     for _, def in ipairs(require("ArmorVariantManager_Core.Games.RE9.Conditions")) do
@@ -155,6 +158,7 @@ end
 for _, def in ipairs(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_HPChange")) do
     Registry.register(def)
 end
+if custom then Registry.LEGACY = {}; return Registry end
 local Merged = require("ArmorVariantManager_Core.Games.RE4.Conditions.Merged")
 -- 以下条件读 chainsaw.* 的人物状态,RE9 没有对应类型
 if not is_re9 then
