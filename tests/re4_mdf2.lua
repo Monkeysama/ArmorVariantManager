@@ -14,7 +14,7 @@ local function utf16(s)
 end
 
 -- props = { { name, values, pad_after } }
-local function build(mat)
+local function build(mat, oni)
     local strings, string_at = {}, {}
     local function str(s)
         if not string_at[s] then string_at[s] = true; strings[#strings + 1] = s end
@@ -23,7 +23,7 @@ local function build(mat)
     for _, p in ipairs(mat.props) do str(p[1]) end
     for _, t in ipairs(mat.textures) do str(t[1]); str(t[2]) end
     for _, g in ipairs(mat.gpbf) do str(g[1]); str(g[2]) end
-    local prop_headers = 16 + 100
+    local prop_headers = 16 + (oni and 104 or 100)
     local tex_headers = prop_headers + #mat.props * 24
     local gpbf_at = tex_headers + #mat.textures * 32
     local mmtrs_at = gpbf_at + #mat.gpbf * 32
@@ -53,6 +53,10 @@ local function build(mat)
     out[#out + 1] = string.pack("<I8I4i4i4i4i4i4i4i4i4i4i4I8I8I8I8I8I8", offsets[mat.name], 0, off, #mat.props, #mat.textures,
         #mat.gpbf, #mat.gpbf, mat.bake, mat.shader, mat.flags, mat.flags_b, mat.lod,
         prop_headers, tex_headers, gpbf_at, data_at, offsets[mat.mmtr], #mat.mmtrs > 0 and mmtrs_at or 0)
+    if oni then
+        local size = (off - mat.props[#mat.props][3]) // 4
+        out[2] = out[2]:sub(1,20) .. string.pack("<I4",size) .. out[2]:sub(21)
+    end
     for i, p in ipairs(mat.props) do out[#out + 1] = string.pack("<I8I4I4i4I2I2", offsets[p[1]], 0, 0, poffs[i], #p[2], 0) end
     for _, t in ipairs(mat.textures) do out[#out + 1] = string.pack("<I8I4I4I8I8", offsets[t[1]], 0, 0, offsets[t[2]], 0) end
     for _, g in ipairs(mat.gpbf) do
@@ -243,3 +247,20 @@ _G.avm_portrait = { read_game_file = function() end }
 assert(Replace.check(body) == "plugin")
 _G.avm_portrait, _G.sdk = nil, nil
 print("PASS: replace mdf writes the original and a fresh reload copy, swaps every mesh on that mdf2 after it loads (retrying if not ready), clears palette state and overrides together, cleans old copies")
+
+-- ONIWOTS .51: the final block can end immediately after its last float.
+require("ArmorVariantManager_Core.Games.RE4.GameProfile").select("Onimusha")
+package.loaded["ArmorVariantManager_Core.Games.RE4.Mdf2"] = nil
+local Oni = require("ArmorVariantManager_Core.Games.RE4.Mdf2")
+MAT.props[6][1] = "VFX_OniMorph_BodyRate"
+local file = build(MAT, true):sub(1, -13)
+local material = Oni.parse(file).materials[1]
+assert(material.flags == MAT.flags and material.shader_lod == MAT.lod and material.mmtr == MAT.mmtr)
+assert(#material.textures == 2 and #material.gpbf == 1 and material.props[6].padding == 12)
+assert(not pcall(Oni.parse, file:sub(1,-2)))
+local export = Oni.preset_from_mdf(material, function(name)
+    if name == "Roughness" or name == "VFX_OniMorph_BodyRate" then return 0.75 end
+end)
+assert(export.MDFVersion == "ONIWOTS" and export["Property List"][2].Value == 0.75)
+assert(export["Property List"][6].Value == 0)
+print("PASS: Onimusha .51 layout, tail padding, live palette and original morph progress")

@@ -1,4 +1,4 @@
--- RE4 的 mdf2(材质定义,v32)解析,和导出成 RE Mesh Editor 的 mdf2 材质预设(presetType RE_MDF_MATERIAL,
+-- RE4、RE9 与鬼武者的 mdf2(材质定义,v32 / v51)解析,和导出成 RE Mesh Editor 的 mdf2 材质预设(presetType RE_MDF_MATERIAL,
 -- presetVersion 5;放进插件的 Presets/RE4/ 目录后可在 Blender 里套用)。
 --
 -- 文件结构照 RE Mesh Editor 的 modules/mdf/file_re_mdf.py(NSA Cloud):
@@ -19,7 +19,12 @@
 local Mdf2 = {}
 
 Mdf2.MAGIC = 4605005
-local mdf51 = require("ArmorVariantManager_Core.Games.RE4.GameProfile").name ~= "RE4"
+local game = require("ArmorVariantManager_Core.Games.RE4.GameProfile").name
+local oni = game == "Onimusha"
+local mdf51 = game ~= "RE4"
+local preset_game = oni and "ONIWOTS" or "RE4"
+local transient = { VFX_OniMorph_BodyRate=true, VFX_OniMorph_ArmRate=true,
+    VFX_OniMorph_LegRate=true, VFX_OniMorph_Reversing=true }
 Mdf2.VERSION = mdf51 and 51 or 32
 Mdf2.PRESET_VERSION = 5
 
@@ -53,9 +58,12 @@ end
 function Mdf2.parse(data)
     if type(data) ~= "string" or #data < 16 then error("not an mdf2 file") end
     if u(data, "<I4", 0) ~= Mdf2.MAGIC then error("not an mdf2 file") end
-    -- 头里的 version 字段固定是 1;mdf2 的格式版本看文件扩展名(RE4 是 .32,只支持它),插件也是这样认的
+    -- 头里的 version 字段固定是 1;mdf2 的格式版本看文件扩展名(RE4 是 .32，RE9 和鬼武者是 .51),插件也是这样认的
     local count = u(data, "<I2", 6)
-    local extra = mdf51 and 8 or 0
+    -- Both games use .51. ONIWOTS inserts a float count after prop_count;
+    -- RE9 inserts a 64-bit field after flags_b instead.
+    local shift = oni and 4 or 0
+    local extra = oni and 4 or (mdf51 and 8 or 0)
     if 16 + count * (100 + extra) > #data then error("truncated mdf2 header") end
     local out = { version = Mdf2.VERSION, materials = {} }
     for m = 0, count - 1 do
@@ -63,15 +71,15 @@ function Mdf2.parse(data)
         local mat = {
             name = utf16(data, u(data, "<I8", b)),
             prop_block_size = u(data, "<i4", b + 12),
-            bake_texture_array_size = u(data, "<i4", b + 32),
-            shader_type = u(data, "<i4", b + 36),
-            flags = u(data, "<i4", b + 40),
-            flags_b = u(data, "<i4", b + 44),
-            shader_lod = u(data, "<i4", b + 48),
+            bake_texture_array_size = u(data, "<i4", b + 32 + shift),
+            shader_type = u(data, "<i4", b + 36 + shift),
+            flags = u(data, "<i4", b + 40 + shift),
+            flags_b = u(data, "<i4", b + 44 + shift),
+            shader_lod = u(data, "<i4", b + 48 + shift),
             props = {}, textures = {}, mmtrs = {}, gpbf = {},
         }
-        local prop_count, tex_count = u(data, "<i4", b + 16), u(data, "<i4", b + 20)
-        local gpbf_names = u(data, "<i4", b + 24)
+        local prop_count, tex_count = u(data, "<i4", b + 16), u(data, "<i4", b + 20 + shift)
+        local gpbf_names = u(data, "<i4", b + 24 + shift)
         local prop_headers, tex_headers = u(data, "<I8", b + 52 + extra), u(data, "<I8", b + 60 + extra)
         local gpu_buffer, prop_data = u(data, "<I8", b + 68 + extra), u(data, "<I8", b + 76 + extra)
         mat.prop_data = prop_data
@@ -85,11 +93,14 @@ function Mdf2.parse(data)
         block(prop_headers, prop_count, 24)
         block(tex_headers, tex_count, 32)
         block(gpu_buffer, gpbf_names, 32)
-        block(prop_data, mat.prop_block_size, 1)
+        -- ONIWOTS may omit the alignment bytes at the end of the last block.
+        local stored = oni and u(data, "<I4", b + 20) * 4 or mat.prop_block_size
+        if stored > mat.prop_block_size then error("invalid mdf2 float count") end
+        block(prop_data, stored, 1)
         for i = 0, prop_count - 1 do
             local h = prop_headers + i * 24
             local p = { name = utf16(data, u(data, "<I8", h)), offset = u(data, "<i4", h + 16), count = u(data, "<I2", h + 20), values = {} }
-            if p.offset < 0 or p.offset + 4 * p.count > mat.prop_block_size then
+            if p.offset < 0 or p.offset + 4 * p.count > stored then
                 error("invalid mdf2 parameter range")
             end
             for k = 0, p.count - 1 do p.values[k + 1] = u(data, "<f", prop_data + p.offset + k * 4) end
@@ -162,7 +173,8 @@ function Mdf2.preset_from_mdf(mat, live)
     local props = {}
     for _, p in ipairs(mat.props) do
         local values = p.values
-        local cur = live and live(p.name)
+        -- Never bake a transient transformation pose into a material preset.
+        local cur = not (oni and transient[p.name]) and live and live(p.name)
         if type(cur) == "number" then values = { cur }
         elseif type(cur) == "table" then values = { cur[1], cur[2], cur[3], cur[4] } end
         local kind = Mdf2.data_type(p.name, p.count)
@@ -172,7 +184,7 @@ function Mdf2.preset_from_mdf(mat, live)
     local textures = {}
     for _, t in ipairs(mat.textures) do textures[#textures + 1] = { ["Texture Type"] = t.type, ["Texture Path"] = t.path } end
     local preset = {
-        presetType = "RE_MDF_MATERIAL", MDFVersion = "RE4", presetVersion = Mdf2.PRESET_VERSION,
+        presetType = "RE_MDF_MATERIAL", MDFVersion = preset_game, presetVersion = Mdf2.PRESET_VERSION,
         ["Material Header"] = header(mat.name, mat.mmtr, mat.shader_type),
         Flags = { Ver32Unknown = -1, Ver32Unknown1 = -1, Ver32Unknown2 = -1, FlagBitFlag = mat.flags, FlagBitFlagB = mat.flags_b,
             ShaderLODNum = mat.shader_lod, BakeTextureArraySize = mat.bake_texture_array_size },
@@ -220,7 +232,7 @@ function Mdf2.preset_from_runtime(name, props, textures, mmtr)
     local tex = {}
     for _, t in ipairs(textures) do tex[#tex + 1] = { ["Texture Type"] = t.type, ["Texture Path"] = t.path } end
     return {
-        presetType = "RE_MDF_MATERIAL", MDFVersion = "RE4", presetVersion = Mdf2.PRESET_VERSION,
+        presetType = "RE_MDF_MATERIAL", MDFVersion = preset_game, presetVersion = Mdf2.PRESET_VERSION,
         ["Material Header"] = header(name, mmtr, 0),
         Flags = { Ver32Unknown = -1, Ver32Unknown1 = -1, Ver32Unknown2 = -1, FlagBitFlag = 0, FlagBitFlagB = 0,
             ShaderLODNum = 0, BakeTextureArraySize = 0 },

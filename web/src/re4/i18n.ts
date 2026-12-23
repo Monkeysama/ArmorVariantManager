@@ -16,7 +16,7 @@ const zh = {
   paletteOther: '其他', paletteOtherHint: '含义按参数名推断，可能不准',
   paletteDeadTag: '不生效', paletteDeadGroup: '使用了默认贴图，修改不生效', paletteDeadSome: '{0} 项不生效',
   paletteDeadWhy: '贴图槽用的是游戏默认贴图，这一项改了看不出变化：{0}',
-  paletteNoEntries: '这些材质没有可调的参数', paletteBadFiles: '这些映射文件读不了，已跳过：{0}', paletteExported: '已导出 mdf2 材质预设：{0}。拷进 RE Mesh Editor 的 Presets/RE4/ 文件夹后可在 Blender 里套用。', paletteExportedApprox: '读不到这个材质的 mdf2（{0}），只用了游戏里能读到的数据：Flags 和 Shader Type 是默认值，导入后请核对。',
+  paletteNoEntries: '这些材质没有可调的参数', paletteBadFiles: '这些映射文件读不了，已跳过：{0}', paletteExported: '已导出 mdf2 材质预设：{0}。拷进 RE Mesh Editor 的 Presets 下对应游戏的文件夹后可在 Blender 里套用。', paletteExportedApprox: '读不到这个材质的 mdf2（{0}），只用了游戏里能读到的数据：Flags 和 Shader Type 是默认值，导入后请核对。',
   // 左侧
   gameState: '游戏状态', hp: 'HP', noTrue: '没有成立的条件', finalMaterials: '最终材质', locatingNow: '定位中：只显示 {0}',
   // 状态与颜色
@@ -139,7 +139,7 @@ const en: Record<keyof typeof zh, string> = {
   paletteOther: 'Other', paletteOtherHint: 'Meaning inferred from the parameter name; may be wrong',
   paletteDeadTag: 'No effect', paletteDeadGroup: 'Uses a default texture; changes have no effect', paletteDeadSome: '{0} without effect',
   paletteDeadWhy: 'The texture slot uses a built-in default texture, so this has no visible effect: {0}',
-  paletteNoEntries: 'These materials have nothing to adjust', paletteBadFiles: 'Skipped unreadable mapping files: {0}', paletteExported: 'Exported the mdf2 material preset: {0}. Copy it into the Presets/RE4/ folder of RE Mesh Editor to use it in Blender.', paletteExportedApprox: 'Could not read the mdf2 of this material ({0}); only in-game data was used: Flags and Shader Type are defaults, check them after importing.',
+  paletteNoEntries: 'These materials have nothing to adjust', paletteBadFiles: 'Skipped unreadable mapping files: {0}', paletteExported: 'Exported the mdf2 material preset: {0}. Copy it into the game-specific Presets folder of RE Mesh Editor to use it in Blender.', paletteExportedApprox: 'Could not read the mdf2 of this material ({0}); only in-game data was used: Flags and Shader Type are defaults, check them after importing.',
   gameState: 'Game state', hp: 'HP', noTrue: 'No condition is true', finalMaterials: 'Final materials', locatingNow: 'Locating: only {0} is shown',
   kindActive: 'Effective', kindPartial: 'Partly effective', kindOutranked: 'Overridden', kindIdle: 'Not matched', kindOff: 'Disabled', kindPaused: 'Condition switching is off',
   coveredBy: 'overridden by "{0}"', holding: 'holding', win: 'Effective', broken: 'Missing target',
