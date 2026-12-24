@@ -31,6 +31,7 @@ function TransformManager.set_character_hp_percent(context, percent) return Cond
 local last_state_cache = {}
 function TransformManager.clear_last_state_cache()
     last_state_cache = {}
+    TransformManager.invalidate()
 end
 
 -- 条件规则优先于手动选择。多条规则命中时,**列表里靠后的赢**。
@@ -467,47 +468,65 @@ end
 -- 复用的结果只读:调用方不能改 resolved / owner。info.build 照旧可用(血量驱动要按别的选择重算)。
 -- ============================================================
 local reuse = {}
-local epoch = 0
-function TransformManager.invalidate() epoch = epoch + 1; reuse = {} end
+-- 只在主循环复用手动选择。界面和公开 resolve 仍实时解算尚未提交的编辑。
+-- 同一配置的多个副本共用选择，不共用材质、运行状态或闭包中的引擎对象。
+local manual = setmetatable({}, {__mode="k"})
+function TransformManager.invalidate()
+    reuse = {}
+    manual = setmetatable({}, {__mode="k"})
+end
 
 -- 目标离场后地址可能被复用。仅清除此实例用过的配置签名和叠加结果。
 function TransformManager.forget_target(id)
     local prefix = id .. "_"
+    local reff, imgui = "reff:" .. prefix, "imgui:" .. prefix
     for _, cache in ipairs({ last_state_cache, reuse }) do
         for key in pairs(cache) do
-            if key:sub(1, #prefix) == prefix then cache[key] = nil end
+            if key:sub(1, #prefix) == prefix or key:find(reff, 1, true) == 1
+                or key:find(imgui, 1, true) == 1 then cache[key] = nil end
         end
     end
 end
 
-local function reuse_key(config, picks, sparse, body_updater)
-    local live, slots = Utils.live_material_names(body_updater)
-    local parts = { tostring(epoch), tostring(config.armor_mirrors_body), tostring(picks.base) }
-    for _, slot in ipairs(slots) do parts[#parts + 1] = slot .. "=" .. tostring(live[slot]) end
-    for _, layer in ipairs(sparse) do parts[#parts + 1] = tostring(picks[layer.key]) end
-    return table.concat(parts, "|")
+-- 直接比较缓存的名称表，省去每帧按槽构造字符串，也避免旧表回收后地址复用误命中。
+local function same_inputs(hit, slots, source, config, picks, sparse)
+    if not hit or hit.mirror ~= config.armor_mirrors_body or hit.base ~= picks.base
+        or #hit.layers ~= #sparse or #hit.slots ~= #slots then return false end
+    for i, layer in ipairs(sparse) do
+        if hit.layers[i] ~= layer.key or hit.picks[layer.key] ~= picks[layer.key] then return false end
+    end
+    for i, slot in ipairs(slots) do
+        local mesh = Utils.get_mesh(source, slot)
+        if slot ~= hit.slots[i] or (mesh and Utils.material_names(mesh)) ~= hit.live[slot] then return false end
+    end
+    return true
 end
 
--- 返回 resolved, owner, usable, build
 local function build_or_reuse(char_addr, config, base, sparse, picks, body_updater)
     local slot_key = char_addr .. "_" .. tostring(config)
-    local key = reuse_key(config, picks, sparse, body_updater)
     local hit = reuse[slot_key]
     local real = nil
     local function build(p)
         real = real or make_build(base, sparse, config.armor_mirrors_body, body_updater)
         return real(p)
     end
-    if hit and hit.key == key then return hit.resolved, hit.owner, hit.usable, build end
-    local resolved, owner, usable = build(picks)
-    reuse[slot_key] = { key = key, resolved = resolved, owner = owner, usable = usable }
-    return resolved, owner, usable, build
+    if not same_inputs(hit, Utils.slots(body_updater), body_updater, config, picks, sparse) then
+        local resolved, owner, usable = build(picks)
+        local live, slots = Utils.live_material_names(body_updater)
+        hit = {mirror=config.armor_mirrors_body, base=picks.base, layers={}, picks={}, slots=slots, live=live,
+            resolved=resolved, owner=owner, signature=signature(picks, usable, sparse)}
+        for i, layer in ipairs(sparse) do
+            hit.layers[i], hit.picks[layer.key] = layer.key, picks[layer.key]
+        end
+        reuse[slot_key] = hit
+    end
+    return hit.resolved, hit.owner, hit.signature, build
 end
 
 -- v3:各层的选择来自条件状态表(ModelV3.resolve),叠加和 v2 共用 make_build。
 -- 状态组的叠加顺序就是 groups 的顺序:几个组可以写同一个材质,靠后的组覆盖靠前的。
 -- 复选组的每个选项各是一层(ModelV3.group_layers),组内按选项顺序叠加。
-local function resolve_v3(char_addr, config, context, body_updater)
+local function prepare_v3(config, context)
     local sparse = {}
     for _, g in ipairs(config.groups or {}) do
         for _, l in ipairs(ModelV3.group_layers(g)) do
@@ -516,10 +535,28 @@ local function resolve_v3(char_addr, config, context, body_updater)
     end
     local r = ModelV3.resolve(config, context)
     for key, d in pairs(r.drives) do d.base_name = r.picks[key] end
-    local resolved, owner, usable, build = build_or_reuse(char_addr, config, config.base or {}, sparse, r.picks, body_updater)
-    local changed = changed_since_last(char_addr, config, signature(r.picks, usable, sparse))
+    return r, sparse
+end
+
+local function resolve_v3(char_addr, config, context, body_updater, runtime)
+    local cond = config.conditions
+    local r, sparse, plan
+    if runtime and (not cond.auto or #cond.states == 0) then
+        plan = manual[config]
+        if not plan then
+            r, sparse = prepare_v3(config, context)
+            plan = {result=r, sparse=sparse, sks=ModelV3.sks_of(config, r.picks)}
+            manual[config] = plan
+        end
+        r, sparse = plan.result, plan.sparse
+    else
+        if runtime then manual[config] = nil end
+        r, sparse = prepare_v3(config, context)
+    end
+    local resolved, owner, sig, build = build_or_reuse(char_addr, config, config.base or {}, sparse, r.picks, body_updater)
+    local changed = changed_since_last(char_addr, config, sig)
     return resolved, changed, { layers = r.layers, owner = owner, picks = r.picks, drives = r.drives,
-        build = build, v3 = r }
+        build = build, v3 = r, manual = plan }
 end
 
 -- 解算最终状态。
@@ -529,8 +566,8 @@ end
 --   info      溶解要用的:{ layers = { [层键] = { name, rule, prio } }, owner = { [slot] = { [mat] = 层键 } },
 --             picks = { [层键] = 状态名 }, drives = { [层键] = hp_chain 的结果 + base_name }, build = function(picks) }
 --             层键:"base";v2 的状态组是 "axis:<名>",v3 的是 "group:<名>"。v3 另有 info.v3 = ModelV3.resolve 的结果
-function TransformManager.resolve(char_addr, config, context, body_updater)
-    if ModelV3.is_v3(config) then return resolve_v3(char_addr, config, context, body_updater) end
+function TransformManager.resolve(char_addr, config, context, body_updater, runtime)
+    if ModelV3.is_v3(config) then return resolve_v3(char_addr, config, context, body_updater, runtime) end
 
     local base = config.base or {}
     local axis_names = TransformManager.axis_apply_order(config)
@@ -553,8 +590,8 @@ function TransformManager.resolve(char_addr, config, context, body_updater)
     pick_layer("base", base)
     for _, name in ipairs(axis_names) do pick_layer("axis:" .. name, config.axes[name]) end
 
-    local resolved, owner, usable, build = build_or_reuse(char_addr, config, base, sparse, picks, body_updater)
-    local changed = changed_since_last(char_addr, config, signature(picks, usable, sparse))
+    local resolved, owner, sig, build = build_or_reuse(char_addr, config, base, sparse, picks, body_updater)
+    local changed = changed_since_last(char_addr, config, sig)
     return resolved, changed, { layers = layers, owner = owner, picks = picks, drives = drives, build = build }
 end
 

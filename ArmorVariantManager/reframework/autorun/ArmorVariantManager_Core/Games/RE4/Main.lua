@@ -1510,7 +1510,7 @@ function Main.start(ctx)
 
     -- 一个目标一帧的活。玩家和 CG 傀儡走的是**同一条**路径 —— 区别只在 target.source
     -- 是 BodyUpdater 还是一张 mesh 表,而那个区别整个封在 Utils.get_mesh 里。
-    local function apply_target(target, preview_active)
+    local function apply_target(target, preview_active, target_index)
         local source = target.source
         local kind_id, how = resolve_config_key(target)
 
@@ -1537,7 +1537,7 @@ function Main.start(ctx)
         -- 同一个 kind 的两具傀儡同时在场时,用 kind_id 当键会让它俩互相顶掉签名,
         -- 表现成 changed 乱跳。
         if ctx.perf then ctx.perf.mark("other") end
-        local resolved, changed, info = TransformManager.resolve(target.id, config, target.context, source)
+        local resolved, changed, info = TransformManager.resolve(target.id, config, target.context, source, true)
         if ctx.perf then ctx.perf.mark("resolve") end
         if info.v3 and not target.borrowed and type(target.id) == "string" and target.id:sub(1, 7) == "player:" then
             hotkey_ctx = { kind_id = kind_id, config = config, v3 = info.v3, layers = info.layers }
@@ -1553,7 +1553,9 @@ function Main.start(ctx)
 
         -- SKS 键组:整套造型 → 状态组按叠加顺序合并;按 head 网格认人,循环结束统一发送
         if Main.nf and info.v3 and target.ident and target.ident.head_mesh then
-            frame_sks[#frame_sks + 1] = { head = target.ident.head_mesh, want = ModelV3.sks_of(config, info.v3.picks),
+            local want
+            if info.manual then want = info.manual.sks else want = ModelV3.sks_of(config, info.v3.picks) end
+            frame_sks[#frame_sks + 1] = { head = target.ident.head_mesh, want = want,
                 player = type(target.id) == "string" and target.id:sub(1, 7) == "player:" }
         end
 
@@ -1586,7 +1588,7 @@ function Main.start(ctx)
 
         -- 血量驱动:起点外观(各驱动层取本段起点)照常应用,和本段终点不同的材质按进度溶解
         local drive_map, drive_stopped = nil, false
-        local now_drives = {}
+        local now_drives = next(ds.drives) and {} or ds.drives
         if next(info.drives) and not Main.nf then
             -- 新版特性关闭:不做逐渐溶解,每段走过一半就直接切到这一段的终点外观;只在外观变化时重写
             local snap_picks, parts = copy_picks(info.picks), {}
@@ -1663,8 +1665,12 @@ function Main.start(ctx)
         -- 预览期间要跳过:那时 mesh 上的状态是故意和 resolved 不一致的,不是漂移。
         local drifted = false
         if (not changed) and (not mesh_swapped) and (not force_reapply) and (not preview_active)
-            and not profile.re9 and (frame_counter % DRIFT_CHECK_INTERVAL == 0) then
-            for _, slot in ipairs(Utils.slots(source)) do
+            and not profile.re9 then
+            -- 每个槽仍每 30 帧复核一次，错开多个副本和同帧的全身读取。
+            local slots = Utils.slots(source)
+            local phase = (frame_counter + (target_index - 1) * 7) % DRIFT_CHECK_INTERVAL
+            for i = 1 + phase, #slots, DRIFT_CHECK_INTERVAL do
+                local slot = slots[i]
                 local slot_data = resolved and resolved[slot]
                 if slot_data then
                     local mesh = Utils.get_mesh(source, slot)
@@ -1705,7 +1711,15 @@ function Main.start(ctx)
             return
         end
         local names, src, hpw, pmasks = nil, nil, nil, nil
-        if info.v3 then names, src, hpw, pmasks = ModelV3.palette_sources(config, info.v3) end
+        if info.manual then
+            local plan = info.manual
+            if not plan.names then
+                plan.names, plan.src, plan.hp, plan.masks = ModelV3.palette_sources(config, info.v3)
+            end
+            names, src, hpw, pmasks = plan.names, plan.src, plan.hp, plan.masks
+        elseif info.v3 then
+            names, src, hpw, pmasks = ModelV3.palette_sources(config, info.v3)
+        end
         -- 血量状态带来的方案:按血量进度加权叠加,权重平滑追向目标(同血量溶解,掉血时颜色渐变过去)。
         -- 这些方案不参与「组合变了就按时间渐变」:签名和渐变时长只看完全生效的方案;权重一变就直接重写
         local fixed, fixed_src, weights, wsig = names, src, nil, ""
@@ -1819,7 +1833,7 @@ function Main.start(ctx)
         Dissolve.update()
         if ctx.perf then ctx.perf.mark("dissolve") end
         frame_heights = {}
-        frame_sks = {}
+        for i = #frame_sks, 1, -1 do frame_sks[i] = nil end
         hotkey_ctx = nil
         Main.hotkey_bound = nil
         if Registry.end_frame then Registry.end_frame() end   -- 上一帧中途出错时没关掉的条件缓存
@@ -1871,9 +1885,9 @@ function Main.start(ctx)
             Utils.prune_material_names(seen)
         end
 
-        for _, target in ipairs(targets) do
+        for index, target in ipairs(targets) do
             if ctx.perf then ctx.perf.mark("conditions") end
-            local ok, err = pcall(apply_target, target, preview_active)
+            local ok, err = pcall(apply_target, target, preview_active, index)
             if ctx.perf then ctx.perf.mark("palette") end
             Dissolve.effect_scope(nil)   -- apply_target 中途抛错时 apply_resolved 来不及清
             -- 一个目标炸掉(傀儡正好这一帧被销毁之类)不该让其它目标也停掉
@@ -1926,7 +1940,12 @@ function Main.start(ctx)
     re.on_frame(function()
         if ctx.perf then ctx.perf.begin() end
         local ok, err = pcall(frame_logic)
-        if not ok then note_error("on_frame", err) end
+        if not ok then
+            -- 不能把失败帧的托管对象留给后面的 UI 或下一帧。
+            Registry.end_frame()
+            Utils.end_frame()
+            note_error("on_frame", err)
+        end
         -- 整套造型快捷键:看这一帧新按下的 Alt + 数字;切换提示画在左上角
         if hotkey_logic and Main.nf then
             local ok_h, err_h = pcall(hotkey_logic.tick)

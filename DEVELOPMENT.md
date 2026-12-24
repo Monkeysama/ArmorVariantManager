@@ -150,6 +150,8 @@ lua tests/entrypoint.lua path/to/unpacked/reframework/autorun
 实机检查针对改动记录游戏、版本、场景及结果，例如预设切换/回滚、换装与切场、REFF 开关和预览缩放。失败时先恢复可用程序，再根据日志修复，不在用户会话中自动按键或重置脚本。
 
 
+RE4、RE9 和 Onimusha 的 v3 主循环在无条件状态或关闭自动切换时复用手动选择和调色来源。对象及材质开关按实例跟踪。修改配置须经过 commit 或调用 TransformManager.invalidate()。面板快照和动态条件仍实时解算。RE4 与 Onimusha 的材质漂移检查按部位错开，每个稳定目标的每个槽每 30 帧复核一次。
+
 ### Onimusha 开发适配
 
 REFramework 标识为 `onimusha_wots`。武藏由 `PlayerManager.getControllingPlayer` 定位，玩家、装备预览和过场共用 `reframework/data/ArmorVariantManagerOnimusha/Musashi.json`。首次缺少角色文件时按 `Musashi_ch001_00_00`、`Musashi_ch001_01_00`、当前身体编号、其他已知套装的顺序复制第一份可用旧配置，保留所有旧文件，不合并同名预设。无配置时只有玩家本体能采集初始造型。

@@ -23,11 +23,24 @@ end
 
 -- 帧内缓存:Main 的应用循环里(begin_frame 到 end_frame)同一个来源的同一个槛位只取一次网格,同一个网格
 -- 只读一次布局 —— 解算、网格身份、调色、高度在同一帧里各自都要取。循环外(界面、网页)照旧每次现读
-local frame_memo = nil
+-- 只复用容器，帧末清掉所有对象引用。布局本身可被调用方保留，不能原地覆写。
+local frame_memo
+local storage = {meshes={}, layouts={}}
+local spare = {}
 function Utils.begin_frame()
-    frame_memo = { meshes = setmetatable({}, { __mode = "k" }), layouts = {} }
+    if frame_memo then Utils.end_frame() end
+    frame_memo = storage
 end
-function Utils.end_frame() frame_memo = nil end
+function Utils.end_frame()
+    if not frame_memo then return end
+    frame_memo = nil
+    for source, per in pairs(storage.meshes) do
+        storage.meshes[source] = nil
+        for slot in pairs(per) do per[slot] = nil end
+        if #spare < 8 then spare[#spare+1] = per end
+    end
+    for key in pairs(storage.layouts) do storage.layouts[key] = nil end
+end
 
 -- 一个网格的开关布局:{ m = 材质数, ids = 组号列表或 nil, count = 总数 }。遍历全部开关的循环先取一次
 -- 布局再把它传给 visibility_*,不用每个下标都重读一遍材质数
@@ -215,7 +228,11 @@ function Utils.get_mesh(source, slot)
     local memo = frame_memo and frame_memo.meshes
     if not memo then return read_mesh(source, slot) end
     local per = memo[source]
-    if not per then per = {}; memo[source] = per end
+    if not per then
+        local n = #spare
+        per = spare[n] or {}
+        spare[n], memo[source] = nil, per
+    end
     local mesh = per[slot]
     if mesh == nil then
         mesh = read_mesh(source, slot) or false

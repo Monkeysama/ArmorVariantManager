@@ -465,3 +465,31 @@ do
 end
 
 print("PASS: v3 normalize, v2 migration equivalence (16 condition combinations, picks and final materials), overlapping groups, claims / partial / exclusive / broken / paused, hold, HP chains, OpsV3 edits and bilingual display names")
+
+-- 运行时缓存只跨帧复用静态选择。编辑器、动态条件和实例变化仍实时生效。
+do
+    local cfg = cfg3({})
+    local first, changed, one = TM.resolve("static", cfg, {}, nil, true)
+    local second, again, two = TM.resolve("static", cfg, {}, nil, true)
+    assert(changed and not again and first == second and one.manual and one.manual == two.manual)
+    local _, sibling, other = TM.resolve("static2", cfg, {}, nil, true)
+    assert(sibling and other.manual == one.manual)
+    cfg.base.active = "Shirt"
+    local _, _, edit = TM.resolve("reff:static", cfg, {}, nil)
+    assert(edit.picks.base == "Shirt" and not edit.manual)
+    TM.invalidate()
+    local _, updated, three = TM.resolve("static", cfg, {}, nil, true)
+    assert(updated and three.picks.base == "Shirt" and three.manual ~= one.manual)
+    TM.forget_target("static")
+    assert(select(2, TM.resolve("reff:static", cfg, {}, nil)))
+    local dynamic = cfg3({st("fight", "battle", {}, {base="Shirt"})})
+    dynamic.conditions.auto = false
+    local _, _, paused = TM.resolve("auto", dynamic, {battle=true}, nil, true)
+    assert(paused.manual and paused.picks.base == "Full")
+    dynamic.conditions.auto = true
+    local _, hit, active = TM.resolve("auto", dynamic, {battle=true}, nil, true)
+    assert(hit and not active.manual and active.picks.base == "Shirt")
+    local _, back, idle = TM.resolve("auto", dynamic, {}, nil, true)
+    assert(back and idle.picks.base == "Full")
+end
+print("PASS: runtime manual plan reuse, per-instance state, edits and dynamic conditions")

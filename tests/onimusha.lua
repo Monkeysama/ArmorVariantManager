@@ -291,3 +291,17 @@ motions = {}
 hooks["requestSkip"]()
 assert(#frame() == 0, "cancel unfinished Motion scan on skip")
 print("PASS: cached player, invalidation and bounded cutscene batches")
+
+demo.get_IsBusy = false
+frame()
+mesh.getMaterialsEnable = true
+local reads, original = {}, utils.slot_state_drifted
+utils.slot_state_drifted = function(m, data)
+    reads[m] = (reads[m] or 0) + 1
+    return original(m, data)
+end
+for i=1,30 do frame() end
+utils.slot_state_drifted = original
+assert(not mesh.getMaterialsEnable and reads[mesh] == 1 and reads[oldHair] == 1,
+    "staggered checks cover every slot once in 30 frames and restore drift")
+print("PASS: staggered slot recovery")
