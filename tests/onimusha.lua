@@ -77,8 +77,16 @@ local utils = require(base .. "RE4.Utils")
 local registry = require(base .. "RE4.Conditions.Registry")
 local profile = require(base .. "RE4.GameProfile")
 assert(#frames > 0 and profile.config_dir == "ArmorVariantManagerOnimusha" and not profile.material_bits)
+-- 无玩家档案的首次启动可以先进入过场，不能用副本生成默认档案。
+demo.get_IsBusy = true
+local first = part("ch001_01_00_event", "ch001_01_00_event.mesh")
+roots.Pl000_00 = obj({get_Valid=true,get_Transform=obj({get_Child=first})})
+for _, f in ipairs(frames) do f() end
+assert(not files["ArmorVariantManagerOnimusha/Musashi.json"])
+demo.get_IsBusy, roots.Pl000_00, scans = false, nil, 0
+targets.tick()
 local t = targets.collect()[1]
-assert(t.config_key == "Musashi_ch001_00_00" and t.source.hair and t.source.oni_body)
+assert(t.config_key == "Musashi" and t.kind_id == "ch001_00_00" and t.source.hair and t.source.oni_body)
 assert(utils.visibility_count(mesh) == 2)
 utils.visibility_set(mesh, 0, false)
 assert(mesh.getMaterialsEnable == false)
@@ -102,7 +110,7 @@ local old = utils.get_mesh_identity(t.source)
 mesh.getMesh.get_ResourcePath = "Model/ch001_01_00.mesh"
 targets.tick()
 local changed = targets.collect()[1]
-assert(changed.config_key ~= t.config_key and utils.get_mesh_identity(changed.source) ~= old)
+assert(changed.config_key == t.config_key and changed.id ~= t.id and utils.get_mesh_identity(changed.source) ~= old)
 info.get_CharacterValid = false
 targets.tick()
 assert(#targets.collect() == 0)
@@ -123,7 +131,7 @@ assert(#both == 2 and both[2].borrowed and both[2].context == ctx)
 assert(both[2].config_key == t.config_key and both[2].id ~= t.id and not pm.getMaterialsEnable)
 pm.getMesh.get_ResourcePath = "ch001_03_00.mesh"
 pm.getMaterialsEnable = true
-assert(frame()[2].config_key == "Musashi_ch001_03_00")
+assert(frame()[2].config_key == "Musashi")
 assert(not files["ArmorVariantManagerOnimusha/Musashi_ch001_03_00.json"])
 assert(not pm.getMaterialsEnable, "preview borrows the player's active appearance")
 hooks["onDestroy()"]()
@@ -167,9 +175,9 @@ assert(#frame() == 1 and scans == 1, "no scene scan every frame")
 hooks["onPlayStartTimeline(System.Int32)"]()
 local copies = frame()
 assert(#copies == 3 and scans == 2, "find arbitrary roots and head-only copies, deduplicate")
-assert(am.cloth == false and not extra, "partial match preserves unrelated hidden material")
+assert(am.cloth == false and extra, "RE4 baseline enables unspecified materials")
 assert(not files["ArmorVariantManagerOnimusha/Musashi_ch001_03_00.json"])
-assert(copies[2].matched_key == t.config_key and copies[3].matched_key == t.config_key)
+assert(copies[2].config_key == t.config_key and copies[3].config_key == t.config_key)
 assert(copies[1].id ~= cut[1].id, "timeline starts a new generation even when the root address is reused")
 local late, lateMesh = part("ch001_03_00_event", "ch001_03_00_event.mesh")
 motions[#motions+1] = motion(actor(late), late)
@@ -190,35 +198,41 @@ assert(frame()[1].id == changed.id)
 print("PASS: menu, rebuild, uncaptured preview, loading, event and return")
 
 assert(not files["ArmorVariantManagerOnimusha/Musashi_ch001_01_00.json"], "no automatic alias or donor copy")
-local Match = require(base .. "Onimusha.ConfigMatch")
-local function config(materials)
-    return {base={presets={look={body={materials=materials}}}}}
+local dir = "ArmorVariantManagerOnimusha"
+local function path(key) return dir .. "/" .. key .. ".json" end
+assert(files[path("Musashi")] and not files[path("Musashi_ch001_00_00")])
+local ensure = require(base .. "Onimusha.Migration").ensure
+local primary, opening = "Musashi_ch001_00_00", "Musashi_ch001_01_00"
+local normal = {version=3, base={active="normal"}, extension={keep=true}}
+local intro = {version=3, base={active="intro"}}
+files = {[path(primary)]=normal, [path(opening)]=intro}
+assert(ensure(dir, {opening,primary}, "ch001_01_00", path))
+assert(files[path("Musashi")].base.active == "normal" and files[path("Musashi")].extension.keep)
+assert(files[path(primary)] == normal and files[path(opening)] == intro)
+files[path("Musashi")] = {base={active="edited"}}
+assert(ensure(dir, nil, nil, path) and files[path("Musashi")].base.active == "edited")
+files = {[path(opening)]=intro}
+assert(ensure(dir, nil, nil, path) and files[path("Musashi")].base.active == "intro")
+files = {}
+assert(not ensure(dir, nil, nil, path) and not next(files))
+fs = {glob=function() return {path("Musashi_ch001_07_00")} end}
+files[path("Musashi_ch001_07_00")] = intro
+assert(ensure(dir, nil, nil, path) and files[path("Musashi")].base.active == "intro")
+files = {[path(primary)]=normal}
+fs.glob = function() return {path("Musashi")} end
+assert(not pcall(ensure, dir, nil, nil, path) and not files[path("Musashi")], "preserve unreadable character file")
+fs = nil
+local dump = json.dump_file
+json.dump_file = function() return false end
+assert(not pcall(ensure, dir, nil, nil, path) and files[path(primary)] == normal)
+json.dump_file = dump
+
+local transform = require(base .. "RE4.TransformManager")
+local function usable(extra)
+    local materials = {Cloth=false, a=true, b=true, c=true}
+    if extra then materials.d = true end
+    return transform.usable_slots({body=mesh}, {body={materials=materials}}).body
 end
-local a, b, c = "Musashi_ch001_00_00", "Musashi_ch001_01_00", "Musashi_ch001_02_00"
-local configs = {[a]=config({Cloth=false, Other=true}), [b]=config({Cloth=true})}
-local globs = 0
-fs = {glob=function(pattern)
-    globs = globs + 1
-    assert(pattern:find("ArmorVariantManagerOnimusha",1,true))
-    return {"ArmorVariantManagerOnimusha/"..a..".json", "ArmorVariantManagerOnimusha/"..b..".json"}
-end}
-local matcher = Match.new(profile.config_dir, {}, function(k) return configs[k] end)
-local function resolve(id, key, borrowed, model)
-    return matcher.resolve({id=id,config_key=key,borrowed=borrowed,source={body=model or mesh}})
-end
-assert(resolve("copy", c, true) == b and globs == 1, "best matching file wins")
-assert(resolve("player", a, false) == a)
-assert(resolve("copy", c, true) == a, "current player beats closer file")
-assert(resolve("copy", b, true) == b, "exact ID beats current player")
-local _, unknown = part("Body", "ch001_02_00.mesh")
-unknown.getMaterialName = "OtherModel"
-assert(resolve("other", c, true, unknown) == nil and globs == 1, "group number alone cannot match")
-local _, fresh = part("Body", "ch001_02_00.mesh")
-local borrowed = {id="stable",config_key=c,borrowed=true,source={body=fresh}}
-assert(matcher.resolve(borrowed) == a)
-fresh.getMaterialsEnable = false
-matcher.invalidate()
-assert(matcher.resolve(borrowed) == a and borrowed.source.match_baseline.body.materials.Cloth == true)
-matcher.forget("stable")
-assert(matcher.resolve(borrowed) == a and borrowed.source.match_baseline.body.materials.Cloth == false)
-print("PASS: cross-ID priority, partial materials and baseline lifetime")
+-- 预设只含材质时排除 Viscon 编号，Cloth 匹配四个材质中的一个。
+assert(usable(false) and not usable(true), "RE4 slot threshold includes 25 percent")
+print("PASS: Musashi migration, file preservation, write failure and RE4 slot threshold")

@@ -64,7 +64,7 @@ local function build(root, context, role, seen, result)
         local source, paths = set.source, set.paths
         local path = paths.body
         local body = path and (path:match("(ch001_%d+_%d+)%.mesh") or path:match("(ch001_%d+_%d+)_event%.mesh"))
-        -- 单独出场的头和鬼化模型没有普通身体编号，只按材质匹配，不能据此创建配置。
+        -- 单独出场的头和鬼化模型没有普通身体编号，共用角色配置，不能据此创建配置。
         if body or (role == "event" and (source.head or source.oni_head or source.oni_body)) then
             local identity = {}
             for _, slot in ipairs(Targets.order) do
@@ -74,13 +74,13 @@ local function build(root, context, role, seen, result)
                 end
             end
             source.resource_identity = table.concat(identity, "|")
-            local key = body and "Musashi_" .. body
-            local id = role .. ":" .. (key or "partial") .. ":" .. (role == "player" and context or root):get_address()
+            local model = body and "Musashi_" .. body
+            local id = role .. ":" .. (model or "partial") .. ":" .. (role == "player" and context or root):get_address()
             if role == "event" then id = id .. ":segment" .. EventScene.generation end
             if index > 1 then id = id .. ":" .. index end
             result[#result+1] = {id=id, kind_id=body, is_puppet=role ~= "player", borrowed=role ~= "player",
                 label=role == "player" and "Musashi" or (role == "menu" and "Player_UI" or "Musashi (event)"),
-                config_key=key, context=context, source=source,
+                config_key="Musashi", context=context, source=source,
                 ident={character="Musashi", head_mesh=paths.head and "musashi"}}
         end
     end

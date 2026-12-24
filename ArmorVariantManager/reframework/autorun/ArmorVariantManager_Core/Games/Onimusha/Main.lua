@@ -8,7 +8,7 @@ local function diagnostics(targets)
             local mesh = t.source.body or t.source.head or t.source.oni_body or t.source.oni_head
             local count = mesh:call("get_MaterialNum")
             local row = t.id .. " materials=" .. tostring(count)
-            if t.matched_key then row = row .. " matched=" .. t.matched_key end
+            row = row .. " config=" .. t.config_key
             if count > 0 then
                 row = row .. " first=" .. tostring(mesh:call("getMaterialName", 0))
                     .. "/" .. tostring(mesh:call("getMaterialsEnable", 0))
@@ -45,7 +45,7 @@ function Main.start(ctx)
     profile.select("Onimusha")
     ctx.targets = require("ArmorVariantManager_Core.Games.Onimusha.Targets")
     profile.slots = ctx.targets.order
-    ctx.config_match = require("ArmorVariantManager_Core.Games.Onimusha.ConfigMatch")
+    ctx.migrate_character = require("ArmorVariantManager_Core.Games.Onimusha.Migration").ensure
     profile.conditions = require("ArmorVariantManager_Core.Games.Onimusha.Conditions")
     ctx.targets.prune_material_names = require("ArmorVariantManager_Core.Games.RE4.Utils").prune_material_names
     local settings = json.load_file(profile.config_dir .. "/Diagnostics.json")
