@@ -114,8 +114,10 @@ local both = frame()
 assert(#both == 2 and both[2].borrowed and both[2].context == ctx)
 assert(both[2].config_key == t.config_key and both[2].id ~= t.id and not pm.getMaterialsEnable)
 pm.getMesh.get_ResourcePath = "ch001_03_00.mesh"
+pm.getMaterialsEnable = true
 assert(frame()[2].config_key == "Musashi_ch001_03_00")
 assert(not files["ArmorVariantManagerOnimusha/Musashi_ch001_03_00.json"])
+assert(not pm.getMaterialsEnable, "preview borrows the player's active appearance")
 hooks["onDestroy()"]()
 roots.Player_UI = nil
 assert(#frame() == 1)
@@ -132,3 +134,37 @@ assert(cut[1].source.amulet and not em.getMaterialsEnable)
 demo.get_IsBusy = false
 assert(frame()[1].id == changed.id)
 print("PASS: menu, rebuild, uncaptured preview, loading, event and return")
+
+assert(not files["ArmorVariantManagerOnimusha/Musashi_ch001_01_00.json"], "no automatic alias or donor copy")
+local Match = require(base .. "Onimusha.ConfigMatch")
+local function config(materials)
+    return {base={presets={look={body={materials=materials}}}}}
+end
+local a, b, c = "Musashi_ch001_00_00", "Musashi_ch001_01_00", "Musashi_ch001_02_00"
+local configs = {[a]=config({Cloth=false, Other=true}), [b]=config({Cloth=true})}
+local globs = 0
+fs = {glob=function(pattern)
+    globs = globs + 1
+    assert(pattern:find("ArmorVariantManagerOnimusha",1,true))
+    return {"ArmorVariantManagerOnimusha/"..a..".json", "ArmorVariantManagerOnimusha/"..b..".json"}
+end}
+local matcher = Match.new(profile.config_dir, {}, function(k) return configs[k] end)
+local function resolve(id, key, borrowed, model)
+    return matcher.resolve({id=id,config_key=key,borrowed=borrowed,source={body=model or mesh}})
+end
+assert(resolve("copy", c, true) == b and globs == 1, "best matching file wins")
+assert(resolve("player", a, false) == a)
+assert(resolve("copy", c, true) == a, "current player beats closer file")
+assert(resolve("copy", b, true) == b, "exact ID beats current player")
+local _, unknown = part("Body", "ch001_02_00.mesh")
+unknown.getMaterialName = "OtherModel"
+assert(resolve("other", c, true, unknown) == nil and globs == 1, "group number alone cannot match")
+local _, fresh = part("Body", "ch001_02_00.mesh")
+local borrowed = {id="stable",config_key=c,borrowed=true,source={body=fresh}}
+assert(matcher.resolve(borrowed) == a)
+fresh.getMaterialsEnable = false
+matcher.invalidate()
+assert(matcher.resolve(borrowed) == a and borrowed.source.match_baseline.body.materials.Cloth == true)
+matcher.forget("stable")
+assert(matcher.resolve(borrowed) == a and borrowed.source.match_baseline.body.materials.Cloth == false)
+print("PASS: cross-ID priority, partial materials and baseline lifetime")

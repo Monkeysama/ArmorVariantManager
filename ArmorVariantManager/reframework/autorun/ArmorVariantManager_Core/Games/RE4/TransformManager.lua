@@ -359,7 +359,8 @@ end
 -- sparse = { { key = 层键, presets = { 名 -> 稀疏快照 } }, ... },**应用顺序**(不是优先级顺序)。
 -- v2 和 v3 共用这一份,区别只在 picks 怎么来、sparse 怎么排。
 local function make_build(base, sparse, mirror, body_updater)
-    local baseline = Utils.all_enabled_preset(body_updater)
+    local matched = type(body_updater) == "table" and body_updater.match_baseline
+    local baseline = matched or Utils.all_enabled_preset(body_updater)
     local usable_cache = {}
     local function usable_of(name)
         if not name or not (base.presets or {})[name] then return {} end
@@ -373,6 +374,7 @@ local function make_build(base, sparse, mirror, body_updater)
         local resolved, owner = {}, {}
         local function write(slot, mat, val, key)
             if val == nil then return end
+            if matched and (not matched[slot] or matched[slot].materials[mat] == nil) then return end
             resolved[slot] = resolved[slot] or { materials = {} }
             resolved[slot].materials[mat] = val
             owner[slot] = owner[slot] or {}
@@ -393,7 +395,7 @@ local function make_build(base, sparse, mirror, body_updater)
         local usable = usable_of(base_name)
         if base_name and (base.presets or {})[base_name] then
             for slot, data in pairs(base.presets[base_name]) do
-                if usable[slot] and type(data) == "table" then
+                if (matched or usable[slot]) and type(data) == "table" then
                     for m, v in pairs(data.materials or {}) do write(slot, m, v, "base") end
                 end
             end
@@ -483,6 +485,9 @@ end
 local function reuse_key(config, picks, sparse, body_updater)
     local live, slots = Utils.live_material_names(body_updater)
     local parts = { tostring(epoch), tostring(config.armor_mirrors_body), tostring(picks.base) }
+    if type(body_updater) == "table" and body_updater.match_baseline then
+        parts[#parts+1] = tostring(body_updater.match_baseline)
+    end
     for _, slot in ipairs(slots) do parts[#parts + 1] = slot .. "=" .. tostring(live[slot]) end
     for _, layer in ipairs(sparse) do parts[#parts + 1] = tostring(picks[layer.key]) end
     return table.concat(parts, "|")

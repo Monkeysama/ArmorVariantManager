@@ -193,7 +193,10 @@ function Main.start(ctx)
     -- 解析结果要缓存:每次都 json.load_file 探一遍文件存不存在太贵(每帧、每目标)。
     -- 只在写配置/迁移之后失效 —— 那时候文件集合才可能变。
     local resolved_key_cache = {}
-    local function invalidate_key_cache() resolved_key_cache = {} end
+    local function invalidate_key_cache()
+        resolved_key_cache = {}
+        if ctx.config_match then ctx.config_match.invalidate() end
+    end
 
 
     -- 见过哪些角色。json API 没有目录枚举,所以"有哪些配置存在"必须自己记。
@@ -653,19 +656,15 @@ function Main.start(ctx)
         end
     end
 
-    -- 返回这个目标该用哪个配置键;nil = 没有可用配置(不受管)。
-    -- 第二个返回值说明是怎么定下来的,给面板显示用。
+    if ctx.config_match then
+        ctx.config_match = ctx.config_match.new(config_dir, global_config, function(key)
+            return loaded_configs[cfg_key(key)] or json.load_file(get_config_path(key))
+        end)
+    end
+
+    -- 返回配置键及匹配方式。nil 表示没有可用配置。
     local function resolve_config_key(target)
-        if profile.name == "Onimusha" and target.borrowed then
-            -- A preview must not initialize a partial default or shadow a later gameplay capture.
-            local key = target.config_key
-            if not loaded_configs[cfg_key(key)] then
-                if resolved_key_cache[key] == nil then
-                    resolved_key_cache[key] = json.load_file(get_config_path(key)) ~= nil
-                end
-                if not resolved_key_cache[key] then return nil, "none" end
-            end
-        end
+        if ctx.config_match then return ctx.config_match.resolve(target) end
         if profile.name ~= "RE4" then return target.config_key, "character" end
         local char = target.ident and target.ident.character
         local kid = target.kind_id
@@ -1549,6 +1548,7 @@ function Main.start(ctx)
 
         -- 一:mesh 实例被换掉 —— 之前写的开关必然全丢,无条件重新应用。每帧四次指针比较,很便宜。
         local identity = Utils.get_mesh_identity(source)
+        if ctx.config_match then identity = identity .. "|" .. kind_id end
         local mesh_swapped = (last_mesh_identity[target.id] ~= identity)
         if mesh_swapped and last_mesh_identity[target.id] ~= nil and Targets.on_mesh_swapped then Targets.on_mesh_swapped(target) end
         last_mesh_identity[target.id] = identity
@@ -1776,9 +1776,15 @@ function Main.start(ctx)
     -- RE9 的鉴赏和过场实例会随切换反复销毁。只释放实例状态,保留按服装共用的配置。
     function Main.release_missing_re9_targets(targets)
         if Main.previous_re9_targets == targets then return end
+        local previous = Main.previous_re9_targets
         Main.previous_re9_targets = targets
         local live = {}
         for _, target in ipairs(targets) do live[target.id] = true end
+        if ctx.config_match then
+            for _, t in ipairs(previous or {}) do
+                if not live[t.id] then ctx.config_match.forget(t.id) end
+            end
+        end
         for id in pairs(last_mesh_identity) do
             if not live[id] then
                 local ds = dissolve_state[id]
