@@ -1,10 +1,11 @@
 -- 过场按 SKS 的方式从 Motion 找武藏部件的父节点。扫描间只保留本段的候选对象。
 local Scene = { generation = 0 }
 local roots, remaining, last_error = nil, 0
+local batch, scene_id
 local function release()
     if not roots then return end
     Scene.generation = Scene.generation + 1
-    roots, remaining = nil, 0
+    roots, remaining, batch, scene_id = nil, 0, nil, nil
 end
 Scene.release = release
 
@@ -29,7 +30,8 @@ if re and re.on_script_reset then re.on_script_reset(release) end
 
 local function discover(scene)
     local motions = scene:call("findComponents(System.Type)", sdk.typeof("via.motion.Motion"))
-    if not motions then return end
+    if not motions then roots = {}; return end
+    local found = {}
     local mesh_type = sdk.typeof("via.render.Mesh")
     local seen = {}
     local function inspect(i)
@@ -48,22 +50,42 @@ local function discover(scene)
         local id = parent:get_address()
         if seen[id] then return end
         seen[id] = true
-        roots[#roots+1] = parent:call("get_GameObject")
+        local object = parent:call("get_GameObject")
+        found[#found+1] = object
+        -- 新发现的副本立即可用。旧快照等这轮分批检查完成再替换。
+        roots[#roots+1] = object
     end
-    for i = 0, (motions:call("get_Length") or 0) - 1 do
-        local ok, err = pcall(inspect, i)
+    batch = {inspect=inspect, found=found, index=0, count=motions:call("get_Length") or 0}
+end
+
+local function advance()
+    local work = batch
+    -- 快照枚举有硬上限，每八项检查一次软预算；小场景仍能当帧完成。
+    local stop = math.min(work.index + 32, work.count)
+    local started = os.clock()
+    while work.index < stop do
+        local ok, err = pcall(work.inspect, work.index)
         if not ok then report(err) end
+        work.index = work.index + 1
+        if work.index % 8 == 0 and os.clock() - started >= 0.0005 then break end
+    end
+    if work.index >= work.count then
+        roots, batch = work.found, nil
+        remaining = 30
     end
 end
 
 function Scene.collect(scene, add)
     if not scene then release(); return end
-    if remaining <= 0 then
-        roots = {}
+    local id = scene:get_address()
+    if scene_id ~= id then release(); scene_id = id end
+    if not batch and remaining <= 0 then
+        roots = roots or {}
         local ok, err = pcall(discover, scene)
         if not ok then report(err) end
-        remaining = 30
+        if not batch then remaining = 30 end
     end
+    if batch then advance() end
     remaining = remaining - 1
     for i = #roots, 1, -1 do
         local ok, valid = pcall(function()

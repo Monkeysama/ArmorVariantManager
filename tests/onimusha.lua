@@ -252,3 +252,42 @@ assert(reports[2]:find("render/frame=2.000",1,true))
 assert(reports[3]:find("panelOpen=true targets=2",1,true) and reports[3]:find("targets=9.000",1,true))
 assert(reports[4]:find("max=1.000 open=0",1,true))
 print("PASS: bounded performance windows, peak sections, panel and render separation")
+
+-- 保持身体组件时换资源应立即重建；附属部件最迟五帧复核。
+targets.request_scan()
+hooks["onDestroy()"]()
+local stable = frame()
+assert(frame() == stable and frame() == stable, "stable player reuses the target list")
+local oldHair = hair.get_GameObject["getComponent(System.Type)"]
+local _, newHair = part("Hair", "ch001_01_20.mesh")
+hair.get_GameObject["getComponent(System.Type)"] = newHair
+for i=1,5 do frame() end
+assert(targets.collect()[1].source.hair == newHair)
+newHair.get_MeshReady = false
+assert(not frame()[1].source.hair)
+hair.get_GameObject["getComponent(System.Type)"] = oldHair
+hooks["requestChangeModel(app.PlayerPartsDef.PARTS_TYPE, System.Int32)"]()
+assert(frame()[1].source.hair == oldHair)
+mesh.getMesh.get_ResourcePath = "Model/ch001_07_00.mesh"
+assert(frame()[1].kind_id == "ch001_07_00")
+
+demo.get_IsBusy = true
+roots.Pl000_00 = nil
+motions = {}
+for i=1,96 do motions[i] = obj({}) end
+motions[97] = motion(loneRoot, lone)
+local inspected = 0
+array["GetValue(System.Int32)"] = function(i) inspected=inspected+1; return motions[i+1] end
+assert(#frame() == 0 and inspected > 0 and inspected <= 32)
+for i=1,13 do
+    local before = inspected
+    frame()
+    assert(inspected - before <= 32)
+end
+assert(inspected == 97 and #targets.collect() == 1)
+hooks["onPlayStartTimeline(System.Int32)"]()
+assert(#frame() == 0)
+motions = {}
+hooks["requestSkip"]()
+assert(#frame() == 0, "cancel unfinished Motion scan on skip")
+print("PASS: cached player, invalidation and bounded cutscene batches")

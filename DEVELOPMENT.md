@@ -154,7 +154,7 @@ lua tests/entrypoint.lua path/to/unpacked/reframework/autorun
 
 REFramework 标识为 `onimusha_wots`。武藏由 `PlayerManager.getControllingPlayer` 定位，玩家、装备预览和过场共用 `reframework/data/ArmorVariantManagerOnimusha/Musashi.json`。首次缺少角色文件时按 `Musashi_ch001_00_00`、`Musashi_ch001_01_00`、当前身体编号、其他已知套装的顺序复制第一份可用旧配置，保留所有旧文件，不合并同名预设。无配置时只有玩家本体能采集初始造型。
 
-不同服装用整套造型预设管理，沿用 RE4 的逐部位材质匹配阈值与全启用基线。人形和鬼形分槽记录，游戏仍控制整件部件的显示。装备菜单查找 `Player_UI`，过场播放时查找 `Pl000_00` 并从场景 Motion 组件补查武藏副本，加载期间暂停。实例按角色用途、模型、对象和过场分段独立记录运行状态。
+不同服装用整套造型预设管理，沿用 RE4 的逐部位材质匹配阈值与全启用基线。人形和鬼形分槽记录，游戏仍控制整件部件的显示。装备菜单查找 `Player_UI`，过场播放时查找 `Pl000_00` 并从场景 Motion 组件补查武藏副本，加载期间暂停。实例按角色用途、模型、对象和过场分段独立记录运行状态。稳定单玩家每帧检查根节点、身体路径、部件有效性与就绪状态，最多五帧重建一次部件列表。预览事件主动失效缓存。过场每批最多检查 32 个 Motion，每 8 项检查 0.5 ms 软预算，完成后隔 30 帧补查，切段和退出丢弃未完成快照。
 
 离线入口为 `tests/onimusha.lua`、`tests/onimusha_morph.lua` 和 `tests/re4_mdf2.lua`。原生溶解在 BeginRendering 前按材质写入临时进度，EndRendering 后只恢复仍等于本次写入值的参数。实机需验证换装、鬼化与还原、切场景、显隐回滚和面板操作，REFF 宿主的游戏标识为 `ONIMUSHA_WOTS`。
 

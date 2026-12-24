@@ -7,6 +7,12 @@ local slots = { Body="body", Head="head", Hair="hair", Cloak="cloak", Gauntlet="
 Targets.order = {"body", "head", "hair", "cloak", "gauntlet", "amulet", "oni_body", "oni_head", "oni_hair"}
 
 local mesh_type, cached, last_error
+local stable
+local function invalidate()
+    stable, cached = nil, nil
+end
+Targets.request_scan = invalidate
+if re and re.on_script_reset then re.on_script_reset(invalidate) end
 local function player()
     local manager = sdk.get_managed_singleton("app.PlayerManager")
     if not manager or not manager:call("isPlayerReady(System.Boolean)", false) then return end
@@ -38,7 +44,7 @@ local function build(root, context, role, seen, result)
             local name = go and go:call("get_Name")
             local slot = slots[name]
             if not slot and role == "event" and name then slot = event_slot(name) end
-            if slot then
+            if slot and go:call("get_Valid") then
                 local mesh = go:call("getComponent(System.Type)", mesh_type)
                 if mesh and mesh:call("get_MeshReady") then
                     local resource = mesh:call("getMesh")
@@ -49,7 +55,8 @@ local function build(root, context, role, seen, result)
                         if not seen[address] and (role ~= "event" or path:match("ch001_%d+_%d+")) then
                             local index = 1
                             while sets[index] and sets[index].source[slot] do index = index + 1 end
-                            sets[index] = sets[index] or {source={}, paths={}}
+                            sets[index] = sets[index] or {source={}, paths={}, objects={}}
+                            sets[index].objects[mesh] = go
                             sets[index].source[slot], sets[index].paths[slot] = mesh, path
                         end
                     end
@@ -74,6 +81,10 @@ local function build(root, context, role, seen, result)
                 end
             end
             source.resource_identity = table.concat(identity, "|")
+            if role == "player" and index == 1 then
+                stable = {root=root:get_address(), context=context:get_address(), left=4,
+                    objects=set.objects, result=result, body=paths.body}
+            end
             local model = body and "Musashi_" .. body
             local id = role .. ":" .. (model or "partial") .. ":" .. (role == "player" and context or root):get_address()
             if role == "event" then id = id .. ":segment" .. EventScene.generation end
@@ -91,8 +102,16 @@ local menu, retry = false, 0
 local ui = sdk.find_type_definition("app.PlayerUICharacter")
 if ui and sdk.hook then
     local create, destroy = ui:get_method("onCreateModel()"), ui:get_method("onDestroy()")
-    if create then sdk.hook(create, nil, function(ret) menu, cached = true, nil; return ret end) end
-    if destroy then sdk.hook(destroy, function() menu, retry, cached = false, 30, nil end, nil) end
+    if create then sdk.hook(create, nil, function(ret) invalidate(); menu = true; return ret end) end
+    for _, name in ipairs({"requestChangeModel(System.Collections.Generic.List`1<app.PlayerPartsDef.cChangeArgument>)",
+        "requestChangeModel(app.PlayerPartsDef.PARTS_TYPE, System.Int32)"}) do
+        local ok, err = pcall(function()
+            local method = ui:get_method(name)
+            if method then sdk.hook(method, invalidate, nil) end
+        end)
+        if not ok then log.warn("[AVM Onimusha] " .. name .. ": " .. tostring(err)) end
+    end
+    if destroy then sdk.hook(destroy, function() invalidate(); menu, retry = false, 30 end, nil) end
 end
 
 local function current_scene()
@@ -105,10 +124,25 @@ local function copy(scene, name)
     if go and go:call("get_Valid") then return go:call("get_Transform") end
 end
 
+-- 缓存只用于稳定的单玩家。每帧核对玩家、组件有效性和身体资源；
+-- 每五帧重新遍历一次，覆盖原节点换组件、附属部件同址换资源和迟到的子节点。
+local function reusable(root, context)
+    if not stable or stable.left <= 0 or not root or root:get_address() ~= stable.root
+        or context:get_address() ~= stable.context then return false end
+    for mesh, go in pairs(stable.objects) do
+        if not go:call("get_Valid") or not mesh:call("get_MeshReady") then return false end
+    end
+    local body = stable.result[1].source.body
+    local res = body:call("getMesh")
+    local path = res and res:call("get_ResourcePath")
+    return path and path:lower():gsub("\\", "/") == stable.body
+end
+
 local function scan(add)
     local demo = sdk.get_managed_singleton("app.DemoMediator")
-    if demo and demo:call("get_IsBusyLoad") then EventScene.release(); return end
+    if demo and demo:call("get_IsBusyLoad") then stable = nil; EventScene.release(); return end
     if demo and demo:call("get_IsBusy") then
+        stable = nil
         local scene = current_scene()
         local ok, err = pcall(function() add(copy(scene, "Pl000_00"), nil, "event") end)
         if not ok then log.warn("[AVM Onimusha] Pl000_00: " .. tostring(err)) end
@@ -117,14 +151,23 @@ local function scan(add)
     end
     EventScene.release()
     local root, context = player()
-    add(root, context, "player")
     retry = retry - 1
+    if stable and not menu and retry > 0 then
+        local ok, valid = pcall(reusable, root, context)
+        if ok and valid then
+            stable.left = stable.left - 1
+            return stable.result
+        end
+    end
+    stable = nil
+    add(root, context, "player")
     if sdk.get_native_singleton and (menu or retry <= 0) then
         retry = 30
         local preview = copy(current_scene(), "Player_UI")
         menu = preview ~= nil
         add(preview, context, "menu")
     end
+    if menu then stable = nil end
 end
 
 function Targets.set_borrow_resolver() end
@@ -133,12 +176,14 @@ function Targets.collect()
     if cached then return cached end
     local result, seen = {}, {}
     local visited = {}
-    local ok, err = pcall(scan, function(root, context, role)
+    local ok, value = pcall(scan, function(root, context, role)
         if not root or visited[root:get_address()] then return end
         visited[root:get_address()] = true
         build(root, context, role, seen, result)
     end)
-    local message = not ok and tostring(err) or nil
+    if ok and value then cached = value; return value end
+    if not ok then stable = nil end
+    local message = not ok and tostring(value) or nil
     if message and message ~= last_error then log.error("[AVM Onimusha] " .. message) end
     last_error = message
     Targets.sync_dissolve(seen)
@@ -150,6 +195,7 @@ function Targets.collect()
             if mesh then Visibility.add(mesh, seen[mesh:get_address()]) end
         end
     end
+    if #result ~= 1 then stable = nil end
     cached = result
     return cached
 end
