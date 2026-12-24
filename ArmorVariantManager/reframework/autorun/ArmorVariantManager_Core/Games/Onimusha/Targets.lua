@@ -1,6 +1,7 @@
 -- Keep both forms in one outfit, never override the game's DrawSelf.
 local Visibility = require("ArmorVariantManager_Core.Games.RE4.Viscon")
 local EventScene = require("ArmorVariantManager_Core.Games.Onimusha.EventScene")
+local Direct = require("ArmorVariantManager_Core.Games.Onimusha.Direct")
 local Targets = {}
 local slots = { Body="body", Head="head", Hair="hair", Cloak="cloak", Gauntlet="gauntlet",
     Amulet="amulet", OniBody="oni_body", OniHead="oni_head", OniHair="oni_hair" }
@@ -8,20 +9,20 @@ Targets.order = {"body", "head", "hair", "cloak", "gauntlet", "amulet", "oni_bod
 
 local mesh_type, cached, last_error
 local stable
+local checks = {}
 local function invalidate()
-    stable, cached = nil, nil
+    stable, cached, checks = nil, nil, {}
 end
 Targets.request_scan = invalidate
 if re and re.on_script_reset then re.on_script_reset(invalidate) end
-local function player()
-    local manager = sdk.get_managed_singleton("app.PlayerManager")
+local function player(manager)
     if not manager or not manager:call("isPlayerReady(System.Boolean)", false) then return end
     local info = manager:call("getControllingPlayer")
     if not info or not info:call("get_Valid") or not info:call("get_CharacterValid") then return end
     local context, object = info:call("get_Context"), info:call("get_Object")
     local root = object and object:call("get_Transform")
     if not context or not root then return end
-    return root, context
+    return root, context, info
 end
 
 -- Event nodes use resource names instead of gameplay slot names.
@@ -34,44 +35,72 @@ local function event_slot(name)
     return slot
 end
 
-local function build(root, context, role, seen, result)
+local function build(root, context, role, seen, result, owner, route)
     mesh_type = mesh_type or assert(sdk.typeof("via.render.Mesh"))
-    local sets = {}
+    local sets, pending, count = {}, {}, 0
+    local function put(slot, mesh, go)
+        if not go or not go:call("get_Valid") or not mesh or not mesh:call("get_MeshReady") then return end
+        local address = mesh:get_address()
+        if seen[address] or pending[address] then return true end
+        local resource = mesh:call("getMesh")
+        local path = resource and resource:call("get_ResourcePath")
+        if type(path) ~= "string" or path == "" then return end
+        path = path:lower():gsub("\\", "/")
+        local name = path:match("ch001_%d+_%d+")
+        if role == "event" and not name then return end
+        slot = slot or (name and event_slot(name))
+        if not slot then return end
+        local index = 1
+        while sets[index] and sets[index].source[slot] do index = index + 1 end
+        sets[index] = sets[index] or {source={}, paths={}, objects={}}
+        sets[index].objects[mesh] = go
+        sets[index].source[slot], sets[index].paths[slot] = mesh, path
+        pending[address], count = true, count + 1
+        return true
+    end
     local function children(parent, nested)
         local tr = parent:call("get_Child")
         while tr do
             local go = tr:call("get_GameObject")
-            local name = go and go:call("get_Name")
+            local name = go and go:call("get_Valid") and go:call("get_Name")
             local slot = slots[name]
             if not slot and role == "event" and name then slot = event_slot(name) end
-            if slot and go:call("get_Valid") then
-                local mesh = go:call("getComponent(System.Type)", mesh_type)
-                if mesh and mesh:call("get_MeshReady") then
-                    local resource = mesh:call("getMesh")
-                    local path = resource and resource:call("get_ResourcePath")
-                    if type(path) == "string" and path ~= "" then
-                        path = path:lower():gsub("\\", "/")
-                        local address = mesh:get_address()
-                        if not seen[address] and (role ~= "event" or path:match("ch001_%d+_%d+")) then
-                            local index = 1
-                            while sets[index] and sets[index].source[slot] do index = index + 1 end
-                            sets[index] = sets[index] or {source={}, paths={}, objects={}}
-                            sets[index].objects[mesh] = go
-                            sets[index].source[slot], sets[index].paths[slot] = mesh, path
-                        end
-                    end
-                end
+            if slot then
+                put(slot, go:call("getComponent(System.Type)", mesh_type), go)
                 if not nested then children(tr, true) end
             end
             tr = tr:call("get_Next")
         end
     end
-    children(root, false)
+    local complete = owner and Direct.try(role, role == "event" and Direct.settings or Direct.parts, owner, put)
+    local first = sets[1] and sets[1].source
+    local walk = not complete or not first or not first.body or not first.head or not first.hair
+    -- 首次和定期对照可选部件。只挂在子节点的部件后续也需合并。
+    local check
+    if not walk and role ~= "event" then
+        local key = root:get_address()
+        check = checks[role]
+        if not check or check.key ~= key then
+            check = {key=key, left=0}
+            checks[role] = check
+        end
+        check.left = check.left - 1
+        walk = check.left <= 0 or check.extra
+    end
+    if walk then
+        local before = count
+        children(root, false)
+        if check then check.left, check.extra = 6, count > before end
+        if before == 0 then route = "tree"
+        elseif count > before then route = route .. "+tree" end
+    end
+    local full = false
     for index, set in ipairs(sets) do
         local source, paths = set.source, set.paths
         local path = paths.body
         local body = path and (path:match("(ch001_%d+_%d+)%.mesh") or path:match("(ch001_%d+_%d+)_event%.mesh"))
         -- 单独出场的头和鬼化模型没有普通身体编号，共用角色配置，不能据此创建配置。
+        if body and (role ~= "event" or (source.head and source.hair)) then full = true end
         if body or (role == "event" and (source.head or source.oni_head or source.oni_body)) then
             local identity = {}
             for _, slot in ipairs(Targets.order) do
@@ -91,10 +120,11 @@ local function build(root, context, role, seen, result)
             if index > 1 then id = id .. ":" .. index end
             result[#result+1] = {id=id, kind_id=body, is_puppet=role ~= "player", borrowed=role ~= "player",
                 label=role == "player" and "Musashi" or (role == "menu" and "Player_UI" or "Musashi (event)"),
-                config_key="Musashi", context=context, source=source,
+                config_key="Musashi", context=context, source=source, route=route,
                 ident={character="Musashi", head_mesh=paths.head and "musashi"}}
         end
     end
+    return full
 end
 
 -- The periodic check also covers script reloads in an open menu.
@@ -140,17 +170,17 @@ end
 
 local function scan(add)
     local demo = sdk.get_managed_singleton("app.DemoMediator")
-    if demo and demo:call("get_IsBusyLoad") then stable = nil; EventScene.release(); return end
+    if demo and demo:call("get_IsBusyLoad") then invalidate(); EventScene.release(); return end
     if demo and demo:call("get_IsBusy") then
-        stable = nil
+        if stable or next(checks) then invalidate() end
         local scene = current_scene()
-        local ok, err = pcall(function() add(copy(scene, "Pl000_00"), nil, "event") end)
-        if not ok then log.warn("[AVM Onimusha] Pl000_00: " .. tostring(err)) end
-        EventScene.collect(scene, add)
+        EventScene.collect(scene, add, demo, copy)
         return
     end
     EventScene.release()
-    local root, context = player()
+    local manager = sdk.get_managed_singleton("app.PlayerManager")
+    local root, context, info = player(manager)
+    if not root then checks.player = nil end
     retry = retry - 1
     if stable and not menu and retry > 0 then
         local ok, valid = pcall(reusable, root, context)
@@ -160,12 +190,16 @@ local function scan(add)
         end
     end
     stable = nil
-    add(root, context, "player")
+    add(root, context, "player", info and Direct.try("supporter", Direct.player, info), "parts")
     if sdk.get_native_singleton and (menu or retry <= 0) then
         retry = 30
-        local preview = copy(current_scene(), "Player_UI")
+        local preview, owner = Direct.try("preview", Direct.menu, manager)
+        if not preview or not add(preview, context, "menu", owner, "ui") then
+            preview = copy(current_scene(), "Player_UI")
+            add(preview, context, "menu")
+        end
         menu = preview ~= nil
-        add(preview, context, "menu")
+        if not menu then checks.menu = nil end
     end
     if menu then stable = nil end
 end
@@ -176,10 +210,16 @@ function Targets.collect()
     if cached then return cached end
     local result, seen = {}, {}
     local visited = {}
-    local ok, value = pcall(scan, function(root, context, role)
-        if not root or visited[root:get_address()] then return end
-        visited[root:get_address()] = true
-        build(root, context, role, seen, result)
+    local ok, value = pcall(scan, function(root, context, role, owner, route)
+        if not root then return false end
+        local key = root:get_address()
+        if visited[key] ~= nil then return visited[key] end
+        if role == "player" then
+            visited[key] = build(root, context, role, seen, result, owner, route)
+        else
+            visited[key] = Direct.try(role .. " root", build, root, context, role, seen, result, owner, route) or false
+        end
+        return visited[key]
     end)
     if ok and value then cached = value; return value end
     if not ok then stable = nil end

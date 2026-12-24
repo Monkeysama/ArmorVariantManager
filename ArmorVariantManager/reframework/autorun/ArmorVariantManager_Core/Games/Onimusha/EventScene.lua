@@ -1,9 +1,11 @@
 -- 过场按 SKS 的方式从 Motion 找武藏部件的父节点。扫描间只保留本段的候选对象。
+local Direct = require("ArmorVariantManager_Core.Games.Onimusha.Direct")
 local Scene = { generation = 0 }
 local roots, remaining, last_error = nil, 0
-local batch, scene_id
+local batch, scene_id, actors, retry
 local function release()
-    if not roots then return end
+    if not scene_id then return end
+    actors, retry = nil, nil
     Scene.generation = Scene.generation + 1
     roots, remaining, batch, scene_id = nil, 0, nil, nil
 end
@@ -75,10 +77,27 @@ local function advance()
     end
 end
 
-function Scene.collect(scene, add)
+function Scene.collect(scene, add, demo, copy)
     if not scene then release(); return end
     local id = scene:get_address()
     if scene_id ~= id then release(); scene_id = id end
+    local bound = Direct.try("timeline", Direct.timeline, demo, add)
+    if bound then
+        actors, retry = nil, nil
+    else
+        if not retry or retry <= 0 then
+            actors = Direct.try("actor search", Direct.components, scene) or {}
+            retry = 30
+        end
+        retry = retry - 1
+        bound = Direct.try("actor meshes", Direct.visit_components, actors, add)
+    end
+    if bound then
+        roots, remaining, batch = nil, 0, nil
+        return
+    end
+    local ok, err = pcall(function() add(copy(scene, "Pl000_00"), nil, "event") end)
+    if not ok then report(err) end
     if not batch and remaining <= 0 then
         roots = roots or {}
         local ok, err = pcall(discover, scene)

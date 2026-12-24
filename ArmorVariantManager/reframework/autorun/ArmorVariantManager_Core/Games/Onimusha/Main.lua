@@ -8,7 +8,7 @@ local function diagnostics(targets)
             local mesh = t.source.body or t.source.head or t.source.oni_body or t.source.oni_head
             local count = mesh:call("get_MaterialNum")
             local row = t.id .. " materials=" .. tostring(count)
-            row = row .. " config=" .. t.config_key
+            row = row .. " config=" .. t.config_key .. " route=" .. t.route
             if count > 0 then
                 row = row .. " first=" .. tostring(mesh:call("getMaterialName", 0))
                     .. "/" .. tostring(mesh:call("getMaterialsEnable", 0))

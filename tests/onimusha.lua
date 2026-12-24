@@ -46,6 +46,7 @@ local array = obj({get_Length=function() return #motions end,
 local demo = obj({get_IsBusy=false, get_IsBusyLoad=false})
 local scene = obj({["findGameObject(System.String)"]=function(name) return roots[name] end})
 scene["findComponents(System.Type)"] = function(kind)
+    if kind == "app.CharacterTimelineEventActorPlayer" then return end
     assert(kind == "via.motion.Motion")
     scans = scans + 1
     return array
@@ -56,7 +57,12 @@ sdk.get_managed_singleton = function(name)
     if name == "app.PlayerManager" then return manager end
     if name == "app.DemoMediator" then return demo end
 end
+local enumType = "app.cPlayerGameObjectSupporter.PLAYER_GAME_OBJECT"
 sdk.find_type_definition = function(name)
+    if name == enumType then
+        local ids = {BODY=0, HEAD=4, HAIR=2, BODY_ONI_CHANGE=7}
+        return {get_field=function(_, k) return {get_data=function() return ids[k] end} end}
+    end
     if name == "app.PlayerUICharacter" or name == "app.DemoMediator" then return {get_method=function(_, key) return key end} end
 end
 sdk.hook = function(name, pre, post) hooks[name] = pre or post end
@@ -305,3 +311,73 @@ utils.slot_state_drifted = original
 assert(not mesh.getMaterialsEnable and reads[mesh] == 1 and reads[oldHair] == 1,
     "staggered checks cover every slot once in 30 frames and restore drift")
 print("PASS: staggered slot recovery")
+
+
+local function setting(m) return obj({get_Mesh=m}) end
+local function owner(map)
+    return obj({["getGameObjectData(" .. enumType .. ")"]=function(id)
+        return map[id] and obj({get_MeshSetting=setting(map[id])})
+    end})
+end
+local function list(values)
+    return obj({get_Count=#values, get_Item=function(i) return values[i+1] end})
+end
+local function fields(values)
+    local result = obj({})
+    result.get_field = function(_, k) return values[k] end
+    return result
+end
+local function collect()
+    targets.tick()
+    return targets.collect()
+end
+local data = {[0]=mesh, [4]=head.get_GameObject["getComponent(System.Type)"], [2]=oldHair,
+    [7]=oni.get_GameObject["getComponent(System.Type)"]}
+info.get_CharacterEntity = obj({get_GameObjectSupporter=owner(data)})
+targets.request_scan()
+local direct = collect()
+assert(#direct == 1 and direct[1].source.oni_body == data[7] and direct[1].source.hair == oldHair)
+local root = info.get_Object.get_Transform
+root.get_Child = function() error("unexpected tree walk") end
+for i=1,5 do direct = collect() end
+assert(direct[1].route == "parts" and direct[1].source.body == mesh)
+root.get_Child, data[2] = body, nil
+targets.request_scan()
+assert(collect()[1].source.hair == oldHair, "missing parts use tree")
+info.get_CharacterEntity = function() error("destroyed") end
+targets.request_scan()
+assert(collect()[1].route == "tree")
+local uiOwner = owner({[0]=pm})
+uiOwner.get_GameObject = actor(nil)
+manager.getControllingPlayerCharacterUI = uiOwner
+hooks["onCreateModel()"]()
+assert(collect()[2].source.body == pm, "preview without Player_UI")
+hooks["onDestroy()"]()
+manager.getControllingPlayerCharacterUI = nil
+local puppet = actor(nil)
+local component = fields({_MeshSettingList=list({setting(em),setting(data[4]),setting(oldHair),setting(em)})})
+component.get_GameObject = puppet
+puppet["getComponent(System.Type)"] = function(kind)
+    if kind == "app.CharacterTimelineEventActorPlayer" then return component end
+end
+local controller = fields({ActorObjList=list({actor(nil),puppet,puppet})})
+demo.get_CurrentPlayWork = obj({get_AppConditionController=controller})
+demo.get_IsBusy = true
+local count = scans
+local timeline = collect()
+assert(#timeline == 1 and timeline[1].source.body == em and timeline[1].route == "timeline")
+assert(scans == count and not timeline[1].context)
+demo.get_CurrentPlayWork = nil
+local find, searches = scene["findComponents(System.Type)"], 0
+scene["findComponents(System.Type)"] = function(kind)
+    if kind == "via.motion.Motion" then return find(kind) end
+    searches = searches+1
+    return {get_elements=function() return {component} end}
+end
+assert(collect()[1].route == "actor" and collect()[1].source.head == data[4])
+assert(scans == count and searches == 1)
+puppet.get_Valid = false
+roots.Pl000_00 = actor(event)
+assert(collect()[1].route == "tree" and scans == count+1)
+assert(#errors == 0, table.concat(errors, "\n"))
+print("PASS: direct player, menu, timeline and actor discovery with partial and stale fallback")
