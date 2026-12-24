@@ -381,3 +381,67 @@ roots.Pl000_00 = actor(event)
 assert(collect()[1].route == "tree" and scans == count+1)
 assert(#errors == 0, table.concat(errors, "\n"))
 print("PASS: direct player, menu, timeline and actor discovery with partial and stale fallback")
+
+-- 文件索引只在初始化访问磁盘。运行时只有不规则资源名才需要查 MDF2 / TEX。
+local index = require(base .. "Onimusha.LooseIndex")
+local mdf = require(base .. "RE4.Mdf2")
+local originalOpen, originalPaths = io.open, mdf.texture_paths
+local globs, opens, textureReads = 0, 0, 0
+fs = {glob=function(_, dir)
+    assert(dir == "$natives")
+    globs = globs+1
+    return {[[STM\ART\ch001_03_00_alt.mesh.260209350]], "STM/art/ch001_01_00_event_00.mdf2.51",
+        "STM/art/ch001_00_20.mdf2.51", "STM/art/ch001_09_00.mdf2.51", "STM/art/ch004_00_00.mdf2.51",
+        "STM/streaming/art/shared.tex.251111100", "STM/art/unique.tex.251111100", "STM/art/only.tex.251111100"}
+end}
+io.open = function(file, mode)
+    assert(file:find("$natives/STM/art/",1,true)==1 and mode=="rb")
+    opens=opens+1
+    return {read=function() return file end, close=noop}
+end
+mdf.texture_paths = function(file)
+    if file:find("09_00") then error("bad mdf") end
+    if file:find("ch001_01_00") then return {"ART/shared.tex","art/unique.tex"} end
+    return {"art/shared.tex"}
+end
+index.init(true)
+io.open, mdf.texture_paths = originalOpen, originalPaths
+assert(globs==1 and opens==3 and not index.node("ch004_00_00"))
+assert(index.node("CH001_03_00_ALT") == "ch001_03_00")
+local unknown, um = part("Body","costumes/musashi.mesh")
+um.get_Material = obj({get_ResourcePath=[[@Natives\STM\art\ch001_01_00_event_00.mdf2]]})
+demo.get_IsBusy = false
+info.get_CharacterEntity = nil
+root.get_Child = unknown
+targets.request_scan()
+local indexed = collect()[1]
+assert(indexed.kind_id == "ch001_01_00" and indexed.route == "tree+mdf2")
+assert(indexed.config_key == "Musashi" and not indexed.borrowed)
+um.getMesh.get_ResourcePath = "art/ch001_03_00_alt.mesh"
+assert(collect()[1].kind_id == "ch001_03_00")
+um.getMesh.get_ResourcePath = "ch004_00_00.mesh"
+assert(#collect()==0, "unrelated character must never borrow through shared resources")
+um.getMesh.get_ResourcePath = "costumes/custom.mesh"
+um.get_Material = nil
+local tex = obj({get_ResourcePath="art/shared.tex"})
+um.getMaterialTextureNum = 1
+um.getMaterialTexture = function() textureReads=textureReads+1; return tex end
+targets.request_scan()
+assert(#collect()==0 and #collect()==0 and textureReads==1, "shared texture cannot select a costume")
+tex.get_ResourcePath = "art/unique.tex"
+targets.request_scan()
+assert(collect()[1].kind_id == "ch001_01_00")
+assert(not index.resolve(um, "custom.mesh", false), "no texture guessing on arbitrary Motion objects")
+tex.get_ResourcePath = "art/only.tex"
+um.get_Material = obj({get_ResourcePath="art/ch001_05_00.mdf2"})
+targets.request_scan()
+assert(collect()[1].kind_id == "ch001_05_00", "texture-only mod with vanilla MDF2")
+assert(globs == 1 and opens == 3)
+fs.glob = function() error("unsupported") end
+index.init(false)
+assert(not index.node("ch001_03_00_alt"))
+root.get_Child = body
+targets.request_scan()
+assert(collect()[1].source.body == mesh, "no filesystem or packed resources still work")
+assert(#errors==0, table.concat(errors, "\n"))
+print("PASS: loose mesh, event MDF2, unique/shared/standalone textures and packed fallback")

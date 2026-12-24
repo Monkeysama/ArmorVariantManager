@@ -89,6 +89,7 @@ local MAT = {
 }
 local bytes = build(MAT)
 local parsed = Mdf2.parse(bytes)
+assert(Mdf2.texture_paths(bytes)[2] == MAT.textures[2][2])
 local m = assert(Mdf2.find(parsed, "身体_Body"), "UTF-16 material name")
 assert(m.mmtr == MAT.mmtr and m.flags == MAT.flags and m.flags_b == 7 and m.shader_lod == 2 and m.prop_block_size == 80)
 assert(#m.props == 6 and m.props[3].name == "BaseColor" and m.props[3].offset == 16 and m.props[3].count == 4)
@@ -255,6 +256,8 @@ local Oni = require("ArmorVariantManager_Core.Games.RE4.Mdf2")
 MAT.props[6][1] = "VFX_OniMorph_BodyRate"
 local file = build(MAT, true):sub(1, -13)
 local material = Oni.parse(file).materials[1]
+assert(Oni.texture_paths(file)[1] == material.textures[1].path)
+assert(not pcall(Oni.texture_paths, file:sub(1,119)))
 assert(material.flags == MAT.flags and material.shader_lod == MAT.lod and material.mmtr == MAT.mmtr)
 assert(#material.textures == 2 and #material.gpbf == 1 and material.props[6].padding == 12)
 assert(not pcall(Oni.parse, file:sub(1,-2)))

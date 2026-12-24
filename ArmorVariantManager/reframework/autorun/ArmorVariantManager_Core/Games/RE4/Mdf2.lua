@@ -54,8 +54,7 @@ local function u(data, fmt, offset)
     return a
 end
 
--- data:整个文件内容。返回 { version, materials = { [i] = 材质 } };不是 mdf2 / 版本不对时报错
-function Mdf2.parse(data)
+local function layout(data)
     if type(data) ~= "string" or #data < 16 then error("not an mdf2 file") end
     if u(data, "<I4", 0) ~= Mdf2.MAGIC then error("not an mdf2 file") end
     -- 头里的 version 字段固定是 1;mdf2 的格式版本看文件扩展名(RE4 是 .32，RE9 和鬼武者是 .51),插件也是这样认的
@@ -65,6 +64,37 @@ function Mdf2.parse(data)
     local shift = oni and 4 or 0
     local extra = oni and 4 or (mdf51 and 8 or 0)
     if 16 + count * (100 + extra) > #data then error("truncated mdf2 header") end
+    return count, shift, extra
+end
+
+local function texture_table(data, b, shift, extra)
+    local count, offset = u(data, "<i4", b + 20 + shift), u(data, "<I8", b + 60 + extra)
+    if count < 0 or offset < 0 or offset > #data or count > (#data - offset) // 32 then
+        error("invalid mdf2 table bounds")
+    end
+    return count, offset
+end
+
+-- 初始化松散文件索引时只解码贴图路径，不展开参数块和着色器数据。
+function Mdf2.texture_paths(data)
+    local count, shift, extra = layout(data)
+    local paths, seen = {}, {}
+    for m = 0, count - 1 do
+        local n, base = texture_table(data, 16 + m * (100 + extra), shift, extra)
+        for i = 0, n - 1 do
+            local offset = u(data, "<I8", base + i * 32 + 16)
+            if not seen[offset] then
+                paths[#paths+1] = utf16(data, offset)
+                seen[offset] = true
+            end
+        end
+    end
+    return paths
+end
+
+-- data:整个文件内容。返回 { version, materials = { [i] = 材质 } };不是 mdf2 / 版本不对时报错
+function Mdf2.parse(data)
+    local count, shift, extra = layout(data)
     local out = { version = Mdf2.VERSION, materials = {} }
     for m = 0, count - 1 do
         local b = 16 + m * (100 + extra)
@@ -78,9 +108,10 @@ function Mdf2.parse(data)
             shader_lod = u(data, "<i4", b + 48 + shift),
             props = {}, textures = {}, mmtrs = {}, gpbf = {},
         }
-        local prop_count, tex_count = u(data, "<i4", b + 16), u(data, "<i4", b + 20 + shift)
+        local prop_count = u(data, "<i4", b + 16)
+        local tex_count, tex_headers = texture_table(data, b, shift, extra)
         local gpbf_names = u(data, "<i4", b + 24 + shift)
-        local prop_headers, tex_headers = u(data, "<I8", b + 52 + extra), u(data, "<I8", b + 60 + extra)
+        local prop_headers = u(data, "<I8", b + 52 + extra)
         local gpu_buffer, prop_data = u(data, "<I8", b + 68 + extra), u(data, "<I8", b + 76 + extra)
         mat.prop_data = prop_data
         mat.mmtr = utf16(data, u(data, "<I8", b + 84 + extra))
@@ -91,7 +122,6 @@ function Mdf2.parse(data)
             end
         end
         block(prop_headers, prop_count, 24)
-        block(tex_headers, tex_count, 32)
         block(gpu_buffer, gpbf_names, 32)
         -- ONIWOTS may omit the alignment bytes at the end of the last block.
         local stored = oni and u(data, "<I4", b + 20) * 4 or mat.prop_block_size

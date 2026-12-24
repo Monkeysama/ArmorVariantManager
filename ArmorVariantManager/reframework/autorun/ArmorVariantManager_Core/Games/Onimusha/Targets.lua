@@ -1,6 +1,7 @@
 -- Keep both forms in one outfit, never override the game's DrawSelf.
 local Visibility = require("ArmorVariantManager_Core.Games.RE4.Viscon")
 local EventScene = require("ArmorVariantManager_Core.Games.Onimusha.EventScene")
+local Loose = require("ArmorVariantManager_Core.Games.Onimusha.LooseIndex")
 local Direct = require("ArmorVariantManager_Core.Games.Onimusha.Direct")
 local Targets = {}
 local slots = { Body="body", Head="head", Hair="hair", Cloak="cloak", Gauntlet="gauntlet",
@@ -12,6 +13,7 @@ local stable
 local checks = {}
 local function invalidate()
     stable, cached, checks = nil, nil, {}
+    Loose.reset_cache()
 end
 Targets.request_scan = invalidate
 if re and re.on_script_reset then re.on_script_reset(invalidate) end
@@ -35,6 +37,10 @@ local function event_slot(name)
     return slot
 end
 
+local function body_id(path)
+    return path:match("(ch001_%d+_%d+)%.mesh") or path:match("(ch001_%d+_%d+)_event%.mesh")
+end
+
 local function build(root, context, role, seen, result, owner, route)
     mesh_type = mesh_type or assert(sdk.typeof("via.render.Mesh"))
     local sets, pending, count = {}, {}, 0
@@ -46,13 +52,26 @@ local function build(root, context, role, seen, result, owner, route)
         local path = resource and resource:call("get_ResourcePath")
         if type(path) ~= "string" or path == "" then return end
         path = path:lower():gsub("\\", "/")
-        local name = path:match("ch001_%d+_%d+")
+        local matched = Loose.mesh(path)
+        local evidence = matched and "mesh"
+        local name = matched or path:match("ch001_%d+_%d+")
+        local expected = slot or (name and event_slot(name))
+        local standard = expected == "body" and body_id(path)
+        if not matched and (not name or (expected == "body" and not standard)) then
+            matched, evidence = Direct.try("loose resource", Loose.resolve, mesh, path, owner ~= nil or role ~= "event")
+        end
+        if matched and ((name and name ~= matched) or (slot and event_slot(matched) ~= slot)) then
+            matched, evidence = nil, nil
+        end
+        name = name or matched
         if role == "event" and not name then return end
         slot = slot or (name and event_slot(name))
         if not slot then return end
         local index = 1
         while sets[index] and sets[index].source[slot] do index = index + 1 end
         sets[index] = sets[index] or {source={}, paths={}, objects={}}
+        if slot == "body" then sets[index].body_id = matched or standard end
+        if evidence then sets[index].evidence = evidence end
         sets[index].objects[mesh] = go
         sets[index].source[slot], sets[index].paths[slot] = mesh, path
         pending[address], count = true, count + 1
@@ -65,6 +84,10 @@ local function build(root, context, role, seen, result, owner, route)
             local name = go and go:call("get_Valid") and go:call("get_Name")
             local slot = slots[name]
             if not slot and role == "event" and name then slot = event_slot(name) end
+            if not slot and name and role ~= "event" then
+                local id = Loose.node(name)
+                if id then slot = event_slot(id) end
+            end
             if slot then
                 put(slot, go:call("getComponent(System.Type)", mesh_type), go)
                 if not nested then children(tr, true) end
@@ -97,8 +120,7 @@ local function build(root, context, role, seen, result, owner, route)
     local full = false
     for index, set in ipairs(sets) do
         local source, paths = set.source, set.paths
-        local path = paths.body
-        local body = path and (path:match("(ch001_%d+_%d+)%.mesh") or path:match("(ch001_%d+_%d+)_event%.mesh"))
+        local body = set.body_id
         -- 单独出场的头和鬼化模型没有普通身体编号，共用角色配置，不能据此创建配置。
         if body and (role ~= "event" or (source.head and source.hair)) then full = true end
         if body or (role == "event" and (source.head or source.oni_head or source.oni_body)) then
@@ -120,7 +142,7 @@ local function build(root, context, role, seen, result, owner, route)
             if index > 1 then id = id .. ":" .. index end
             result[#result+1] = {id=id, kind_id=body, is_puppet=role ~= "player", borrowed=role ~= "player",
                 label=role == "player" and "Musashi" or (role == "menu" and "Player_UI" or "Musashi (event)"),
-                config_key="Musashi", context=context, source=source, route=route,
+                config_key="Musashi", context=context, source=source, route=route .. (set.evidence and "+" .. set.evidence or ""),
                 ident={character="Musashi", head_mesh=paths.head and "musashi"}}
         end
     end
@@ -205,7 +227,7 @@ local function scan(add)
 end
 
 function Targets.set_borrow_resolver() end
-function Targets.tick() cached = nil end
+function Targets.tick() cached = nil; Loose.tick() end
 function Targets.collect()
     if cached then return cached end
     local result, seen = {}, {}

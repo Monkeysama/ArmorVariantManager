@@ -1,4 +1,5 @@
 -- 过场按 SKS 的方式从 Motion 找武藏部件的父节点。扫描间只保留本段的候选对象。
+local Loose = require("ArmorVariantManager_Core.Games.Onimusha.LooseIndex")
 local Direct = require("ArmorVariantManager_Core.Games.Onimusha.Direct")
 local Scene = { generation = 0 }
 local roots, remaining, last_error = nil, 0
@@ -6,6 +7,7 @@ local batch, scene_id, actors, retry
 local function release()
     if not scene_id then return end
     actors, retry = nil, nil
+    Loose.reset_cache()
     Scene.generation = Scene.generation + 1
     roots, remaining, batch, scene_id = nil, 0, nil, nil
 end
@@ -46,7 +48,9 @@ local function discover(scene)
         local mesh = go:call("getComponent(System.Type)", mesh_type)
         local res = mesh and mesh:call("get_MeshReady") and mesh:call("getMesh")
         local path = res and res:call("get_ResourcePath")
-        if not path or not path:lower():match("ch001_%d+_%d+") then return end
+        if not path then return end
+        path = path:lower()
+        if not path:match("ch001_%d+_%d+") and not Loose.resolve(mesh, path, false) then return end
         local parent = go:call("get_Transform"):call("get_Parent")
         if not parent then return end
         local id = parent:get_address()
