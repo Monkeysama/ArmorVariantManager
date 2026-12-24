@@ -1,5 +1,6 @@
 -- Keep both forms in one outfit, never override the game's DrawSelf.
 local Visibility = require("ArmorVariantManager_Core.Games.RE4.Viscon")
+local EventScene = require("ArmorVariantManager_Core.Games.Onimusha.EventScene")
 local Targets = {}
 local slots = { Body="body", Head="head", Hair="hair", Cloak="cloak", Gauntlet="gauntlet",
     Amulet="amulet", OniBody="oni_body", OniHead="oni_head", OniHair="oni_hair" }
@@ -27,9 +28,9 @@ local function event_slot(name)
     return slot
 end
 
-local function build(root, context, role)
+local function build(root, context, role, seen, result)
     mesh_type = mesh_type or assert(sdk.typeof("via.render.Mesh"))
-    local source, paths, seen = {}, {}, {}
+    local sets = {}
     local function children(parent, nested)
         local tr = parent:call("get_Child")
         while tr do
@@ -43,7 +44,14 @@ local function build(root, context, role)
                     local resource = mesh:call("getMesh")
                     local path = resource and resource:call("get_ResourcePath")
                     if type(path) == "string" and path ~= "" then
-                        source[slot], paths[slot] = mesh, path:lower():gsub("\\", "/")
+                        path = path:lower():gsub("\\", "/")
+                        local address = mesh:get_address()
+                        if not seen[address] and (role ~= "event" or path:match("ch001_%d+_%d+")) then
+                            local index = 1
+                            while sets[index] and sets[index].source[slot] do index = index + 1 end
+                            sets[index] = sets[index] or {source={}, paths={}}
+                            sets[index].source[slot], sets[index].paths[slot] = mesh, path
+                        end
                     end
                 end
                 if not nested then children(tr, true) end
@@ -52,26 +60,33 @@ local function build(root, context, role)
         end
     end
     children(root, false)
-    local path = paths.body
-    local body = path and (path:match("(ch001_%d+_%d+)%.mesh") or path:match("(ch001_%d+_%d+)_event%.mesh"))
-    if not body then return end
-    local identity = {}
-    for _, slot in ipairs(Targets.order) do
-        if source[slot] then
-            seen[source[slot]:get_address()] = paths[slot]
-            identity[#identity + 1] = slot .. "=" .. paths[slot]
+    for index, set in ipairs(sets) do
+        local source, paths = set.source, set.paths
+        local path = paths.body
+        local body = path and (path:match("(ch001_%d+_%d+)%.mesh") or path:match("(ch001_%d+_%d+)_event%.mesh"))
+        -- 单独出场的头和鬼化模型没有普通身体编号，只按材质匹配，不能据此创建配置。
+        if body or (role == "event" and (source.head or source.oni_head or source.oni_body)) then
+            local identity = {}
+            for _, slot in ipairs(Targets.order) do
+                if source[slot] then
+                    seen[source[slot]:get_address()] = paths[slot]
+                    identity[#identity+1] = slot .. "=" .. paths[slot]
+                end
+            end
+            source.resource_identity = table.concat(identity, "|")
+            local key = body and "Musashi_" .. body
+            local id = role .. ":" .. (key or "partial") .. ":" .. (role == "player" and context or root):get_address()
+            if role == "event" then id = id .. ":segment" .. EventScene.generation end
+            if index > 1 then id = id .. ":" .. index end
+            result[#result+1] = {id=id, kind_id=body, is_puppet=role ~= "player", borrowed=role ~= "player",
+                label=role == "player" and "Musashi" or (role == "menu" and "Player_UI" or "Musashi (event)"),
+                config_key=key, context=context, source=source,
+                ident={character="Musashi", head_mesh=paths.head and "musashi"}}
         end
     end
-    source.resource_identity = table.concat(identity, "|")
-    local head = paths.head and "musashi"
-    local key = "Musashi_" .. body
-    return {id=role .. ":" .. key .. ":" .. (role == "player" and context or root):get_address(),
-        kind_id=body, is_puppet=role ~= "player", borrowed=role ~= "player",
-        label=role == "player" and "Musashi" or (role == "menu" and "Player_UI" or "Pl000_00"), config_key=key, context=context, source=source,
-        ident={character="Musashi", head_mesh=head}}, seen
 end
 
--- Look up only named roots. The periodic check also covers script reloads in an open menu.
+-- The periodic check also covers script reloads in an open menu.
 local menu, retry = false, 0
 local ui = sdk.find_type_definition("app.PlayerUICharacter")
 if ui and sdk.hook then
@@ -80,26 +95,33 @@ if ui and sdk.hook then
     if destroy then sdk.hook(destroy, function() menu, retry, cached = false, 30, nil end, nil) end
 end
 
-local function copy(name)
+local function current_scene()
     local manager = sdk.get_native_singleton("via.SceneManager")
-    local scene = manager and sdk.call_native_func(manager, sdk.find_type_definition("via.SceneManager"), "get_CurrentScene")
+    return manager and sdk.call_native_func(manager, sdk.find_type_definition("via.SceneManager"), "get_CurrentScene")
+end
+
+local function copy(scene, name)
     local go = scene and scene:call("findGameObject(System.String)", name)
     if go and go:call("get_Valid") then return go:call("get_Transform") end
 end
 
 local function scan(add)
     local demo = sdk.get_managed_singleton("app.DemoMediator")
-    if demo and demo:call("get_IsBusyLoad") then return end
+    if demo and demo:call("get_IsBusyLoad") then EventScene.release(); return end
     if demo and demo:call("get_IsBusy") then
-        add(copy("Pl000_00"), nil, "event")
+        local scene = current_scene()
+        local ok, err = pcall(function() add(copy(scene, "Pl000_00"), nil, "event") end)
+        if not ok then log.warn("[AVM Onimusha] Pl000_00: " .. tostring(err)) end
+        EventScene.collect(scene, add)
         return
     end
+    EventScene.release()
     local root, context = player()
     add(root, context, "player")
     retry = retry - 1
     if sdk.get_native_singleton and (menu or retry <= 0) then
         retry = 30
-        local preview = copy("Player_UI")
+        local preview = copy(current_scene(), "Player_UI")
         menu = preview ~= nil
         add(preview, context, "menu")
     end
@@ -110,12 +132,11 @@ function Targets.tick() cached = nil end
 function Targets.collect()
     if cached then return cached end
     local result, seen = {}, {}
+    local visited = {}
     local ok, err = pcall(scan, function(root, context, role)
-        if not root then return end
-        local target, resources = build(root, context, role)
-        if not target or seen[target.source.body:get_address()] then return end
-        result[#result+1] = target
-        for address, path in pairs(resources) do seen[address] = path end
+        if not root or visited[root:get_address()] then return end
+        visited[root:get_address()] = true
+        build(root, context, role, seen, result)
     end)
     local message = not ok and tostring(err) or nil
     if message and message ~= last_error then log.error("[AVM Onimusha] " .. message) end

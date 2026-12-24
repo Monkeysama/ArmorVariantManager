@@ -40,8 +40,16 @@ sdk = {typeof=function(t) return t end, is_managed_object=function(o) return o ~
     find_type_definition=function() end,
     get_managed_singleton=function(name) if name == "app.PlayerManager" then return manager end end}
 local roots, hooks = {}, {}
+local scans, motions = 0, {}
+local array = obj({get_Length=function() return #motions end,
+    ["GetValue(System.Int32)"]=function(i) return motions[i+1] end})
 local demo = obj({get_IsBusy=false, get_IsBusyLoad=false})
 local scene = obj({["findGameObject(System.String)"]=function(name) return roots[name] end})
+scene["findComponents(System.Type)"] = function(kind)
+    assert(kind == "via.motion.Motion")
+    scans = scans + 1
+    return array
+end
 sdk.get_native_singleton = function() return scene end
 sdk.call_native_func = function() return scene end
 sdk.get_managed_singleton = function(name)
@@ -49,7 +57,7 @@ sdk.get_managed_singleton = function(name)
     if name == "app.DemoMediator" then return demo end
 end
 sdk.find_type_definition = function(name)
-    if name == "app.PlayerUICharacter" then return {get_method=function(_, key) return key end} end
+    if name == "app.PlayerUICharacter" or name == "app.DemoMediator" then return {get_method=function(_, key) return key end} end
 end
 sdk.hook = function(name, pre, post) hooks[name] = pre or post end
 local errors, frames, files = {}, {}, {}
@@ -131,6 +139,52 @@ roots.Pl000_00 = actor(event)
 local cut = frame()
 assert(#cut == 1 and cut[1].source.head and cut[1].config_key == t.config_key and not cut[1].context)
 assert(cut[1].source.amulet and not em.getMaterialsEnable)
+assert(scans == 1)
+local function motion(root, part)
+    local tr = root.get_Transform
+    part.get_Parent, part.get_GameObject.get_Transform = tr, part
+    tr.get_GameObject = root
+    return obj({get_GameObject=part.get_GameObject})
+end
+local alt, am = part("ch001_03_00_event", "ch001_03_00_event.mesh")
+local altRoot = actor(alt)
+local extra = false
+am.get_MaterialNum = 2
+am.getMaterialName = function(i) return i == 0 and "Cloth" or "Unrelated" end
+am.getMaterialsEnable = function(i)
+    if i == 1 then return extra end
+    return am.cloth ~= false
+end
+am.setMaterialsEnable = function(i, value)
+    if i == 1 then extra = value else am.cloth = value end
+end
+local lone, lm = part("ch001_03_10_event", "ch001_03_10_event.mesh")
+local loneRoot = actor(lone)
+local unrelated = part("Head", "ch034_00_10.mesh")
+motions = {motion(roots.Pl000_00, face), motion(altRoot, alt), motion(altRoot, alt),
+    motion(loneRoot, lone), motion(actor(unrelated), unrelated)}
+assert(#frame() == 1 and scans == 1, "no scene scan every frame")
+hooks["onPlayStartTimeline(System.Int32)"]()
+local copies = frame()
+assert(#copies == 3 and scans == 2, "find arbitrary roots and head-only copies, deduplicate")
+assert(am.cloth == false and not extra, "partial match preserves unrelated hidden material")
+assert(not files["ArmorVariantManagerOnimusha/Musashi_ch001_03_00.json"])
+assert(copies[2].matched_key == t.config_key and copies[3].matched_key == t.config_key)
+assert(copies[1].id ~= cut[1].id, "timeline starts a new generation even when the root address is reused")
+local late, lateMesh = part("ch001_03_00_event", "ch001_03_00_event.mesh")
+motions[#motions+1] = motion(actor(late), late)
+for i=1,29 do assert(#frame() == 3) end
+assert(#frame() == 4 and scans == 3 and not lateMesh.getMaterialsEnable, "bounded retry for late copies")
+altRoot.get_Valid = false
+assert(#frame() == 3, "drop destroyed copies")
+roots.Pl000_00 = nil
+motions = {}
+hooks["requestSkip"]()
+assert(#frame() == 0, "release scene copies on skip")
+local duplicate, dm = part("ch001_00_00_event", "ch001_00_00_event.mesh", event)
+roots.Pl000_00 = actor(duplicate)
+em.getMaterialsEnable = true
+assert(#frame() == 2 and not dm.getMaterialsEnable and not em.getMaterialsEnable)
 demo.get_IsBusy = false
 assert(frame()[1].id == changed.id)
 print("PASS: menu, rebuild, uncaptured preview, loading, event and return")
