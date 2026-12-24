@@ -11,6 +11,12 @@ function Main.start(ctx)
     -- 不另开 GameProfile 局部变量:Main.start 的局部变量已在 Lua 的 200 个上限边上
     local profile = require("ArmorVariantManager_Core.Games.RE4.GameProfile")
     local config_dir = profile.config_dir
+    if profile.name ~= "Onimusha" then
+        local settings = json.load_file(config_dir .. "/Diagnostics.json")
+        if type(settings) == "table" and settings.enabled == true then
+            ctx.perf = require("ArmorVariantManager_Core.Games.RE4.Perf").new(profile.name)
+        end
+    end
     local mod_name = "ArmorVariantManager"
     local version = ctx.version
     -- 移植自 MHRise/MHWorld 差分管理器(v2.4.5 崛起版 / v3.3.0),按 RE4(chainsaw.*)的
@@ -1530,7 +1536,9 @@ function Main.start(ctx)
         -- resolve 的第一个参数只是变化检测的缓存键,必须**按目标**唯一:
         -- 同一个 kind 的两具傀儡同时在场时,用 kind_id 当键会让它俩互相顶掉签名,
         -- 表现成 changed 乱跳。
+        if ctx.perf then ctx.perf.mark("other") end
         local resolved, changed, info = TransformManager.resolve(target.id, config, target.context, source)
+        if ctx.perf then ctx.perf.mark("resolve") end
         if info.v3 and not target.borrowed and type(target.id) == "string" and target.id:sub(1, 7) == "player:" then
             hotkey_ctx = { kind_id = kind_id, config = config, v3 = info.v3, layers = info.layers }
             -- 条件状态的武器显示属于新版特性;关掉时只按全局「隐藏收纳武器」
@@ -1679,6 +1687,7 @@ function Main.start(ctx)
                 for m, k in pairs(mats) do prev_owner[slot][m] = k end
             end
         end
+        if ctx.perf then ctx.perf.mark("visibility") end
         -- 调色盘:和材质开关同一套时机(换实例 / 配置变了 / 被重置 / 强制重写);预览和血量驱动的
         -- 每帧重写不带它,调色值不会被那些路径改掉。v3 另外看生效的调色方案组合变了没有
         -- (条件状态只带调色方案时,材质开关的 changed 不会变)
@@ -1804,8 +1813,11 @@ function Main.start(ctx)
             if not ok then note_error("dissolve styles preload", err) end
         end
         -- 推进正在跑的溶解过渡(和有没有目标无关:目标消失时动画自己会清掉)
+        if ctx.perf then ctx.perf.mark("setup") end
         if Dissolve.sync_targets then Targets.collect() end
+        if ctx.perf then ctx.perf.mark("targets") end
         Dissolve.update()
+        if ctx.perf then ctx.perf.mark("dissolve") end
         frame_heights = {}
         frame_sks = {}
         hotkey_ctx = nil
@@ -1813,7 +1825,9 @@ function Main.start(ctx)
         if Registry.end_frame then Registry.end_frame() end   -- 上一帧中途出错时没关掉的条件缓存
         if Utils.end_frame then Utils.end_frame() end
         frame_weapons = nil
+        if ctx.perf then ctx.perf.mark("other") end
         local targets = Targets.collect()
+        if ctx.perf then ctx.perf.mark("targets", #targets) end
         if profile.name ~= "RE4" then Main.release_missing_re9_targets(targets) end
         if #targets == 0 then
             if profile.re9 then Main.weapon_visibility.apply(nil) end
@@ -1858,7 +1872,9 @@ function Main.start(ctx)
         end
 
         for _, target in ipairs(targets) do
+            if ctx.perf then ctx.perf.mark("conditions") end
             local ok, err = pcall(apply_target, target, preview_active)
+            if ctx.perf then ctx.perf.mark("palette") end
             Dissolve.effect_scope(nil)   -- apply_target 中途抛错时 apply_resolved 来不及清
             -- 一个目标炸掉(傀儡正好这一帧被销毁之类)不该让其它目标也停掉
             if not ok then
@@ -1908,7 +1924,7 @@ function Main.start(ctx)
     end)
 
     re.on_frame(function()
-        local started = ctx.frame_sample and os.clock()
+        if ctx.perf then ctx.perf.begin() end
         local ok, err = pcall(frame_logic)
         if not ok then note_error("on_frame", err) end
         -- 整套造型快捷键:看这一帧新按下的 Alt + 数字;切换提示画在左上角
@@ -1920,6 +1936,7 @@ function Main.start(ctx)
         -- 调色页「替换 mdf」:等新 mdf2 加载完再换上(见 MdfReplace.lua)
         local ok_r, err_r = pcall(MdfReplace.tick)
         if not ok_r then note_error("mdf_replace", err_r) end
+        if ctx.perf then ctx.perf.mark("other") end
         -- 独立面板(没有 REFF 时的兜底界面):采样输入 → 布局并绘制 → 原位输入框。各自保护,出错不影响应用
         local panel = Main.panel
         if panel then
@@ -1928,7 +1945,8 @@ function Main.start(ctx)
             panel.draw()
             panel.draw_inputs()
         end
-        if started then ctx.frame_sample(os.clock() - started) end
+        if ctx.perf then ctx.perf.finish(panel ~= nil and panel.is_open()) end
+        if ctx.frame_sample then ctx.frame_sample() end
     end)
 
     -- ============================================================

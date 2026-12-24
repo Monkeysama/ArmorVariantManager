@@ -158,4 +158,4 @@ REFramework 标识为 `onimusha_wots`。武藏由 `PlayerManager.getControllingP
 
 离线入口为 `tests/onimusha.lua`、`tests/onimusha_morph.lua` 和 `tests/re4_mdf2.lua`。原生溶解在 BeginRendering 前按材质写入临时进度，EndRendering 后只恢复仍等于本次写入值的参数。实机需验证换装、鬼化与还原、切场景、显隐回滚和面板操作，REFF 宿主的游戏标识为 `ONIMUSHA_WOTS`。
 
-在游戏的 `reframework/data/ArmorVariantManagerOnimusha/Diagnostics.json` 中写入 `{"enabled":true}` 后重载脚本可开启诊断。每 15 帧抽样记录目标、身体首个材质和鬼化、战斗、首领战条件的变化，溶解期间抽样记录 BodyRate 写入前后的读数，每 600 帧记录一次 AVM 的 on_frame 平均耗时（os.clock，含独立面板，排除诊断抽样和单独的绘制回调）。默认关闭，改为 false 后重载生效。
+在游戏的 `reframework/data/ArmorVariantManagerOnimusha/Diagnostics.json` 中写入 `{"enabled":true}` 后重载脚本可开启诊断。每 15 帧抽样记录目标、身体首个材质和鬼化、战斗、首领战条件的变化，溶解期间抽样记录 BodyRate 写入前后的读数，每 600 帧报告一次主回调平均、P95、最大耗时、独立面板开关分组均值及最慢帧分项（毫秒）。targets 为目标收集，conditions 为条件维护，resolve 为状态解算，visibility 包含显隐与过渡准备，palette 为调色，panel 为独立面板。鬼化渲染回调另计，不重复加入主回调。计时优先用可用的 sks_native.now，回退到 os.clock 时短分项会受毫秒精度限制。RE4 和 RE9 也可在各自配置目录用相同的 Diagnostics.json 开启主回调统计。默认关闭，改为 false 后重载生效。

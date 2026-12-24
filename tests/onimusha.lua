@@ -236,3 +236,19 @@ end
 -- 预设只含材质时排除 Viscon 编号，Cloth 匹配四个材质中的一个。
 assert(usable(false) and not usable(true), "RE4 slot threshold includes 25 percent")
 print("PASS: Musashi migration, file preservation, write failure and RE4 slot threshold")
+
+local reports, now = {}, 0
+local perf = require(base .. "RE4.Perf").new("test", function() return now end,
+    function(line) reports[#reports+1] = line end)
+for i=1,1200 do
+    perf.begin()
+    now = now + (i == 3 and 0.009 or 0.001)
+    perf.mark("targets", i == 3 and 2 or 1)
+    perf.render(0.002)
+    perf.finish(i == 3)
+end
+assert(#reports == 6 and reports[1]:find("p95=1.000 max=9.000 open=1",1,true))
+assert(reports[2]:find("render/frame=2.000",1,true))
+assert(reports[3]:find("panelOpen=true targets=2",1,true) and reports[3]:find("targets=9.000",1,true))
+assert(reports[4]:find("max=1.000 open=0",1,true))
+print("PASS: bounded performance windows, peak sections, panel and render separation")
