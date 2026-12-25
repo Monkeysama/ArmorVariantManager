@@ -1,0 +1,291 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <array>
+#include <new>
+#include <cstdint>
+#include <cstring>
+#include <string_view>
+#include "reframework/API.h"
+extern "C" {
+#include "lua.h"
+#include "lauxlib.h"
+}
+
+namespace {
+static_assert(sizeof(void*) == 8 && std::string_view(LUA_RELEASE) == "Lua 5.4.3");
+const REFrameworkSDKData* api;
+using Method = REFrameworkMethodHandle;
+using Object = REFrameworkManagedObjectHandle;
+
+// The plugin statically links Lua. Do not attach its C API to a different host build.
+bool compatible(HMODULE host) {
+    if (!host) return false;
+    const auto* base = reinterpret_cast<const char*>(host);
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    const auto* pe = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    const char* end = base + pe->OptionalHeader.SizeOfImage;
+    for (auto p = base; p < end;) {
+        MEMORY_BASIC_INFORMATION info{};
+        if (!VirtualQuery(p, &info, sizeof(info))) return false;
+        auto next = static_cast<const char*>(info.BaseAddress) + info.RegionSize;
+        if (next > end) next = end;
+        if (info.State == MEM_COMMIT && !(info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) &&
+            (info.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
+                             PAGE_WRITECOPY | PAGE_EXECUTE_WRITECOPY))) {
+            if (std::string_view(p, next - p).find("$LuaVersion: " LUA_RELEASE " ") != std::string_view::npos)
+                return true;
+        }
+        p = next;
+    }
+    return false;
+}
+
+Method method(const char* type, const char* name) {
+    return api->tdb->find_method(api->functions->get_tdb(), type, name);
+}
+struct Result {
+    union { unsigned char data[128]; void* ptr; int32_t number; unsigned char flag; };
+    bool exception;
+};
+static_assert(offsetof(Result, exception) == 128);
+
+struct Reader {
+    const char* error = nullptr;
+    Result call(Method m, void* self, void* arg = nullptr, bool hasArg = false) {
+        Result r{};
+        if (error) return r;
+        if (!m || !self) error = "missing method or receiver";
+        else if (api->method->invoke(m, self, hasArg ? &arg : nullptr, hasArg ? sizeof(arg) : 0,
+                                    &r, sizeof(r)) != REFRAMEWORK_ERROR_NONE || r.exception)
+            error = "SDK invocation failed";
+        if (error) return {};
+        return r;
+    }
+    void* object(Method m, void* self, void* arg = nullptr, bool hasArg = false) {
+        auto p = call(m, self, arg, hasArg).ptr;
+        if (p && !api->managed_object->is_managed_object(p)) {
+            error = "invalid managed result";
+            return nullptr;
+        }
+        return p;
+    }
+    std::wstring_view text(void* value) {
+        if (!value || api->managed_object->get_vm_obj_type(static_cast<Object>(value)) != REFRAMEWORK_VM_OBJ_TYPE_STRING) {
+            error = "invalid string";
+            return {};
+        }
+        // REFramework x64 System.String, length in UTF-16 code units.
+        auto bytes = static_cast<const char*>(value);
+        int32_t size;
+        std::memcpy(&size, bytes + 16, sizeof(size));
+        if (size < 0 || size > 4096) { error = "unexpected string length"; return {}; }
+        return {reinterpret_cast<const wchar_t*>(bytes + 20), static_cast<size_t>(size)};
+    }
+};
+int failed(lua_State* L, const char* reason) {
+    lua_pushnil(L);
+    lua_pushstring(L, reason ? reason : "unavailable");
+    return 2;
+}
+struct Common {
+    Method owner = method("via.Component", "get_GameObject");
+    Method valid = method("via.GameObject", "get_Valid");
+    Method ready = method("via.render.Mesh", "get_MeshReady");
+    Method resource = method("via.render.Mesh", "getMesh");
+    Method path = method("via.ResourceHolder", "get_ResourcePath");
+};
+struct Player : Common {
+    Method info = method("app.PlayerManager", "getControllingPlayer");
+    Method validInfo = method("app.cPlayerManageInfo", "get_CharacterValid");
+    Method entity = method("app.cPlayerManageInfo", "get_CharacterEntity");
+    Method supporter = method("app.cPlayerCharacterEntity", "get_GameObjectSupporter");
+    Method part = method("app.cPlayerGameObjectSupporter",
+        "getGameObjectData(app.cPlayerGameObjectSupporter.PLAYER_GAME_OBJECT)");
+    Method setting = method("app.cPlayerGameObjectSupporter.cGameObjectData", "get_MeshSetting");
+    Method mesh = method("ace.MeshSettingCore", "get_Mesh");
+};
+
+// Only compare numeric identities. Never dereference a value from a previous frame.
+// The snapshot belongs to this Lua closure, including across independent Lua states.
+struct Slot {
+    uintptr_t mesh, owner;
+    int id;
+    char path[512];
+    bool operator==(const Slot&) const = default;
+};
+using Snapshot = std::array<Slot, 9>;
+int player(lua_State* L) {
+    auto& previous = *static_cast<Snapshot*>(lua_touserdata(L, lua_upvalueindex(1)));
+    if (!lua_istable(L, 1) || lua_rawlen(L, 1) != previous.size()) return failed(L, "expected nine slots");
+    static const Player m;
+    Reader read;
+    auto manager = api->functions->get_managed_singleton("app.PlayerManager");
+    void* info = read.object(m.info, manager);
+    if (!info || !read.call(m.validInfo, info).flag) return failed(L, "player not ready");
+    auto owner = read.object(m.supporter, read.object(m.entity, info));
+    if (!owner) return failed(L, read.error);
+    Snapshot current{};
+    for (size_t i = 0; i < current.size(); ++i) {
+        lua_rawgeti(L, 1, i + 1);
+        auto id = lua_tointeger(L, -1);
+        bool valid = lua_isinteger(L, -1) && id >= 0 && id < 256;
+        lua_pop(L, 1);
+        if (!valid) return failed(L, "invalid slot");
+        auto& part = current[i];
+        part.id = static_cast<int>(id);
+        auto data = read.object(m.part, owner, reinterpret_cast<void*>(id), true);
+        if (read.error) return failed(L, read.error);
+        if (!data) continue;
+        auto setting = read.object(m.setting, data);
+        if (read.error) return failed(L, read.error);
+        if (!setting) continue;
+        auto mesh = read.object(m.mesh, setting);
+        if (read.error) return failed(L, read.error);
+        if (!mesh) continue;
+        auto go = read.object(m.owner, mesh);
+        if (!go || !read.call(m.valid, go).flag || !read.call(m.ready, mesh).flag)
+            return failed(L, "part not ready");
+        auto path = read.text(read.object(m.path, read.object(m.resource, mesh)));
+        if (path.empty() || path.size() >= sizeof(part.path)) return failed(L, "unsupported resource path");
+        for (size_t k = 0; k < path.size(); ++k) {
+            wchar_t c = path[k];
+            if (!c || c > 127) return failed(L, "non-ASCII resource path");
+            part.path[k] = static_cast<char>(c == L'\\' ? L'/' : c >= L'A' && c <= L'Z' ? c + 32 : c);
+        }
+        part.mesh = reinterpret_cast<uintptr_t>(mesh);
+        part.owner = reinterpret_cast<uintptr_t>(go);
+    }
+    if (!current[0].mesh) return failed(L, "no body");
+    if (!lua_toboolean(L, 2) && current == previous) {
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+    previous = current;
+    lua_createtable(L, static_cast<int>(current.size()), 0);
+    for (size_t i = 0; i < current.size(); ++i) {
+        if (!current[i].mesh) continue;
+        lua_pushstring(L, current[i].path);
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
+struct Scene : Common {
+    Method current = method("via.SceneManager", "get_CurrentScene");
+    Method find = method("via.Scene", "findComponents(System.Type)");
+    Method named = method("via.Scene", "findGameObject(System.String)");
+    Method count = method("System.Array", "get_Length");
+    Method item = method("System.Array", "GetValue(System.Int32)");
+    Method name = method("via.GameObject", "get_Name");
+    Method transform = method("via.GameObject", "get_Transform");
+    Method parent = method("via.Transform", "get_Parent");
+    Method component = method("via.GameObject", "getComponent(System.Type)");
+};
+
+// Return only names that resolve to the very same object in this scene. Non-unique
+// names, incomplete collections and custom mesh paths need Lua's full fallback.
+int roots(lua_State* L) {
+    static const Scene m;
+    const bool motion = lua_toboolean(L, 1) != 0;
+    Reader read;
+    auto manager = api->functions->get_native_singleton("via.SceneManager");
+    auto scene = read.call(m.current, manager).ptr;
+    auto type = api->functions->typeof_(motion ? "via.motion.Motion" : "app.CharacterTimelineEventActorPlayer");
+    auto meshType = motion ? api->functions->typeof_("via.render.Mesh") : nullptr;
+    if (!scene || !type || (motion && !meshType)) return failed(L, "scene unavailable");
+    auto array = read.object(m.find, scene, type, true);
+    if (!array || api->managed_object->get_vm_obj_type(static_cast<Object>(array)) != REFRAMEWORK_VM_OBJ_TYPE_ARRAY)
+        return failed(L, "invalid component array");
+    auto count = read.call(m.count, array).number;
+    if (read.error || count < 0 || count > 2048) return failed(L, "unbounded component list");
+    std::array<void*, 32> seen{};
+    size_t n = 0;
+    lua_newtable(L);
+    for (int32_t i = 0; i < count; ++i) {
+        auto component = read.object(m.item, array, reinterpret_cast<void*>(static_cast<uintptr_t>(i)), true);
+        if (read.error) return failed(L, read.error);
+        if (!component) continue;
+        auto go = read.object(m.owner, component);
+        if (read.error) return failed(L, read.error);
+        if (!go || !read.call(m.valid, go).flag) continue;
+        if (motion) {
+            auto name = read.text(read.object(m.name, go));
+            if (read.error) return failed(L, read.error);
+            if (!name.starts_with(L"ch001_") && name != L"Body" && name != L"Head" &&
+                name != L"OniBody" && name != L"OniHead") continue;
+            auto mesh = read.object(m.component, go, meshType, true);
+            if (read.error) return failed(L, read.error);
+            if (!mesh || !read.call(m.ready, mesh).flag) continue;
+            auto path = read.text(read.object(m.path, read.object(m.resource, mesh)));
+            if (read.error) return failed(L, read.error);
+            if (path.find(L"ch001_") == path.npos && path.find(L"CH001_") == path.npos) {
+                return failed(L, "custom mesh needs Lua resource matching");
+            }
+            auto parent = read.object(m.parent, read.object(m.transform, go));
+            if (read.error) return failed(L, read.error);
+            if (!parent) continue;
+            go = read.object(m.owner, parent);
+            if (!go || !read.call(m.valid, go).flag) return failed(L, "invalid parent");
+        }
+        bool duplicate = false;
+        for (size_t j = 0; j < n; ++j) if (seen[j] == go) duplicate = true;
+        if (duplicate) continue;
+        if (n == seen.size()) return failed(L, "too many roots");
+        auto key = read.object(m.name, go);
+        auto name = read.text(key);
+        if (name.empty()) return failed(L, "empty root name");
+        char utf8[1024];
+        auto bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name.data(), static_cast<int>(name.size()),
+                                        utf8, sizeof(utf8), nullptr, nullptr);
+        if (!bytes || std::memchr(utf8, 0, bytes)) return failed(L, "invalid root name");
+        if (read.object(m.named, scene, key, true) != go) return failed(L, "ambiguous root");
+        seen[n++] = go;
+        lua_pushlstring(L, utf8, bytes);
+        lua_rawseti(L, -2, n);
+    }
+    if (read.error) return failed(L, read.error);
+    return 1;
+}
+
+int now(lua_State* L) {
+    static const double unit = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return 1.0 / f.QuadPart; }();
+    LARGE_INTEGER value;
+    QueryPerformanceCounter(&value);
+    lua_pushnumber(L, value.QuadPart * unit);
+    return 1;
+}
+void attach(lua_State* L) {
+    lua_createtable(L, 0, 4);
+    lua_pushinteger(L, 1);
+    lua_setfield(L, -2, "version");
+    lua_pushcfunction(L, now);
+    lua_setfield(L, -2, "now");
+    new (lua_newuserdatauv(L, sizeof(Snapshot), 0)) Snapshot{};
+    lua_pushcclosure(L, player, 1);
+    lua_setfield(L, -2, "player");
+    lua_pushcfunction(L, roots);
+    lua_setfield(L, -2, "roots");
+    lua_setglobal(L, "avm_native");
+}
+}
+
+extern "C" __declspec(dllexport) void reframework_plugin_required_version(REFrameworkPluginVersion* v) {
+    *v = {REFRAMEWORK_PLUGIN_VERSION_MAJOR, REFRAMEWORK_PLUGIN_VERSION_MINOR,
+          REFRAMEWORK_PLUGIN_VERSION_PATCH, nullptr};
+}
+extern "C" __declspec(dllexport) bool reframework_plugin_initialize(const REFrameworkPluginInitializeParam* p) {
+    if (!p || !p->version || !p->version->game_name || !p->functions) return false;
+    if (_stricmp(p->version->game_name, "ONIMUSHA_WOTS") != 0) return true;
+    if (!compatible(static_cast<HMODULE>(p->reframework_module))) {
+        if (p->functions->log_warn) p->functions->log_warn("[AVM Native] incompatible Lua host, using Lua fallback");
+        return true;
+    }
+    api = p->sdk;
+    if (!api || !api->functions || !api->tdb || !api->managed_object || !api->method ||
+        !api->functions->get_tdb || !api->functions->get_managed_singleton ||
+        !api->functions->get_native_singleton || !api->functions->typeof_ || !api->tdb->find_method ||
+        !api->method->invoke || !api->managed_object->is_managed_object ||
+        !api->managed_object->get_vm_obj_type || !p->functions->on_lua_state_created) return false;
+    return p->functions->on_lua_state_created(attach);
+}

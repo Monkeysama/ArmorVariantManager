@@ -49,6 +49,7 @@ def release_inputs(root):
     paths = {
         "AUTORUN_SOURCE": autorun,
         "REFF_PLUGIN": plugin,
+        "NATIVE_DLL": root / "source/reframework/plugins/ArmorVariantManager_Native.dll",
         "PORTRAIT_DLL": root / "source/reframework/plugins/ArmorVariantManager_Portrait.dll",
         "PORTRAIT_ASSETS": root / "source/natives/STM/ArmorVariantManager/Portrait",
         "DISSOLVE_ASSETS": root / "source/natives/STM/ArmorVariantManager/Dissolve",
@@ -56,7 +57,7 @@ def release_inputs(root):
         "CHANGELOG": root / "source/CHANGELOG.md",
         "NATIVE_LICENSES": root / "source/reframework/plugins/source/THIRD_PARTY_LICENSES.txt",
     }
-    for key in ("PORTRAIT_DLL", "LICENSE", "CHANGELOG", "NATIVE_LICENSES"):
+    for key in ("NATIVE_DLL", "PORTRAIT_DLL", "LICENSE", "CHANGELOG", "NATIVE_LICENSES"):
         paths[key].parent.mkdir(parents=True, exist_ok=True)
         paths[key].write_bytes(key.encode())
     paths["CHANGELOG"].write_text('# 更新日志\n\n## 未发布\n\nFuture\n\n## V1.2.3\n\n### 修复\n\n- Exact release.\n\n## V1.2.2\n\nOld\n', encoding="utf-8")
@@ -90,6 +91,7 @@ class ReleaseTests(unittest.TestCase):
             expected.add("reframework/plugins/" + release.PORTRAIT_DLL.name)
             expected.update("natives/STM/ArmorVariantManager/Portrait/" + name for name in release.PORTRAIT_FILES)
         if game == "universal":
+            expected.add("reframework/plugins/" + release.NATIVE_DLL.name)
             expected.update("natives/STM/ArmorVariantManager/Dissolve/" + name for name in release.DISSOLVE_FILES)
         actual = {path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_file()}
         self.assertEqual(actual, expected)
@@ -133,7 +135,7 @@ class ReleaseTests(unittest.TestCase):
                     self.assertEqual(sum(f.endswith(".lua") for f in files), 6)
                     self.assertIn(b"1.2.3-re", z.read("reframework/autorun/ArmorVariantManager.lua"))
                     self.assertTrue(any(f.endswith("portrait.rtex.5") for f in files))
-                    self.assertTrue(any(f.endswith(".dll") for f in files))
+                    self.assertIn("reframework/plugins/" + release.NATIVE_DLL.name, files)
                     self.assertEqual(sum("/Dissolve/" in f for f in files), 3)
                     manifest = json.loads(z.read("reframework/reff/plugins/monkeysama.avm/manifest.json"))
                     self.assertEqual(manifest["games"], ["RE4", "RE9", "ONIMUSHA_WOTS"])
@@ -171,7 +173,7 @@ class ReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             with release_inputs(root):
-                dependencies = [release.PORTRAIT_DLL, release.NATIVE_LICENSES,
+                dependencies = [release.NATIVE_DLL, release.PORTRAIT_DLL, release.NATIVE_LICENSES,
                                 *(release.PORTRAIT_ASSETS / name for name in release.PORTRAIT_FILES)]
                 for path in dependencies:
                     with self.subTest(path=path.name):

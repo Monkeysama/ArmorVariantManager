@@ -51,7 +51,7 @@ build_release.py                      发布目录、ZIP 与库存检查
 - **Lua 5.4**：运行离线回归与语法检查。
 - **Python 3.10+**：运行测试入口和发布脚本，无需额外 Python 包。
 - **Node.js 22.12+、npm**：网页开发及发布打包需要；依赖由 `web/package-lock.json` 锁定。
-- **Windows x64、MSVC C++20、Windows SDK、CMake 3.25+**：仅修改预览原生代码时需要，GPU 测试使用 D3D12 WARP。
+- **Windows x64、MSVC C++20、Windows SDK、CMake 3.25+**：编译原生插件时需要，GPU 测试使用 D3D12 WARP。
 - **REFF 源码**：网页构建需要其 `web/sdk` 与共享 UI；运行可选预览时需要原生预览 ABI v1、网页布局协议 2。REFF 的 DLL 与宿主 EXE 必须成套更新。
 
 原生依赖固定为 Lua 5.4.3、sol2 3.3.0，由 `Shared/LuaDependencies.cmake` 和 CPM 获取。已有下载缓存可继续复用。
@@ -89,6 +89,19 @@ node web/scripts/reff.mjs build --reff-root ../RE-FF
 
 生产构建直接更新 `reframework/reff/plugins/monkeysama.avm/ui/dist/` 并复制 REFF 许可。修改布局或交互后检查实际页面和关键操作；消费新 SDK 时确认可选能力失败不会阻断基础界面。
 
+### 鬼武者原生加速
+
+独立的 `ArmorVariantManager_Native.dll` 使用 Windows x64、MSVC C++20、CMake 3.25+、共享 REFramework SDK 和 Lua 5.4.3。离线构建可传 `-DAVM_LUA_SOURCE=<Lua 5.4.3 源码目录>`。测试用模拟 SDK 加载实际 DLL，覆盖游戏隔离、脚本重载、部件变化和过场候选筛选。
+
+```powershell
+cmake -S ArmorVariantManager/reframework/plugins/source/ArmorVariantManagerNative -B release/build/native -A x64 -DBUILD_TESTING=ON
+cmake --build release/build/native --config Release
+ctest --test-dir release/build/native -C Release --output-on-failure
+Copy-Item release/build/native/Release/ArmorVariantManager_Native.dll ArmorVariantManager/reframework/plugins/
+```
+
+通用包和生化版包含此 DLL。仅鬼武者注册 `avm_native`。缺少 DLL 或宿主 Lua 不兼容时继续使用 Lua 搜索。
+
 ### 原生预览
 
 以下以 Visual Studio 多配置生成器为例，在 x64 开发环境执行：
@@ -125,11 +138,11 @@ release/release-notes.md
 
 tag 的版本会写入产物中的 Lua 入口和 REFF 清单，源码不改。省略 `--tag` 时沿用 Lua 入口版本，也可用 `--version` 指定本地候选版本；`--release-notes` 提取该版本日志到包外。
 
-生化版从 `resident-evil` 的固定源码标签构建。安装 web 依赖并设置 `REFF_ROOT` 后运行 `python build_release.py --game re --tag re-v4.4.15 --release-notes release/notes.md`。对应更新日志标题为 `## 4.4.15-re`，插件版本为 `4.4.15-re`，压缩包为 `ArmorVariantManager-RE-v4.4.15.zip`。更新版本时同步维护 `tools/re_entry.lua` 的默认版本。生化版独立构建 REFF 入口，仅带 RE4、RE9、Onimusha 适配器及所需共享模块、RE4 预览 DLL、portrait.rtex.5 和溶解资源。
+生化版从 `resident-evil` 的固定源码标签构建。安装 web 依赖并设置 `REFF_ROOT` 后运行 `python build_release.py --game re --tag re-v4.4.15 --release-notes release/notes.md`。对应更新日志标题为 `## 4.4.15-re`，插件版本为 `4.4.15-re`，压缩包为 `ArmorVariantManager-RE-v4.4.15.zip`。更新版本时同步维护 `tools/re_entry.lua` 的默认版本。生化版独立构建 REFF 入口，仅带 RE4、RE9、Onimusha 适配器及所需共享模块、RE4 预览 DLL、鬼武者加速 DLL、portrait.rtex.5 和溶解资源。
 
 将审核过的提交标记为 `re-vX.Y.Z`，推送该标签后，在[生化版发行仓库](https://github.com/Dimcirui/ArmorVariantManager-RE)运行发布工作流。上游仅保存源码标签。怪猎版的 `v*` 发布流程保持不变。
 
-通用包同时供 RE4、RE9、Onimusha 使用，入口按 REFramework 报告的游戏选择适配。REFF 清单声明 `MHWILDS`、`MHRISE`、`RE4`、`RE9` 和 `ONIMUSHA_WOTS`（`build_release.py` 的 `UNIVERSAL_GAMES`；旧的 `--game` 单游戏参数不含 RE4、RE9、Onimusha）；RE9 与 RE4 共用 RE4 页面，快照的 `supports` 标出 RE9 没有的功能，网页据此隐藏。预览 DLL 支持荒野和 RE4。包里 RE4 内置溶解样式的噪声图是 RE4 的贴图版本（`.tex.143221013`），RE9 读不到。`tools/re4/`、`tools/re9/` 的脚本不进包。包内只有 Lua、独立预览 DLL、预览资产和 REFF 插件页面；不包含独立许可证、说明、更新日志、源码、测试、用户数据或 REFramework/REFF 本体。必要许可合并到页面的 `avm-notices` 元数据，源码许可文件继续保留。Lua、JavaScript、CSS 和 HTML 注释在打包副本中移除，字符串与游戏内帮助内容不变。
+通用包同时供 RE4、RE9、Onimusha 使用，入口按 REFramework 报告的游戏选择适配。REFF 清单声明 `MHWILDS`、`MHRISE`、`RE4`、`RE9` 和 `ONIMUSHA_WOTS`（`build_release.py` 的 `UNIVERSAL_GAMES`；旧的 `--game` 单游戏参数不含 RE4、RE9、Onimusha）；RE9 与 RE4 共用 RE4 页面，快照的 `supports` 标出 RE9 没有的功能，网页据此隐藏。预览 DLL 支持荒野和 RE4。包里 RE4 内置溶解样式的噪声图是 RE4 的贴图版本（`.tex.143221013`），RE9 读不到。`tools/re4/`、`tools/re9/` 的脚本不进包。包内只有 Lua、预览与加速 DLL、预览资产和 REFF 插件页面；不包含独立许可证、说明、更新日志、源码、测试、用户数据或 REFramework/REFF 本体。必要许可合并到页面的 `avm-notices` 元数据，源码许可文件继续保留。Lua、JavaScript、CSS 和 HTML 注释在打包副本中移除，字符串与游戏内帮助内容不变。
 
 同名产物已存在时默认拒绝覆盖，确认目标后才能用 `--overwrite`。旧自动化显式使用的 `--game wilds`、`--game rise`、`--game all` 仍保留原输出含义，日常构建不需要这些参数。
 
