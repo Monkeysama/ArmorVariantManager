@@ -25,6 +25,7 @@
 | `enums` | 可复用的枚举，比如混合模式 |
 | `sections` | 类别列表 `[{ id, label }]`，顺序就是显示顺序。界面把同一类别的组放在一起，比如主色、第二层、第三层都属于「颜色层」 |
 | `groups` | 分组列表，顺序就是显示顺序 |
+| `textures` | 贴图槽说明（名称、各通道含义、注释），只供 RE Mesh Editor 显示，不打包进插件 |
 | `ignore` | 不显示、也不允许调的参数（AVM 自己在用的溶解进度、未使用的槽位） |
 
 ## 分组
@@ -72,6 +73,7 @@
 
 - 着色器源码头部的 `M[n]` 注释是权威来源。`re4_liltoon.json` 就是照 `lil_toon_re4_detail.hlsl` 第 26–83 行写的。
 - `re4_dissolve.json`、`re4_transparent.json` 照「RE4 溶解流光半透明材质」会话的说明写（依据 RE4 3.5 片段源码）。半透明模板里原版 `Glass_ReflectiveTransparent_Emissive` 的参数，只收了含义确认过的 BaseColor、Alpha、EmissiveIntensity 三项。
+- `liltoon_v2_transparent_depth.json` 是附加映射，只写 `RE4_lilToon2_TransparentDepth` 独有的参数，照该模板与原版 `Character_Enemy_RoughTransparent` 的前向着色器写；共有的 lilToon 参数由 `liltoon_v2.json` 提供。
 - 滑条范围只是常用区间，有一部分是按手感定的（例如边缘光菲涅尔 0.01~50、闪粉密度 1~1000、自发光强度 0~10）；需要更大的值直接在数值框里填。
 - 只写确认过的含义；不确定的参数先不放进映射，界面上就不显示，不写猜测。
 - 新的自定义材质：在调色盘里对它点"导出参数清单"，得到一份列出全部参数名和类型的草稿，再照着源码填含义。

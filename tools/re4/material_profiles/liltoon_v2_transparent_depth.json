@@ -1,0 +1,85 @@
+{
+  "format": 1,
+  "id": "liltoon_v2_transparent_depth",
+  "addon": true,
+  "label": { "zh": "写深度的半透明", "en": "Translucent with depth" },
+  "source": "RE4_lilToon2_TransparentDepth 与原版 Character_Enemy_RoughTransparent 的前向 PS",
+  "priority": 100,
+  "match": { "all": ["LIL_ShadowStrength", "ShallowColor", "VolumeBlend", "RoughTransparent_Blur"] },
+  "sections": [{ "id": "translucent", "label": { "zh": "半透明", "en": "Translucency" } }],
+  "groups": [
+    {
+      "id": "opacity", "section": "translucent", "tier": "basic", "label": { "zh": "不透明度", "en": "Opacity" },
+      "note": { "zh": "不透明度 = ATOC 贴图 R × Alpha × 厚度 ^ VolumeBlend_Grad。厚度 =（背后不透明物体的深度 − 自身深度）÷ VolumeBlend，限制在 0～1。材质写自己的深度，每个像素只画最近的一层，叠在一起的几层半透明只看得到最前面的", "en": "Opacity = ATOC map R × Alpha × thickness ^ VolumeBlend_Grad. Thickness = (depth of the opaque surface behind − own depth) ÷ VolumeBlend, limited to 0–1. The material writes its own depth and only the nearest layer of a pixel is drawn, so of several overlapping translucent layers only the front one shows" },
+      "params": [
+        { "param": "Alpha", "kind": "float", "min": 0, "max": 1, "label": { "zh": "不透明度", "en": "Opacity" },
+          "note": { "zh": "乘 ATOC 贴图的 R", "en": "Times R of the ATOC map" } },
+        { "param": "AlphaHiddenThreshold", "kind": "float", "min": 0, "max": 1, "tier": "more", "label": { "zh": "隐藏阈值", "en": "Hide threshold" },
+          "note": { "zh": "贴图 R × Alpha 低于这个值的像素完全透明，也不模糊背景", "en": "Pixels whose map R × Alpha is below this are fully transparent and do not blur the background" } },
+        { "param": "VolumeBlend", "kind": "float", "min": 0.001, "max": 1, "tier": "more", "label": { "zh": "厚度距离", "en": "Thickness distance" },
+          "note": { "zh": "到背后物体的距离达到这个值时厚度为 1；用作除数，不要设 0", "en": "Thickness reaches 1 at this distance to the surface behind; it is a divisor, so do not set 0" } },
+        { "param": "VolumeBlend_Grad", "kind": "float", "min": 0, "max": 5, "tier": "more", "label": { "zh": "厚度对不透明度的影响", "en": "Thickness effect on opacity" },
+          "note": { "zh": "厚度的指数；0 = 不透明度不随厚度变化。大于 0 时，贴近背后物体的地方更透明", "en": "Exponent of the thickness; 0 = opacity does not vary with thickness. Above 0, areas close to the surface behind are more transparent" } }
+      ]
+    },
+    {
+      "id": "volume_color", "section": "translucent", "tier": "basic", "label": { "zh": "厚薄颜色", "en": "Thickness colour" },
+      "note": { "zh": "基础色 = 贴图 × 由薄处颜色过渡到厚处颜色 × BaseColor。只用 BaseColor 染色时，这两个颜色都设为 1", "en": "Base colour = map × blend from the thin to the thick colour × BaseColor. To tint with BaseColor only, set both colours to 1" },
+      "params": [
+        { "param": "ShallowColor", "kind": "color", "channels": "rgb", "label": { "zh": "薄处颜色", "en": "Thin colour" } },
+        { "param": "DeepColor", "kind": "color", "channels": "rgb", "label": { "zh": "厚处颜色", "en": "Thick colour" } },
+        { "param": "DeepColor_Grad", "kind": "float", "min": 0, "max": 5, "tier": "more", "label": { "zh": "颜色过渡指数", "en": "Colour transition exponent" },
+          "note": { "zh": "厚度的指数：越大，薄处颜色保留得越多；0 = 全部用厚处颜色", "en": "Exponent of the thickness: higher keeps more of the thin colour; 0 = thick colour everywhere" } }
+      ]
+    },
+    {
+      "id": "background", "section": "translucent", "tier": "more", "label": { "zh": "透过的背景", "en": "Background seen through" },
+      "params": [
+        { "param": "RoughTransparent_Blur", "kind": "float", "min": 0, "max": 1, "label": { "zh": "背景模糊", "en": "Background blur" },
+          "note": { "zh": "毛玻璃效果；0 = 清晰。离背后物体越近越清晰", "en": "Frosted glass; 0 = sharp. Sharper the closer the surface behind is" } },
+        { "param": "Refraction", "kind": "float", "label": { "zh": "折射", "en": "Refraction" },
+          "note": { "zh": "按网格法线偏移背景；0 = 不偏移", "en": "Shifts the background along the mesh normal; 0 = no shift" } }
+      ]
+    },
+    {
+      "id": "fake_sphere", "section": "translucent", "tier": "more", "label": { "zh": "假反射", "en": "Fake reflection" },
+      "note": { "zh": "按视角下的法线方向取色的球面贴图，不随场景光变化", "en": "Sphere maps read by the view-space normal; they do not follow scene light" },
+      "params": [
+        { "param": "FakeSphere_Intensity", "kind": "float", "min": 0, "max": 2, "label": { "zh": "假反射强度", "en": "Fake reflection intensity" },
+          "note": { "zh": "FakeSphereMap 的亮度；与透过的背景取较亮者，所以越不透明的地方越看不到。0 = 关闭", "en": "Brightness of FakeSphereMap; the brighter of it and the background seen through is used, so it fades where the material is more opaque. 0 = off" } },
+        { "param": "FakeSphere_UseMeshNormal", "kind": "float", "min": 0, "max": 1, "label": { "zh": "改用网格法线", "en": "Use mesh normal" },
+          "note": { "zh": "0 = 含法线贴图，1 = 只用网格法线，中间值为混合。两张球面贴图都受影响", "en": "0 = with the normal map, 1 = mesh normal only, values between blend. Affects both sphere maps" } },
+        { "param": "FakeSphereBaseAlphaMap_Intensity", "kind": "float", "min": 0, "max": 1, "label": { "zh": "颜色与不透明度叠加强度", "en": "Colour and opacity overlay intensity" },
+          "note": { "zh": "FakeSphereBaseAlphaMap 的作用强度；0 = 关闭", "en": "Strength of FakeSphereBaseAlphaMap; 0 = off" } }
+      ]
+    },
+    {
+      "id": "uv", "section": "translucent", "tier": "more", "label": { "zh": "UV", "en": "UV" },
+      "params": [
+        { "param": "UV_Tiling_Offset", "kind": "vec", "label": { "zh": "原生贴图的平铺与偏移", "en": "Native map tiling and offset" },
+          "labels": { "zh": ["U 平铺", "V 平铺", "U 偏移", "V 偏移"], "en": ["U tiling", "V tiling", "U offset", "V offset"] },
+          "note": { "zh": "作用于 BaseDielectricMap、NormalRoughnessMap、ATOC 贴图", "en": "Applies to BaseDielectricMap, NormalRoughnessMap and the ATOC map" } },
+        { "param": "OcclusionMap_UseSecondaryUV", "kind": "bool", "label": { "zh": "AO 用 UV2", "en": "AO uses UV2" },
+          "note": { "zh": "开启后 ATOC 贴图的 B 改用 UV2 读取，不受上面的平铺与偏移影响", "en": "On reads B of the ATOC map with UV2, without the tiling and offset above" } }
+      ]
+    }
+  ],
+  "textures": [
+    { "texture": "AlphaTranslucentOcclusionCavityMap", "label": { "zh": "ATOC：不透明度、透光、AO、腔隙", "en": "ATOC: opacity, translucency, AO, cavity" },
+      "channels": [
+        { "channel": "R", "label": { "zh": "不透明度，乘 Alpha", "en": "Opacity, times Alpha" } },
+        { "channel": "G", "label": { "zh": "透光，乘 Translucency", "en": "Translucency, times Translucency" } },
+        { "channel": "B", "label": { "zh": "AO", "en": "AO" } },
+        { "channel": "A", "label": { "zh": "腔隙", "en": "Cavity" } }
+      ] },
+    { "texture": "FakeSphereMap", "label": { "zh": "假反射", "en": "Fake reflection" },
+      "channels": [{ "channel": "RGB", "label": { "zh": "反射颜色，乘 FakeSphere_Intensity", "en": "Reflection colour, times FakeSphere_Intensity" } }],
+      "note": { "zh": "球面贴图，按视角下的法线方向取色，不沿网格 UV。绑黑色贴图时没有假反射。", "en": "Sphere map read by the view-space normal, not the mesh UVs. A black texture gives no fake reflection." } },
+    { "texture": "FakeSphereBaseAlphaMap", "label": { "zh": "颜色与不透明度叠加", "en": "Colour and opacity overlay" },
+      "channels": [
+        { "channel": "RGB", "label": { "zh": "叠加到基础色", "en": "Overlaid on the base colour" } },
+        { "channel": "A", "label": { "zh": "叠加到不透明度", "en": "Overlaid on the opacity" } }
+      ],
+      "note": { "zh": "球面贴图，按视角下的法线方向取色。0.5 灰不改变结果，更亮的提高，更暗的降低。FakeSphereBaseAlphaMap_Intensity 为 0 时不读取。", "en": "Sphere map read by the view-space normal. Grey 0.5 changes nothing, brighter raises and darker lowers. Not read when FakeSphereBaseAlphaMap_Intensity is 0." } }
+  ]
+}

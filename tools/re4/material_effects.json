@@ -12304,6 +12304,2100 @@
    ]
   },
   {
+   "id": "_chainsaw/mastermaterial/dimcirui/re4_liltoon2_transparentdepth.mmtr",
+   "aliases": [],
+   "params": 116,
+   "textures": [
+    "AlphaTranslucentOcclusionCavityMap",
+    "BaseDielectricMap",
+    "FakeSphereBaseAlphaMap",
+    "FakeSphereMap",
+    "LIL_Bump2ndTex",
+    "LIL_EmissionTex",
+    "LIL_GlitterColorTex",
+    "LIL_Main2ndTex",
+    "LIL_Main3rdTex",
+    "LIL_MaskLayer",
+    "LIL_MaskRim",
+    "LIL_MaskShadow",
+    "LIL_MaskSurface",
+    "LIL_MatCap2ndTex",
+    "LIL_MatCapTex",
+    "LIL_ReflectionColorTex",
+    "LIL_Shadow1stTex",
+    "LIL_Shadow2ndTex",
+    "LIL_Shadow3rdTex",
+    "NormalRoughnessMap"
+   ],
+   "rules": [
+    {
+     "param": "Alpha",
+     "components": "x",
+     "texture": "AlphaTranslucentOcclusionCavityMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "OcclusionMap_UseSecondaryUV",
+     "components": "x",
+     "texture": "AlphaTranslucentOcclusionCavityMap",
+     "nulls": [
+      "*"
+     ]
+    },
+    {
+     "param": "Translucency",
+     "components": "x",
+     "texture": "AlphaTranslucentOcclusionCavityMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "DeepColor",
+     "components": "xyz",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "DeepColor",
+     "components": "y",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "systems/rendering/nullatos"
+     ]
+    },
+    {
+     "param": "DeepColor",
+     "components": "z",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch"
+     ]
+    },
+    {
+     "param": "DeepColor_Grad",
+     "components": "x",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "Metallic",
+     "components": "x",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullbasemsc_alb",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullgray",
+      "_chainsaw/mastermaterial/textures/nullgray_64",
+      "_chainsaw/mastermaterial/textures/nullgray_tu1",
+      "_chainsaw/mastermaterial/textures/nullwhite_1024",
+      "_chainsaw/mastermaterial/textures/nullwhite_128",
+      "_chainsaw/mastermaterial/textures/nullwhite_256",
+      "_chainsaw/mastermaterial/textures/nullwhite_64",
+      "_chainsaw/mastermaterial/textures/nullwhitearray",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/postprocess/light/projection/nullwhite",
+      "_chainsaw/test/escapeonline/systems/rendering/nullwhite",
+      "streaming/_chainsaw/mastermaterial/textures/nullwhitearray",
+      "systems/develop/ecotope/common/nullwhite_rgba16float",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nullgray",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullwhite",
+      "systems/rendering/nullwhitecubemap"
+     ]
+    },
+    {
+     "param": "ShallowColor",
+     "components": "xyz",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "ShallowColor",
+     "components": "y",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "systems/rendering/nullatos"
+     ]
+    },
+    {
+     "param": "ShallowColor",
+     "components": "z",
+     "texture": "BaseDielectricMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch"
+     ]
+    },
+    {
+     "param": "LIL_Bump2ndST",
+     "components": "xyzw",
+     "texture": "LIL_Bump2ndTex",
+     "nulls": [
+      "*"
+     ]
+    },
+    {
+     "param": "LIL_EmissionColor",
+     "components": "xyzw",
+     "texture": "LIL_EmissionTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_EmissionColor",
+     "components": "y",
+     "texture": "LIL_EmissionTex",
+     "nulls": [
+      "systems/rendering/nullatos"
+     ]
+    },
+    {
+     "param": "LIL_EmissionColor",
+     "components": "z",
+     "texture": "LIL_EmissionTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch"
+     ]
+    },
+    {
+     "param": "LIL_GlitterAngleLimit",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterBackfaceMask",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterColor",
+     "components": "xyzw",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterColor",
+     "components": "y",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "systems/rendering/nullatos"
+     ]
+    },
+    {
+     "param": "LIL_GlitterColorRandom",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterContrast",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterEnableLighting",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterLightDirWeight",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterMainStrength",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterNormalStrength",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterPostContrast",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterScaleRandomize",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterSensitivity",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterShadowMask",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterSize",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterTileX",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_GlitterTileY",
+     "components": "x",
+     "texture": "LIL_GlitterColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_Main2ndBlendMode",
+     "components": "x",
+     "texture": "LIL_Main2ndTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_Main2ndColor",
+     "components": "xyz",
+     "texture": "LIL_Main2ndTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_Main2ndColor",
+     "components": "xyzw",
+     "texture": "LIL_Main2ndTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_Main2ndColor",
+     "components": "y",
+     "texture": "LIL_Main2ndTex",
+     "nulls": [
+      "systems/rendering/nullatos"
+     ]
+    },
+    {
+     "param": "LIL_Main2ndEnableLighting",
+     "components": "x",
+     "texture": "LIL_Main2ndTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_Main3rdBlendMode",
+     "components": "x",
+     "texture": "LIL_Main3rdTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_Main3rdColor",
+     "components": "xyz",
+     "texture": "LIL_Main3rdTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_Main3rdColor",
+     "components": "xyzw",
+     "texture": "LIL_Main3rdTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_Main3rdColor",
+     "components": "y",
+     "texture": "LIL_Main3rdTex",
+     "nulls": [
+      "systems/rendering/nullatos"
+     ]
+    },
+    {
+     "param": "LIL_Main3rdEnableLighting",
+     "components": "x",
+     "texture": "LIL_Main3rdTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_Main2ndBlendMode",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_Main2ndColor",
+     "components": "xyzw",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_Main2ndEnableLighting",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_Main3rdBlendMode",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_Main3rdColor",
+     "components": "xyzw",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_Main3rdEnableLighting",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndBlend",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndBlendMode",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndColor",
+     "components": "xyzw",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndMainStrength",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndNormalStrength",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndZRotCancel",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCapBlend",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_MatCapBlendMode",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_MatCapColor",
+     "components": "xyzw",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_MatCapMainStrength",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_MatCapNormalStrength",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_MatCapST",
+     "components": "xyzw",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_MatCapZRotCancel",
+     "components": "x",
+     "texture": "LIL_MaskLayer",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_BacklightBlur",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_BacklightBorder",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_BacklightColor",
+     "components": "xyzw",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_BacklightDirectivity",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_BacklightNormalStrength",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_BacklightViewStrength",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimBackfaceMask",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimBlendMode",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimBlur",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimBorder",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimColor",
+     "components": "xyzw",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimFresnelPower",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimMainStrength",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimNormalStrength",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimShadeBlur",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimShadeBorder",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimShadeColor",
+     "components": "xyzw",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimShadeFresnelPower",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimShadeNormalStrength",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_RimShadowMask",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_Shadow1Blur",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_Shadow2Blur",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_Shadow3Blur",
+     "components": "x",
+     "texture": "LIL_MaskRim",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_Shadow3AOScale",
+     "components": "x",
+     "texture": "LIL_MaskShadow",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_ShadowAOShift",
+     "components": "xz",
+     "texture": "LIL_MaskShadow",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_ShadowAOShift",
+     "components": "z",
+     "texture": "LIL_MaskShadow",
+     "nulls": [
+      "systems/rendering/nullatos"
+     ]
+    },
+    {
+     "param": "LIL_Bump2ndUseMask",
+     "components": "x",
+     "texture": "LIL_MaskSurface",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullbasemsc_alb",
+      "_chainsaw/mastermaterial/textures/nullwhite_1024",
+      "_chainsaw/mastermaterial/textures/nullwhite_128",
+      "_chainsaw/mastermaterial/textures/nullwhite_256",
+      "_chainsaw/mastermaterial/textures/nullwhite_64",
+      "_chainsaw/mastermaterial/textures/nullwhitearray",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullwhite",
+      "_chainsaw/test/escapeonline/systems/rendering/nullwhite",
+      "streaming/_chainsaw/mastermaterial/textures/nullwhitearray",
+      "systems/develop/ecotope/common/nullwhite_rgba16float",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullnormal",
+      "systems/rendering/nullnormalroughnessocclusion",
+      "systems/rendering/nullwhite",
+      "systems/rendering/nullwhitecubemap"
+     ]
+    },
+    {
+     "param": "LIL_Metallic",
+     "components": "x",
+     "texture": "LIL_MaskSurface",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullatos",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_Smoothness",
+     "components": "x",
+     "texture": "LIL_MaskSurface",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndBlend",
+     "components": "x",
+     "texture": "LIL_MatCap2ndTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndBlendMode",
+     "components": "x",
+     "texture": "LIL_MatCap2ndTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndColor",
+     "components": "xyz",
+     "texture": "LIL_MatCap2ndTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndColor",
+     "components": "xyzw",
+     "texture": "LIL_MatCap2ndTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndColor",
+     "components": "y",
+     "texture": "LIL_MatCap2ndTex",
+     "nulls": [
+      "systems/rendering/nullatos"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndMainStrength",
+     "components": "x",
+     "texture": "LIL_MatCap2ndTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndNormalStrength",
+     "components": "x",
+     "texture": "LIL_MatCap2ndTex",
+     "nulls": [
+      "*"
+     ]
+    },
+    {
+     "param": "LIL_MatCap2ndZRotCancel",
+     "components": "x",
+     "texture": "LIL_MatCap2ndTex",
+     "nulls": [
+      "*"
+     ]
+    },
+    {
+     "param": "LIL_MatCapBlend",
+     "components": "x",
+     "texture": "LIL_MatCapTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCapBlendMode",
+     "components": "x",
+     "texture": "LIL_MatCapTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCapColor",
+     "components": "xyz",
+     "texture": "LIL_MatCapTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_MatCapColor",
+     "components": "xyzw",
+     "texture": "LIL_MatCapTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCapColor",
+     "components": "y",
+     "texture": "LIL_MatCapTex",
+     "nulls": [
+      "systems/rendering/nullatos"
+     ]
+    },
+    {
+     "param": "LIL_MatCapMainStrength",
+     "components": "x",
+     "texture": "LIL_MatCapTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_MatCapNormalStrength",
+     "components": "x",
+     "texture": "LIL_MatCapTex",
+     "nulls": [
+      "*"
+     ]
+    },
+    {
+     "param": "LIL_MatCapST",
+     "components": "xyzw",
+     "texture": "LIL_MatCapTex",
+     "nulls": [
+      "*"
+     ]
+    },
+    {
+     "param": "LIL_MatCapZRotCancel",
+     "components": "x",
+     "texture": "LIL_MatCapTex",
+     "nulls": [
+      "*"
+     ]
+    },
+    {
+     "param": "LIL_ApplySpecular",
+     "components": "x",
+     "texture": "LIL_ReflectionColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_Reflectance",
+     "components": "x",
+     "texture": "LIL_ReflectionColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_ReflectionBlendMode",
+     "components": "x",
+     "texture": "LIL_ReflectionColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_ReflectionColor",
+     "components": "xyz",
+     "texture": "LIL_ReflectionColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullblack_128",
+      "_chainsaw/mastermaterial/textures/nullblack_256",
+      "_chainsaw/mastermaterial/textures/nullblack_64",
+      "_chainsaw/mastermaterial/textures/nullblack_msk4",
+      "_chainsaw/postprocess/light/projection/nullblack",
+      "systems/rendering/nullblack",
+      "systems/rendering/nullblack3d",
+      "systems/rendering/nullblackcubemap",
+      "systems/rendering/nulllightmap"
+     ]
+    },
+    {
+     "param": "LIL_ReflectionColor",
+     "components": "xyzw",
+     "texture": "LIL_ReflectionColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_ReflectionColor",
+     "components": "y",
+     "texture": "LIL_ReflectionColorTex",
+     "nulls": [
+      "systems/rendering/nullatos"
+     ]
+    },
+    {
+     "param": "LIL_SpecularBlur",
+     "components": "x",
+     "texture": "LIL_ReflectionColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_SpecularBorder",
+     "components": "x",
+     "texture": "LIL_ReflectionColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_SpecularNormalStrength",
+     "components": "x",
+     "texture": "LIL_ReflectionColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_SpecularToon",
+     "components": "x",
+     "texture": "LIL_ReflectionColorTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_UseShadow1Tex",
+     "components": "x",
+     "texture": "LIL_Shadow1stTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_UseShadow2Tex",
+     "components": "x",
+     "texture": "LIL_Shadow2ndTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "LIL_UseShadow3Tex",
+     "components": "x",
+     "texture": "LIL_Shadow3rdTex",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    },
+    {
+     "param": "Roughness",
+     "components": "x",
+     "texture": "NormalRoughnessMap",
+     "nulls": [
+      "_chainsaw/mastermaterial/textures/nullatod",
+      "_chainsaw/mastermaterial/textures/nullbasemetallic",
+      "_chainsaw/mastermaterial/textures/nullstitch",
+      "_chainsaw/mastermaterial/textures/nullstitch0",
+      "_chainsaw/mastermaterial/textures/nullwhiteblack",
+      "_chainsaw/mastermaterial/textures/nullwrinklenormalmap",
+      "_chainsaw/vfx/recordsystem/recordtexture/basetextures/null_black_msk4",
+      "streaming/_chainsaw/mastermaterial/textures/nullstitch",
+      "systems/rendering/nullnormal"
+     ]
+    }
+   ]
+  },
+  {
    "id": "_chainsaw/mastermaterial/dimcirui/re4_liltoon_animdissolve.mmtr",
    "aliases": [
     "_chainsaw/mastermaterial/dimcirui/lil_toon_re4_animdissolve.mmtr"

@@ -49,6 +49,10 @@ do
     v2.Dissolve_Rate, v2.Dissolve_Flag = F4, F4
     m, ad = Palette.match(profiles, v2)
     assert(m.id == "liltoon_v2" and #ad == 1 and ad[1].id == "re4_dissolve", "dissolve v2 lilToon gets the addon")
+    -- 写深度的半透明模板:共有参数走 v2 映射,独有参数由附加映射补上
+    local depth = { BaseColor = F4, LIL_Auto_LightDir = F4, LIL_ShadowStrength = F, ShallowColor = F4, VolumeBlend = F, RoughTransparent_Blur = F, Alpha = F }
+    m, ad = Palette.match(profiles, depth)
+    assert(m.id == "liltoon_v2" and #ad == 1 and ad[1].id == "liltoon_v2_transparent_depth", "translucent v2 lilToon gets the addon")
     m = Palette.match(profiles, liltoon)
     assert(m.id == "re4_liltoon", "v1 lilToon still uses the v1 profile")
     local names = {}
@@ -278,6 +282,16 @@ tex.LIL_EmissiveMap = "systems/rendering/nullblack"
 local d = Palette.ineffective(fxr, lil, tex)
 assert(d and d.LIL_EmissionColor and d.LIL_EmissionColor.comps:find("x") and d.LIL_EmissionColor.why[1].texture == "LIL_EmissiveMap",
     "black emissive map kills the emission colour")
+do
+    local depth
+    for _, mm in ipairs(Effects.masters) do if mm.id:find("re4_liltoon2_transparentdepth.mmtr", 1, true) then depth = mm end end
+    local dt = {}
+    for _, n in ipairs(depth.textures) do dt[n] = "some/real/texture" end
+    assert(Palette.find_master(fxr, depth.params, dt) == depth, "translucent v2 lilToon recognised by its signature")
+    dt.AlphaTranslucentOcclusionCavityMap = "systems/rendering/nullblack"
+    local dd = Palette.ineffective(fxr, depth, dt)
+    assert(dd and dd.Alpha and not dd.Metallic, "black ATOC map kills the opacity")
+end
 
 
 -- RE9:按名字哈希查贴图槽(TDB 没有 getMaterialTextureNum / Name),规则用 RE4 合并来的通用规则

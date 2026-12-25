@@ -151,6 +151,7 @@ def build():
     for path in sorted(SRC.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         data.pop("source", None)
+        data.pop("textures", None)   # texture slot meanings, shown by RE Mesh Editor only
         profiles.append(data)
     dictionary, profiles = dedupe(profiles)
     nl = chr(10)
