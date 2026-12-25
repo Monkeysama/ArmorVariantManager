@@ -32,7 +32,8 @@ int child, nested, accessory;
 String looseNode(L"CH001_00_01");
 bool replace, duplicate, invalid, fail, missing, warn;
 REFLuaStateCreatedCb attach;
-int reads;
+int reads, materialCount;
+bool failCount;
 void logWarning(const char*, ...) { warn = true; }
 int invoke(REFrameworkMethodHandle m, void* self, void** args, unsigned bytes, void* out, unsigned size) {
     assert(self && size >= 129);
@@ -40,6 +41,10 @@ int invoke(REFrameworkMethodHandle m, void* self, void** args, unsigned bytes, v
     auto ptr = [out](void* v) { memcpy(out, &v, sizeof(v)); };
     auto number = [out](int n) { memcpy(out, &n, sizeof(n)); };
     if (name == "get_Valid" || name == "get_CharacterValid") number(!invalid);
+    else if (name == "get_MaterialNum") {
+        if (failCount) return REFRAMEWORK_ERROR_EXCEPTION;
+        number(materialCount);
+    }
     else if (name == "get_MeshReady") number(!loading || self != &accessory);
     else if (name == "get_Child") {
         if (treeFailure) return REFRAMEWORK_ERROR_EXCEPTION;
@@ -164,6 +169,17 @@ int main(int argc, char** argv) {
             assert(#roots==1 and roots[1]=="Pl000_00")
         )lua");
         assert(reads == 18);
+        materialCount = 8;
+        run(L, R"lua(
+            counts={0,99}
+            local same,out=a.player(ids,false,counts)
+            assert(same and out==counts and counts[1]==8 and counts[2]==nil)
+        )lua");
+        materialCount = 0;
+        run(L, "local same,out=a.player(ids,false,counts); assert(same and out[1]==0)");
+        failCount = true;
+        run(L, "local same,out=a.player(ids,false,counts); assert(same and not out)");
+        failCount = false;
         run(L, "assert(a.tree({Body='body'})==true)");
         late = true;
         run(L, "assert(a.tree({Body='body'})==false and a.tree({})==true)");
@@ -174,7 +190,7 @@ int main(int argc, char** argv) {
         run(L, "assert(a.tree({Body='body'})==nil)");
         treeFailure = false;
         replace = !replace;
-        run(L, "assert(type(a.player(ids))=='table')");
+        run(L, "local paths,out=a.player(ids,false,counts); assert(type(paths)=='table' and out==nil)");
         path.data[11] = L'1';
         run(L, "assert(type(a.player(ids))=='table')");
         path.data[11] = L'0';

@@ -593,6 +593,38 @@ do
     assert(collect()[1].route=="parts+native")
 end
 print("PASS: 600 steady frames, 20 native tree checks, 5 direct menu probes, no scene search, bounded preview recovery")
+-- 材质数只信本帧原生复核明确返回的那份表，旧接口、切换实例和面板都不能用到旧数值。
+do
+    local saved, calls = mesh.get_MaterialNum, 0
+    mesh.get_MaterialNum = function() calls=calls+1; return saved end
+    local next_count = 1
+    avm_native.player = function(ids, force, out)
+        if force then return apiPlayer(ids, force) end
+        for i,id in ipairs(ids) do out[i]=data[id] and 1 or nil end
+        out[1]=next_count
+        return true, out
+    end
+    local target = collect()[1]
+    assert(target.material_counts[1]==1 and target.material_counts[2]==1)
+    utils.begin_frame(target.source,target.material_counts)
+    local old = utils.material_names(mesh)
+    assert(utils.visibility_layout(mesh).m==1 and calls==0)
+    utils.end_frame()
+    next_count=2
+    assert(collect()[1]==target)
+    utils.begin_frame(target.source,target.material_counts)
+    assert(utils.visibility_layout(mesh).m==2 and utils.material_names(mesh)~=old and calls==0)
+    utils.end_frame()
+    assert(utils.visibility_layout(mesh).m==1 and calls==1)
+    next_count=1
+    for i=1,60 do assert(frame()[1]==target) end
+    -- 诊断抽样每 15 帧在主循环外现读一次。
+    assert(calls==5 and target.verified_identity, "repeated material count read: " .. calls)
+    avm_native.player=apiPlayer
+    assert(frame()[1]==target and not target.material_counts and calls>=6)
+    mesh.get_MaterialNum = saved
+end
+print("PASS: native material counts, live count change, old DLL and out-of-frame reads")
 mode="changed"
 local _,replacement=part("Hair","ch001_00_20.mesh")
 data[2]=replacement

@@ -141,7 +141,7 @@ local function build(root, context, role, seen, result, owner, route)
                     objects=set.objects, result=result, body=paths.body}
                 if check and route == "parts" and not sets[2]
                     and Native.player(Direct.ids, Targets.order, paths) then
-                    stable.native, stable.seen = true, seen
+                    stable.native, stable.seen, stable.counts = true, seen, {}
                     -- 自定义身体可能只靠材质或贴图识别，路径不变时也要重新确认。
                     stable.check_material = not body_id(paths.body) and not Loose.mesh(paths.body)
                     check.left = 0
@@ -232,7 +232,7 @@ end
 local function reusable(root, context)
     if not stable or not root or root:get_address() ~= stable.root
         or context:get_address() ~= stable.context then return false end
-    if stable.native then return Native.player(Direct.ids, Targets.order) end
+    if stable.native then return Native.player(Direct.ids, Targets.order, nil, stable.counts) end
     if stable.left <= 0 then return false end
     for mesh, go in pairs(stable.objects) do
         if not go:call("get_Valid") or not mesh:call("get_MeshReady") then return false end
@@ -260,12 +260,31 @@ local function audit_tree(root)
     return matched
 end
 
-local function scan(add, result)
+-- 稳定玩家复用已有列表。真正重建时才分配去重表和回调，异常时仍能清理已发现的部件。
+local function collector(work)
+    local result, seen = {}, {}
+    local visited = {}
+    work.result, work.seen = result, seen
+    return function(root, context, role, owner, route)
+        if not root then return false end
+        local key = root:get_address()
+        if visited[key] ~= nil then return visited[key] end
+        if role == "player" then
+            visited[key] = build(root, context, role, seen, result, owner, route)
+        else
+            visited[key] = Direct.try(role .. " root", build, root, context, role, seen, result, owner, route) or false
+        end
+        return visited[key]
+    end, result
+end
+
+local function scan(work)
     local demo = sdk.get_managed_singleton("app.DemoMediator")
     if demo and demo:call("get_IsBusyLoad") then menu_closed(); EventScene.release(); return end
     if demo and demo:call("get_IsBusy") then
         if stable or next(checks) or menu or pending > 0 then menu_closed() end
         local scene = current_scene()
+        local add, result = collector(work)
         return EventScene.collect(scene, add, demo, copy, result)
     end
     EventScene.release()
@@ -293,7 +312,7 @@ local function scan(add, result)
         end
     end
     if stable and not menu and not preview and (stable.native or not probe) then
-        local ok, valid = pcall(reusable, root, context)
+        local ok, valid, counts = pcall(reusable, root, context)
         if ok and valid then
             if not stable.native then
                 stable.left = stable.left - 1
@@ -303,10 +322,14 @@ local function scan(add, result)
             local audit = retry % 30 == 15
             local reuse = not audit or (not stable.check_material and audit_tree(root))
             Native.player_probe(probe, audit, reuse)
-            if reuse then return stable.result end
+            if reuse then
+                stable.result[1].material_counts = counts
+                return stable.result
+            end
         end
     end
     stable = nil
+    local add = collector(work)
     add(root, context, "player", info and Direct.try("supporter", Direct.player, info), "parts")
     if probe then
         if owner then
@@ -334,24 +357,14 @@ function Targets.tick()
 end
 function Targets.collect()
     if cached then return cached end
-    local result, seen = {}, {}
-    local visited = {}
-    local ok, value = pcall(scan, function(root, context, role, owner, route)
-        if not root then return false end
-        local key = root:get_address()
-        if visited[key] ~= nil then return visited[key] end
-        if role == "player" then
-            visited[key] = build(root, context, role, seen, result, owner, route)
-        else
-            visited[key] = Direct.try(role .. " root", build, root, context, role, seen, result, owner, route) or false
-        end
-        return visited[key]
-    end, result)
+    local work = {}
+    local ok, value = pcall(scan, work)
     if ok and value then cached = value; return value end
     if not ok then stable = nil end
     local message = not ok and tostring(value) or nil
     if message and message ~= last_error then log.error("[AVM Onimusha] " .. message) end
     last_error = message
+    local result, seen = work.result or {}, work.seen or {}
     Targets.sync_dissolve(seen)
     Targets.prune_material_names(seen)
     Visibility.refresh(seen)

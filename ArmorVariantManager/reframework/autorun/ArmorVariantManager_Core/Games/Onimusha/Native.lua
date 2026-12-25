@@ -2,7 +2,7 @@
 local Native = {}
 local api, diagnostic
 local guidHits, indexHits = 0, 0
-local treeChecks, menuChecks = 0, 0
+local treeChecks, menuChecks, layoutHits = 0, 0, 0
 local warned, retry = {}, {}
 local frame, playerHits, actorScans, motionScans, eventHits, failures = 0, 0, 0, 0, 0, 0
 
@@ -14,7 +14,7 @@ function Native.init(settings)
     api = enabled and valid and candidate or nil
     diagnostic = type(settings) == "table" and settings.enabled == true
     warned, retry = {}, {}
-    guidHits, indexHits, treeChecks, menuChecks = 0, 0, 0, 0
+    guidHits, indexHits, treeChecks, menuChecks, layoutHits = 0, 0, 0, 0, 0
     frame, playerHits, actorScans, motionScans, eventHits, failures = 0, 0, 0, 0, 0, 0
     if diagnostic then
         log.info("[AVM Onimusha] native=" .. (api and "v1" or (enabled and "unavailable" or "disabled")))
@@ -43,22 +43,29 @@ end
 function Native.tick()
     frame = frame + 1
     if diagnostic and api and frame % 600 == 1 and frame > 1 then
-        log.info(("[AVM Onimusha] native playerReuse=%d actorScans=%d motionScans=%d eventReuse=%d fallbacks=%d guidRoots=%d indexedRoots=%d treeChecks=%d menuChecks=%d")
-            :format(playerHits, actorScans, motionScans, eventHits, failures, guidHits, indexHits, treeChecks, menuChecks))
-        guidHits, indexHits, treeChecks, menuChecks = 0, 0, 0, 0
+        log.info(("[AVM Onimusha] native playerReuse=%d actorScans=%d motionScans=%d eventReuse=%d fallbacks=%d guidRoots=%d indexedRoots=%d treeChecks=%d menuChecks=%d layoutHits=%d")
+            :format(playerHits, actorScans, motionScans, eventHits, failures, guidHits, indexHits, treeChecks, menuChecks, layoutHits))
+        guidHits, indexHits, treeChecks, menuChecks, layoutHits = 0, 0, 0, 0, 0
         playerHits, actorScans, motionScans, eventHits, failures = 0, 0, 0, 0, 0
     end
 end
 
 -- 仅在全部部件的资源与 Lua 绑定完全一致时进入原生复核。不同址同路径也会触发重绑。
-function Native.player(ids, order, paths)
+function Native.player(ids, order, paths, counts)
     if not api or #ids ~= #order or frame < (retry.player or 0) then return false end
-    local ok, result, err = pcall(api.player, ids, paths ~= nil)
+    local ok, result, err = pcall(api.player, ids, paths ~= nil, counts)
     if not ok or result == nil then
         failed("player", ok and err or result)
         return false
     end
-    if not paths then return result == true end
+    if not paths then
+        -- 旧 DLL 和材质数读取失败都只返回 true，不能沿用上帧的数字。
+        if result == true and counts and err == counts then
+            layoutHits = layoutHits + 1
+            return true, counts
+        end
+        return result == true
+    end
     if type(result) ~= "table" then failed("player", "invalid snapshot"); return false end
     for i, slot in ipairs(order) do
         if paths[slot] ~= result[i] then

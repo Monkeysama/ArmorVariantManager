@@ -107,6 +107,7 @@ struct Player : Common {
         "getGameObjectData(app.cPlayerGameObjectSupporter.PLAYER_GAME_OBJECT)");
     Method setting = method("app.cPlayerGameObjectSupporter.cGameObjectData", "get_MeshSetting");
     Method mesh = method("ace.MeshSettingCore", "get_Mesh");
+    Method materials = method("via.render.Mesh", "get_MaterialNum");
 };
 
 // Only compare numeric identities. Never dereference a value from a previous frame.
@@ -128,6 +129,10 @@ int player(lua_State* L) {
     if (!info || !read.call(m.validInfo, info).flag) return failed(L, "player not ready");
     auto owner = read.object(m.supporter, read.object(m.entity, info));
     if (!owner) return failed(L, read.error);
+    // Optional output for the current frame. A failed count must never invalidate
+    // a good player binding or publish a partially updated layout to Lua.
+    bool counts = m.materials && lua_istable(L, 3) && !lua_toboolean(L, 2);
+    std::array<int, 9> sizes{};
     Snapshot current{};
     for (size_t i = 0; i < current.size(); ++i) {
         lua_rawgeti(L, 1, i + 1);
@@ -158,11 +163,23 @@ int player(lua_State* L) {
         }
         part.mesh = reinterpret_cast<uintptr_t>(mesh);
         part.owner = reinterpret_cast<uintptr_t>(go);
+        if (counts) {
+            Reader query;
+            sizes[i] = query.call(m.materials, mesh).number;
+            if (query.error || sizes[i] < 0) counts = false;
+        }
     }
     if (!current[0].mesh) return failed(L, "no body");
     if (!lua_toboolean(L, 2) && current == previous) {
         lua_pushboolean(L, 1);
-        return 1;
+        if (!counts) return 1;
+        for (size_t i = 0; i < current.size(); ++i) {
+            if (current[i].mesh) lua_pushinteger(L, sizes[i]);
+            else lua_pushnil(L);
+            lua_rawseti(L, 3, i + 1);
+        }
+        lua_pushvalue(L, 3);
+        return 2;
     }
     previous = current;
     lua_createtable(L, static_cast<int>(current.size()), 0);

@@ -108,6 +108,8 @@ Copy-Item release/build/native/Release/ArmorVariantManager_Native.dll ArmorVaria
 
 战斗中，DLL 每帧核对玩家部件、所属对象和资源路径。稳定时每 30 帧由 DLL 检查两层子节点，发现候选或接口不可用时交由 Lua 确认。菜单创建和换装钩子触发即时探测，另每 120 帧只查询角色管理器，缺少创建钩子时每 30 帧补查。脚本首次绑定、菜单创建或换装、直接定位异常和已绑定副本失效时可按名称恢复 Player_UI。创建和换装后最多补查两次，正常关闭状态不按名称搜索。补查与子节点检查错开 15 帧。日志中的 `treeChecks` 和 `menuChecks` 记录稳定复核时两项检查各自的次数。新部件、对象变化或复核失败会触发重绑。依赖材质或贴图识别身体的模型仍定期重查资源。
 
+鬼武者原生部件复核成功时，DLL 可在同一次调用里填入当前各槽的材质数。只有本帧明确返回的表可用于玩家布局，组号仍由 Viscon 维护。实例、所属对象或路径改变时重新绑定。旧 DLL、材质数读取失败、菜单和过场使用 Lua 查询，面板不使用主循环里的数量。日志中的 `layoutHits` 统计原生返回完整材质数的次数。
+
 性能日志每 600 帧报告 P95、P99 和最慢帧。`detail ms` 按调用统计 treeNative、treeLua、menuProbe（管理器查询）和 menuSearch（按名称恢复） 的次数、平均值和最大值，耗时已计入 targets。
 
 鬼武者首次读取或刷新预设库时，DLL 的可选接口 `preset_files()` 只列出同一 REFramework 数据目录下 `ArmorVariantManagerOnimusha/presets` 的直属 JSON 文件。预设内容仍由 Lua 读取，已有索引一致时跳过重写。旧版 DLL、禁用原生或枚举异常时，Lua 用当前游戏的目录筛选 `fs.glob`，失败再读索引并探测编号文件。

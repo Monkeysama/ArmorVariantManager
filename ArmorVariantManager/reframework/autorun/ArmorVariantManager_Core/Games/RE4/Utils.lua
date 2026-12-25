@@ -26,10 +26,21 @@ end
 -- 只复用容器，帧末清掉所有对象引用。布局本身可被调用方保留，不能原地覆写。
 local frame_memo
 local storage = {meshes={}, layouts={}}
+local names_cache = {}
 local spare = {}
-function Utils.begin_frame()
+function Utils.begin_frame(source, counts)
     if frame_memo then Utils.end_frame() end
     frame_memo = storage
+    -- 同帧已核验的部件按固定槽序提供材质数，布局首次访问时再补组号。
+    if counts then
+        for i, slot in ipairs(Utils.MESH_SLOTS) do
+            local count = counts[i]
+            if type(count) == "number" and count >= 0 then
+                local mesh = Utils.get_mesh(source, slot)
+                if mesh then storage.layouts[mesh:get_address()] = count end
+            end
+        end
+    end
 end
 function Utils.end_frame()
     if not frame_memo then return end
@@ -47,10 +58,15 @@ end
 function Utils.visibility_layout(mesh)
     local memo = frame_memo and frame_memo.layouts
     local key = memo and mesh:get_address()
-    if memo and memo[key] then return memo[key] end
-    local m = material_count(mesh)
+    local saved = memo and memo[key]
+    if type(saved) == "table" then return saved end
+    local m = saved or material_count(mesh)
     local ids = group_ids(mesh)
-    local lay = { m = m, ids = ids, count = m + (ids and #ids or 0) }
+    local cached = saved and names_cache[key]
+    local lay = cached and cached.layout
+    if not lay or lay.m ~= m or lay.ids ~= ids then
+        lay = { m = m, ids = ids, count = m + (ids and #ids or 0) }
+    end
     if memo then memo[key] = lay end
     return lay
 end
@@ -298,24 +314,23 @@ function Utils.get_material_names(mesh)
     return names
 end
 
--- 每帧解算要的材质名列表,按网格缓存:{ [网格地址] = { count = 开关数, names = 名字列表, path = 网格资源路径 } }。
--- 命中要求开关数没变;名字读全了才缓存。返回的列表是共用的,调用方不能改它。
+-- 每帧解算要的材质名列表,按网格缓存:{ [网格地址] = { layout = 开关布局, names = 名字列表, path = 网格资源路径 } }。
+-- 命中要求材质数和组号表没变;名字读全了才缓存。返回的列表是共用的,调用方不能改它。
 -- 失效:MdfReplace 换了 mdf2、界面要求重写、目标的事件(读档、换装、过场)时整个清空;
 -- 每 30 帧按这一轮仍是目标的网格核对一次(Utils.prune_material_names),地址不在或网格资源换了的丢掉
-local names_cache = {}
 function Utils.material_names(mesh)
     if not mesh then return {} end
     local ok, lay = pcall(Utils.visibility_layout, mesh)
     if not ok or not lay or lay.count <= 0 then return {} end
     local key = mesh:get_address()
     local hit = names_cache[key]
-    if hit and hit.count == lay.count then return hit.names end
+    if hit and hit.layout.m == lay.m and hit.layout.ids == lay.ids then return hit.names end
     local names, complete = {}, true
     for i = 0, lay.count - 1 do
         local ok_n, name = pcall(Utils.visibility_name, mesh, i, lay)
         if ok_n and name then names[#names + 1] = name else complete = false end
     end
-    if complete then names_cache[key] = { count = lay.count, names = names } end
+    if complete then names_cache[key] = { layout = lay, names = names } end
     return names
 end
 

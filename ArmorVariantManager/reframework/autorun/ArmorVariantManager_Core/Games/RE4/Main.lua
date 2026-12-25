@@ -1569,7 +1569,12 @@ function Main.start(ctx)
         end
 
         -- 一:mesh 实例被换掉 —— 之前写的开关必然全丢,无条件重新应用。每帧四次指针比较,很便宜。
-        local identity = Utils.get_mesh_identity(source)
+        -- 原生核对过整套实例、所属对象和路径的目标在换件时会重建，身份串随该目标一起失效。
+        local identity = target.material_counts and target.verified_identity
+        if not identity then
+            identity = Utils.get_mesh_identity(source)
+            if target.material_counts then target.verified_identity = identity end
+        end
         local mesh_swapped = (last_mesh_identity[target.id] ~= identity)
         if mesh_swapped and last_mesh_identity[target.id] ~= nil and Targets.on_mesh_swapped then Targets.on_mesh_swapped(target) end
         last_mesh_identity[target.id] = identity
@@ -1582,7 +1587,7 @@ function Main.start(ctx)
             ds = { picks = {}, trans = {}, owner = {}, drives = {} }
             dissolve_state[target.id] = ds
         end
-        local switched = {}
+        local switched = force_reapply and {}
         for key, cur in pairs(info.layers) do
             local old = ds.picks[key]
             if not fresh and old and old.name ~= cur.name then
@@ -1590,7 +1595,7 @@ function Main.start(ctx)
                 trans_seq = trans_seq + 1
                 tr.seq = trans_seq
                 ds.trans[key] = tr
-                switched[key] = true
+                if switched then switched[key] = true end
             end
             ds.picks[key] = cur
         end
@@ -1665,11 +1670,6 @@ function Main.start(ctx)
             end
             trans = edit or trans
         end
-        local function owner_of(slot, mat)
-            return Dissolve.transition_layer(owner[slot] and owner[slot][mat],
-                prev_owner[slot] and prev_owner[slot][mat], trans)
-        end
-
         -- 二:mesh 没换但开关被游戏重置了 —— 每帧全量核对太浪费,隔几十帧抽一次。
         -- 预览期间要跳过:那时 mesh 上的状态是故意和 resolved 不一致的,不是漂移。
         local drifted = false
@@ -1695,6 +1695,10 @@ function Main.start(ctx)
             restore_preview_snapshot(source, preview_ending.saved)
         end
         if changed or mesh_swapped or drifted or force_reapply or use_preview or drive_map or drive_stopped then
+            local function owner_of(slot, mat)
+                return Dissolve.transition_layer(owner[slot] and owner[slot][mat],
+                    prev_owner[slot] and prev_owner[slot][mat], trans)
+            end
             apply_resolved(source, resolved, use_preview, owner_of, trans, drive_map, config.armor_mirrors_body == true)
             -- 记住这次谁写了哪个材质;没写到的沿用旧的,好让"放手"那一帧还找得到是哪一层
             for slot, mats in pairs(owner) do
@@ -1866,7 +1870,7 @@ function Main.start(ctx)
         -- 同一帧里各目标共用玩家的 context,条件取值按 context 记一份(Registry.begin_frame)
         if Registry.begin_frame then Registry.begin_frame() end
         -- 网格与开关布局同理(Utils.begin_frame),帧内只取一次
-        if Utils.begin_frame then Utils.begin_frame() end
+        if Utils.begin_frame then Utils.begin_frame(targets[1].source, targets[1].material_counts) end
 
         -- 定位预览:过期就清掉并强制恢复一次
         local preview_active = false
