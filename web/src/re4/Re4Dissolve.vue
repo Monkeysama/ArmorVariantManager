@@ -127,6 +127,8 @@ function setColor(key: string, value: string | null, live = false) {
 }
 // 只发送当前角色勾选的槽位/材质。拖动时合并尚未发出的值，确保恢复指令最后执行。
 const selected = ref<string[]>([]);
+const pickOpen = ref(false);
+const useNotes = ref(true);
 const percent = ref(0);
 const failed = ref(false);
 const choices = computed(() => {
@@ -196,20 +198,28 @@ onBeforeUnmount(() => {
     <section v-if="lib && snapshot.character && snapshot.configVersion === 3" class="re4-panel re4-panel-body">
       <div class="re4-panel-title">{{ t('disPreview') }} <span class="re4-muted re4-small">{{ editing }}</span></div>
       <p class="re4-lead">{{ t('disPreviewHint') }}</p>
-      <details class="dis-pick">
-        <summary>{{ t('disPick') }} ({{ selected.length }})</summary>
-        <div class="dis-list">
+      <div class="dis-pick">
+        <div class="re4-row">
+          <ElButton size="small" :aria-expanded="pickOpen" @click="pickOpen = !pickOpen">
+            {{ pickOpen ? '−' : '+' }} {{ t('disPick') }} ({{ selected.length }})
+          </ElButton>
+          <ElButton size="small" :type="!useNotes ? 'primary' : undefined" :aria-pressed="!useNotes"
+            @click="useNotes = false">{{ t('disOriginalName') }}</ElButton>
+          <ElButton size="small" :type="useNotes ? 'primary' : undefined" :aria-pressed="useNotes"
+            @click="useNotes = true">{{ t('disNoteName') }}</ElButton>
+        </div>
+        <div v-if="pickOpen" class="dis-list">
           <div v-for="{ slot, materials } in choices" :key="slot.id">
             <strong>{{ slot.label }}</strong>
             <div class="dis-options">
-              <label v-for="m in materials" :key="m.name">
+              <label v-for="m in materials" :key="m.name" :title="useNotes ? m.name : m.note">
                 <input v-model="selected" type="checkbox" :value="slot.id + '/' + m.name" />
-                {{ m.name }} {{ m.note }}
+                {{ useNotes && m.note?.trim() ? m.note : m.name }}
               </label>
             </div>
           </div>
         </div>
-      </details>
+      </div>
       <div class="re4-row dis-progress">
         <label for="dis-progress">{{ t('disProgress') }}</label>
         <input id="dis-progress" v-model.number="percent" type="range" min="0" max="100" :disabled="!selected.length" />
@@ -340,7 +350,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .dis-pick { margin: 8px 0 12px; }
-.dis-pick summary, .dis-options label { cursor: pointer; }
+.dis-options label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .dis-list { max-height: 14em; overflow: auto; padding-top: 8px; }
 .dis-options { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0 10px; overflow-wrap: anywhere; }
 .dis-options input, .dis-progress input { accent-color: var(--el-color-primary); }

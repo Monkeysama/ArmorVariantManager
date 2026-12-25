@@ -46,9 +46,13 @@ local function manual_preview(ctx, st, x, y, w)
     for _, row in ipairs(snap.look or {}) do
         if row.on and row.kind ~= "group" then visible[row.slot .. "/" .. row.material] = true end
     end
-    local clicked = W.button((m.open and "− " or "+ ") .. t("disPick"), x, y, nil, 26)
+    local clicked, pick_w = W.button((m.open and "− " or "+ ") .. t("disPick"), x, y, nil, 26)
     if clicked then m.open = not m.open end
-    y = y + 32
+    local mode, used = W.segments(x + pick_w + 12, y, w - pick_w - 12, {
+        { t("disOriginalName"), "name" }, { t("disNoteName"), "note" },
+    }, st.dis_label or "note")
+    if mode then st.dis_label = mode end
+    y = y + used + 6
     for _, slot in ipairs(snap.slots or {}) do
         local flow
         for _, mat in ipairs(slot.materials or {}) do
@@ -59,8 +63,11 @@ local function manual_preview(ctx, st, x, y, w)
                         flow = W.flow(x, y, w, 14, 24)
                         flow:text(slot.label, C.muted, W.small())
                     end
-                    local label = mat.name .. (mat.note and (" " .. mat.note) or "")
-                    local changed, on = flow:checkbox(label, m.selected[key] == true, { font = W.small() })
+                    local note = mat.note and mat.note:match("%S") and mat.note or nil
+                    local original = st.dis_label == "name"
+                    local label = original and mat.name or note or mat.name
+                    local tip = note and (original and note or mat.name)
+                    local changed, on = flow:checkbox(label, m.selected[key] == true, { font = W.small(), tip = tip })
                     if changed then m.selected[key] = on end
                 end
                 if m.selected[key] then keys[#keys + 1] = key end
