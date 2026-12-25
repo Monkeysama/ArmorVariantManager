@@ -110,6 +110,8 @@ Copy-Item release/build/native/Release/ArmorVariantManager_Native.dll ArmorVaria
 
 性能日志每 600 帧报告 P95、P99 和最慢帧。`detail ms` 按调用统计 treeNative、treeLua 和 menuProbe 的次数、平均值和最大值，耗时已计入 targets。
 
+鬼武者调色按需读取 MDF2 原值，按文件路径缓存字节和已查询的参数位置。遇到非常规分量数或解析异常时尝试完整解析。变量先按名称哈希定位，并核对索引范围、名称和类型，失败时只对该材质改用完整枚举。调色界面和导出仍能获取完整参数列表。性能日志的 paletteOriginal 记录原值查询耗时，paletteDirect 和 paletteFallback 分别记录首次直接定位与回退枚举，已缓存的变量不重复计数。
+
 ### 原生预览
 
 以下以 Visual Studio 多配置生成器为例，在 x64 开发环境执行：

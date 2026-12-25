@@ -136,6 +136,23 @@ do
     assert(vals[0].w == 0 and vals[1].x == 0)
     Palette.fade_step(mesh, plan3, 1)
     assert(near(vals[0].w, 0.6), "back to its own strength")
+    -- 鬼武者只查改动的模式时，仍要按需查出没有显式覆盖的配对颜色。
+    require("ArmorVariantManager_Core.Games.RE4.GameProfile").select("Onimusha")
+    local direct, raw = 0, mesh.call
+    function mesh:call(method, j, k, v)
+        if method=="getMaterialVariableIndex" then
+            direct=direct+1
+            return k==Palette.name_hash("L2Param") and 1 or 0
+        end
+        return raw(self,method,j,k,v)
+    end
+    vals[1].x = 3
+    local directPlan = Palette.fade_begin(mesh, {Hair = {L2Param = {x = 0}}}, {}, discrete)
+    assert(direct==2, "query both mode and coupled colour")
+    Palette.fade_step(mesh, directPlan, 0.5)
+    assert(vals[0].w == 0 and vals[1].x == 0)
+    Palette.fade_step(mesh, directPlan, 1)
+    assert(near(vals[0].w, 0.6))
 end
 
 print("PASS: RE4 palette fades: sources, fade-in / fade-out / manual durations, interpolation from what is on screen, enums switch at halfway, retargeting mid-fade, restore at the end")

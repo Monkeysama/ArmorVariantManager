@@ -309,3 +309,71 @@ local re9_dead = Palette.ineffective(Palette.effects_index(RE9Effects), generic,
 assert(re9_dead and re9_dead[rule[1]] and re9_dead[rule[1]].why[1].texture == rule[3])
 
 print("PASS: RE4 palette: built-in profiles (114 lilToon entries), main + addon matching, priority, data override, generic fallback, type checks, sparse overrides, reset/clean, mesh writes (components, same-named materials, live components kept, restore), Dissolve_Flag sync, draft export and prune, null-texture effects (normalise, signature + texture-set match, merged components, any-null rules, real lilToon emission rule), master-matched auto vanilla profiles, RE9 name-hash texture lookup with generic rules")
+
+-- 只给鬼武者的应用路径使用名称索引。完整枚举仍供界面、导出和回退使用。
+do
+    local profile = require("ArmorVariantManager_Core.Games.RE4.GameProfile")
+    local function make(mode)
+        local m = fake_mesh({{name="Skin", vars={
+            {name="BaseColor",t=F4,v={0.2,0.5,0.7,1}}, {name="Gloss",t=F,v=0.25},
+            {name="Metallic",t=F,v=0.4} }}})
+        local raw, counts = m.call, {index=0, names=0, types=0}
+        function m:call(method, j, k, v)
+            if method == "getMaterialVariableIndex" then
+                counts.index = counts.index + 1
+                if mode == "missing" then error("method unavailable") end
+                if mode == "wrong" then return 0 end
+                if mode == "range" then return 255 end
+                for i,item in ipairs(self.mats[j+1].vars) do
+                    if Palette.name_hash(item.name) == k then return i-1 end
+                end
+                return -1
+            elseif method == "getMaterialVariableName" then
+                assert(k >= 0 and k < 3)
+                counts.names = counts.names + 1
+            elseif method == "getMaterialVariableType" then
+                counts.types = counts.types + 1
+                if mode == "badType" and counts.types == 1 then return 99 end
+            end
+            return raw(self, method, j, k, v)
+        end
+        return m, counts
+    end
+    local gloss = {Skin={Gloss=0.75}}
+    for _,game in ipairs({"RE4", "RE9"}) do
+        profile.select(game)
+        local m, c = make()
+        Palette.apply_mesh(m, gloss, {})
+        assert(c.index==0 and c.names==3 and var(m,0,"Gloss")==0.75)
+    end
+    profile.select("Onimusha")
+    local details = {}
+    Palette.perf = {clock=os.clock, detail=function(key) details[key]=(details[key] or 0)+1 end}
+    local m, c = make()
+    local state = {}
+    Palette.apply_mesh(m, gloss, state)
+    Palette.apply_mesh(m, gloss, state)
+    assert(c.index==1 and c.names==1 and c.types==1 and details.paletteDirect==1)
+    assert(Palette.original(state,m,0,"Gloss")==0.25)
+    assert(Palette.original(state,m,0,"Metallic")==0.4 and c.index==2)
+    Palette.apply_mesh(m, {Skin={BaseColor={x=0.9},Metallic=0.8}}, state)
+    assert(c.index==3 and var(m,0,"Gloss")==0.25 and var(m,0,"Metallic")==0.8)
+    assert(var(m,0,"BaseColor")[1]==0.9 and var(m,0,"BaseColor")[2]==0.5)
+    Palette.apply_mesh(m, nil, state)
+    assert(c.index==3 and var(m,0,"BaseColor")[1]==0.2 and var(m,0,"Metallic")==0.4)
+    Palette.prune(state, {})
+    Palette.apply_mesh(m, gloss, state)
+    assert(c.index==4 and details.paletteFallback==nil)
+    assert(Palette.read_vars(m,0).BaseColor.k==0 and c.names==7, "explicit enumeration remains complete")
+    for _,mode in ipairs({"missing","wrong","range","badType"}) do
+        local item, calls = make(mode)
+        local fresh = {}
+        Palette.apply_mesh(item, gloss, fresh)
+        assert(var(item,0,"Gloss")==0.75 and var(item,0,"BaseColor")[1]==0.2)
+        Palette.apply_mesh(item, {Skin={Metallic=0.6,Missing=1}}, fresh)
+        assert(calls.index==1 and var(item,0,"Gloss")==0.25 and var(item,0,"Metallic")==0.6)
+    end
+    assert(details.paletteFallback==4)
+    Palette.perf = nil
+end
+print("PASS: Onimusha direct palette lookup, material fallback, original values, restore and prune")

@@ -1081,7 +1081,15 @@ function Main.start(ctx)
     -- pal:叠好的覆盖表(v3 = 生效的方案,v2 = config.palette)。还原的目标优先取 mdf2 文件里的原值
     -- (mdf2_cache:{ [相对路径] = 解析结果 | false },换 mdf / 重读映射时清空)
     local mdf2_cache = {}
-    local function file_original(mesh, _, material, param) return Mdf2.file_value(mesh, material, param, mdf2_cache) end
+    Palette.perf = profile.name == "Onimusha" and ctx.perf or nil
+    local function file_original(mesh, _, material, param)
+        local perf = Palette.perf
+        if not perf then return Mdf2.file_value(mesh, material, param, mdf2_cache) end
+        local start = perf.clock()
+        local value, reason = Mdf2.file_value(mesh, material, param, mdf2_cache)
+        perf.detail("paletteOriginal", start)
+        return value, reason
+    end
     local function apply_palette(target, source, pal)
         local state = palette_state[target.id]
         if pal and next(pal) == nil then pal = nil end
