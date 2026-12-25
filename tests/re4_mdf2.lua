@@ -267,3 +267,57 @@ end)
 assert(export.MDFVersion == "ONIWOTS" and export["Property List"][2].Value == 0.75)
 assert(export["Property List"][6].Value == 0)
 print("PASS: Onimusha .51 layout, tail padding, live palette and original morph progress")
+
+-- 原值查询只索引需要的材质和参数；验证旧的完整读取、无文件及重载行为。
+do
+    local old_open, old_parse = io.open, Oni.parse
+    local data, reads, full = file, 0, 0
+    local mesh = {call=function(self, method)
+        if method == "get_Material" then return self end
+        assert(method == "get_ResourcePath")
+        return "art/test_avmr17.mdf2"
+    end}
+    io.open = function(path, mode)
+        assert(path == "$natives/STM/art/test.mdf2.51" and mode == "rb")
+        reads = reads + 1
+        if not data then return nil end
+        return {read=function() return data end, close=function() end}
+    end
+    Oni.parse = function(bytes) full = full + 1; return old_parse(bytes) end
+    local cache = {}
+    local function get(name, mat)
+        return Oni.file_value(mesh, mat or MAT.name, name, cache)
+    end
+    assert(get("Roughness") == 0.5 and get("VFX_OniMorph_BodyRate") == 0)
+    local value = get("BaseColor")
+    value[1] = 99
+    local again = get("BaseColor")
+    assert(again[1] == 0.25 and again[2] == 0.5 and again[3] == 0.75 and again[4] == 1)
+    local v, err = get("Base")
+    assert(v == nil and err == "parameter not in file")
+    v, err = get("BaseColor", "none")
+    assert(v == nil and err == "material not in file")
+    assert(reads == 1 and full == 0)
+    MAT.props[2][1], MAT.props[2][2] = "粗糙度", {0.25}
+    MAT.props[3][2] = {0.5, 0.75}
+    data = build(MAT, true)
+    assert(get("Roughness") == 0.5)
+    cache = {}
+    assert(get("粗糙度") == 0.25 and full == 0)
+    local pair = get("BaseColor")
+    assert(pair[1] == 0.5 and pair[2] == 0.75 and pair[3] == nil and full == 1)
+    assert(get("粗糙度") == 0.25 and full == 1)
+    data, cache = file:sub(1, -2), {}
+    v, err = get("BaseColor")
+    assert(v == nil and err:find("bounds") and full == 2)
+    data, cache = file:sub(1,136) .. string.pack("<i4", -1) .. file:sub(141), {}
+    v, err = get("UseDetail")
+    assert(v == nil and err:find("parameter range") and full == 3)
+    data, cache = nil, {}
+    v, err = get("BaseColor")
+    assert(v == nil and err:find("not readable"))
+    local before = reads
+    assert(get("Roughness") == nil and reads == before)
+    io.open, Oni.parse = old_open, old_parse
+end
+print("PASS: Onimusha selective palette values, cache, invalidation, bounds and full fallback")

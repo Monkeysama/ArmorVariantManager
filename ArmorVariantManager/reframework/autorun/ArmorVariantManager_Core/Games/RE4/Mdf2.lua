@@ -92,15 +92,39 @@ function Mdf2.texture_paths(data)
     return paths
 end
 
+local function block(data, offset, elements, stride)
+    if elements < 0 or offset < 0 or offset > #data or elements > (#data - offset) // stride then
+        error("invalid mdf2 table bounds")
+    end
+end
+
+local function property_block(data, b, extra)
+    local size, n = u(data, "<i4", b + 12), u(data, "<i4", b + 16)
+    local headers, base = u(data, "<I8", b + 52 + extra), u(data, "<I8", b + 76 + extra)
+    block(data, headers, n, 24)
+    -- ONIWOTS may omit the alignment bytes at the end of the last block.
+    local stored = oni and u(data, "<I4", b + 20) * 4 or size
+    if stored > size then error("invalid mdf2 float count") end
+    block(data, base, stored, 1)
+    return n, headers, base, stored, size
+end
+
+local function property_range(data, h, stored)
+    local offset, n = u(data, "<i4", h + 16), u(data, "<I2", h + 20)
+    if offset < 0 or offset + 4 * n > stored then error("invalid mdf2 parameter range") end
+    return offset, n
+end
+
 -- data:整个文件内容。返回 { version, materials = { [i] = 材质 } };不是 mdf2 / 版本不对时报错
 function Mdf2.parse(data)
     local count, shift, extra = layout(data)
     local out = { version = Mdf2.VERSION, materials = {} }
     for m = 0, count - 1 do
         local b = 16 + m * (100 + extra)
+        local prop_count, prop_headers, prop_data, stored, size = property_block(data, b, extra)
         local mat = {
             name = utf16(data, u(data, "<I8", b)),
-            prop_block_size = u(data, "<i4", b + 12),
+            prop_block_size = size,
             bake_texture_array_size = u(data, "<i4", b + 32 + shift),
             shader_type = u(data, "<i4", b + 36 + shift),
             flags = u(data, "<i4", b + 40 + shift),
@@ -108,31 +132,17 @@ function Mdf2.parse(data)
             shader_lod = u(data, "<i4", b + 48 + shift),
             props = {}, textures = {}, mmtrs = {}, gpbf = {},
         }
-        local prop_count = u(data, "<i4", b + 16)
         local tex_count, tex_headers = texture_table(data, b, shift, extra)
         local gpbf_names = u(data, "<i4", b + 24 + shift)
-        local prop_headers = u(data, "<I8", b + 52 + extra)
-        local gpu_buffer, prop_data = u(data, "<I8", b + 68 + extra), u(data, "<I8", b + 76 + extra)
+        local gpu_buffer = u(data, "<I8", b + 68 + extra)
         mat.prop_data = prop_data
         mat.mmtr = utf16(data, u(data, "<I8", b + 84 + extra))
         local mmtrs_offset = u(data, "<I8", b + 92 + extra)
-        local function block(offset, elements, stride)
-            if elements < 0 or offset < 0 or offset > #data or elements > (#data - offset) // stride then
-                error("invalid mdf2 table bounds")
-            end
-        end
-        block(prop_headers, prop_count, 24)
-        block(gpu_buffer, gpbf_names, 32)
-        -- ONIWOTS may omit the alignment bytes at the end of the last block.
-        local stored = oni and u(data, "<I4", b + 20) * 4 or mat.prop_block_size
-        if stored > mat.prop_block_size then error("invalid mdf2 float count") end
-        block(prop_data, stored, 1)
+        block(data, gpu_buffer, gpbf_names, 32)
         for i = 0, prop_count - 1 do
             local h = prop_headers + i * 24
-            local p = { name = utf16(data, u(data, "<I8", h)), offset = u(data, "<i4", h + 16), count = u(data, "<I2", h + 20), values = {} }
-            if p.offset < 0 or p.offset + 4 * p.count > stored then
-                error("invalid mdf2 parameter range")
-            end
+            local offset, n = property_range(data, h, stored)
+            local p = { name = utf16(data, u(data, "<I8", h)), offset = offset, count = n, values = {} }
             for k = 0, p.count - 1 do p.values[k + 1] = u(data, "<f", prop_data + p.offset + k * 4) end
             mat.props[#mat.props + 1] = p
         end
@@ -147,12 +157,12 @@ function Mdf2.parse(data)
             mat.textures[#mat.textures + 1] = { type = utf16(data, u(data, "<I8", h)), path = utf16(data, u(data, "<I8", h + 16)) }
         end
         if mmtrs_offset ~= 0 then
-            block(mmtrs_offset, 8, 8)
+            block(data, mmtrs_offset, 8, 8)
             for k = 0, 7 do
                 local o = u(data, "<I8", mmtrs_offset + k * 8)
                 local list = {}
                 local n = u(data, "<I4", o)
-                block(o + 4, n, 4)
+                block(data, o + 4, n, 4)
                 for j = 0, n - 1 do list[#list + 1] = u(data, "<I4", o + 4 + j * 4) end
                 mat.mmtrs[#mat.mmtrs + 1] = list
             end
@@ -335,6 +345,55 @@ function Mdf2.export(mesh, j, material, palette, effects_index)
     return Mdf2.preset_from_runtime(material, props, textures, mmtr), reason
 end
 
+-- 鬼武者调色只需要几个原值。按文件缓存原始字节和已访问的参数位置，
+-- 不解码无关的参数、贴图、GPBF 和 MMTRS。导出和改写仍使用完整解析。
+local function material_block(data, material)
+    local count, _, extra = layout(data)
+    for i = 0, count - 1 do
+        local b = 16 + i * (100 + extra)
+        if utf16(data, u(data, "<I8", b)) == material then
+            local n, headers, base, stored = property_block(data, b, extra)
+            return { count=n, headers=headers, base=base, stored=stored, fields={} }
+        end
+    end
+    return false
+end
+
+local function locate_field(data, mat, param)
+    -- 常见的 ASCII 参数直接比较带终止符的 UTF-16LE 字节，避免逐项转成 Lua 字符串。
+    local key
+    if not param:find("[^a-zA-Z0-9_]") then key = param:gsub(".", "%0\0") .. "\0\0" end
+    for i = 0, mat.count - 1 do
+        local h = mat.headers + i * 24
+        local pos = string.unpack("<I8", data, h + 1)
+        if pos < 0 or pos > #data - 2 then error("invalid mdf2 property name") end
+        if (key and data:sub(pos + 1, pos + #key) == key) or (not key and utf16(data, pos) == param) then
+            local offset, n = property_range(data, h, mat.stored)
+            if n ~= 1 and n ~= 4 then error("use full parser for non-palette property") end
+            return { offset=mat.base + offset, count=n }
+        end
+    end
+    return false
+end
+
+local function requested_value(entry, material, param)
+    local mat = entry.blocks[material]
+    if mat == nil then
+        mat = material_block(entry.bytes, material)
+        entry.blocks[material] = mat
+    end
+    if not mat then return nil, "material not in file" end
+    local field = mat.fields[param]
+    if field == nil then
+        field = locate_field(entry.bytes, mat, param)
+        mat.fields[param] = field
+    end
+    if not field then return nil, "parameter not in file" end
+    if field.count == 1 then return u(entry.bytes, "<f", field.offset) end
+    local x, y, z, w = string.unpack("<ffff", entry.bytes, field.offset + 1)
+    return {x, y, z, w}
+end
+
 -- 网格当前 mdf2 文件里某个材质参数的值(原版值):float 返回数值,float4 返回 { x, y, z, w } 数组。
 -- cache 可选:{ [相对路径] = 解析结果 | false },一次操作里读很多参数时避免重复读文件。
 -- 读不到(材质打包在 pak 里、原生插件太旧、文件里没有这个材质 / 参数)返回 nil, 原因
@@ -346,10 +405,17 @@ function Mdf2.file_value(mesh, material, param, cache)
         local parsed = cache and cache[rel]
         if parsed == nil then
             local data = read_file(rel)
-            parsed = data and Mdf2.parse(data) or false
+            parsed = data and (oni and { bytes=data, blocks={} } or Mdf2.parse(data)) or false
             if cache then cache[rel] = parsed end
         end
         if not parsed then return nil, rel .. ": not readable" end
+        if parsed.bytes then
+            local fast, value, reason = pcall(requested_value, parsed, material, param)
+            if fast then return value, reason end
+            -- 布局异常或非常规分量数按原解析器处理。成功后该路径沿用完整结果。
+            parsed = Mdf2.parse(parsed.bytes)
+            if cache then cache[rel] = parsed end
+        end
         local mat = Mdf2.find(parsed, material)
         if not mat then return nil, "material not in file" end
         for _, p in ipairs(mat.props) do
