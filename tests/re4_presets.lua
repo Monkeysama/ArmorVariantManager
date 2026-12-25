@@ -209,4 +209,53 @@ do
     assert(fs["ArmorVariantManager/presets/" .. id .. ".json"].name_en == nil)
 end
 
+-- 按当前游戏目录枚举。原生表（含空表）就是结果；旧 DLL 和报错都交回 Lua。
+do
+    local profile = require("ArmorVariantManager_Core.Games.RE4.GameProfile")
+    local module = "ArmorVariantManager_Core.Games.RE4.Presets"
+    for _, game in ipairs({"Onimusha", "RE9", "RE4"}) do
+        profile.select(game)
+        package.loaded[module] = nil
+        local libmod = require(module)
+        local dir = game == "RE4" and "ArmorVariantManager" or ("ArmorVariantManager" .. game)
+        local index, writes, pattern, stats = {ids={}}, 0, nil, {}
+        local disk = {
+            load = function(path)
+                if path == dir .. "/presets/_index.json" then return index end
+                if path == dir .. "/presets/ShinanoObsidian.json" then return {source="mod", config={}} end
+            end,
+            dump = function(path, data)
+                assert(path == dir .. "/presets/_index.json")
+                writes, index = writes + 1, data
+            end,
+            glob = function(filter)
+                pattern = filter
+                return {dir .. "/presets/ShinanoObsidian.json", dir .. "/presets/_index.json"}
+            end,
+            perf = {clock=os.clock, detail=function(k) stats[k] = (stats[k] or 0) + 1 end},
+        }
+        local lib = libmod.library(disk)
+        if game == "Onimusha" then
+            disk.preset_files = function() return {"_index.json", "ShinanoObsidian.json"} end
+            assert(lib.list()[1].id == "ShinanoObsidian" and #lib.list() == 1)
+            assert(pattern == nil and stats.presetNative == 1 and stats.presetScan == 1)
+            assert(writes == 1 and index.ids[1] == "ShinanoObsidian")
+            lib.refresh()
+            assert(#lib.list() == 1 and writes == 1 and stats.presetNative == 2)
+            lib.refresh()
+            disk.preset_files = function() return {} end
+            assert(#lib.list() == 0 and not pattern)
+            lib.refresh()
+            disk.preset_files = function() error("directory unavailable") end
+            assert(#lib.list() == 1 and pattern and stats.presetGlob == 1)
+            lib.refresh()
+            pattern = nil
+            disk.preset_files = function() return nil end
+        end
+        assert(lib.list()[1].id == "ShinanoObsidian")
+        assert(pattern == dir .. "[/\\\\]presets[/\\\\].*\\.json")
+    end
+    package.loaded[module] = Presets
+end
+
 print("PASS: preset fingerprint matching (full / partial / none, missing armor), preset files (ids, tombstone reuse, read-only mod presets, deep copies), mod preset overwrite / restore, ranking and 5-entry auto-save, bilingual preset names")

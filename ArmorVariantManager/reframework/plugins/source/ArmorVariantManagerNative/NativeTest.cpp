@@ -4,6 +4,8 @@
 #include <windows.h>
 #include <cassert>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <cstring>
 #include <string_view>
 #include "reframework/API.h"
@@ -86,7 +88,15 @@ void run(lua_State* L, const char* code) {
 
 int main(int argc, char** argv) {
     assert(argc == 3);
-    auto dll = LoadLibraryA(argv[1]);
+    namespace fs = std::filesystem;
+    const auto fixture = fs::temp_directory_path() / ("avm-presets-" + std::to_string(GetCurrentProcessId()));
+    assert(fs::create_directory(fixture));
+    const auto framework = fixture / "reframework";
+    const auto presets = framework / "data" / "ArmorVariantManagerOnimusha" / "presets";
+    const auto plugin = framework / "plugins" / fs::path(argv[1]).filename();
+    fs::create_directories(plugin.parent_path());
+    fs::copy_file(argv[1], plugin);
+    auto dll = LoadLibraryW(plugin.c_str());
     assert(dll);
     auto init = reinterpret_cast<REFPluginInitializeFn>(GetProcAddress(dll, "reframework_plugin_initialize"));
     auto required = reinterpret_cast<REFPluginRequiredVersionFn>(GetProcAddress(dll, "reframework_plugin_required_version"));
@@ -129,6 +139,18 @@ int main(int argc, char** argv) {
         auto L = luaL_newstate();
         luaL_openlibs(L);
         attach(L);
+        if (i == 0) {
+            run(L, "assert(#avm_native.preset_files()==0)");
+            fs::create_directories(presets.parent_path());
+            std::ofstream(presets) << "not a directory";
+            run(L, "local files,err=avm_native.preset_files(); assert(files==nil and err)");
+            assert(fs::remove(presets));
+            fs::create_directories(presets / "nested");
+            std::ofstream(presets / "nested" / "wrong.json") << "{}";
+            std::ofstream(presets / "wrong.txt") << "{}";
+            std::ofstream(presets / "ShinanoObsidian.json") << "{}";
+            std::ofstream(framework / "data" / "unrelated.json") << "{}";
+        }
         reads = 0;
         run(L, R"lua(
             a=avm_native
@@ -170,7 +192,15 @@ int main(int argc, char** argv) {
         lua_setglobal(L, "adapter");
         run(L, R"lua(
             log={warn=function(s) assert(s:find("slot mismatch")) end}
+            adapter.init({native=false})
+            assert(adapter.preset_files()==nil)
             assert(adapter.init({})==a.now)
+            local files=adapter.preset_files()
+            assert(#files==1 and files[1]=="ShinanoObsidian.json")
+            local list=a.preset_files
+            a.preset_files=nil
+            assert(adapter.preset_files()==nil)
+            a.preset_files=list
             local order={"body","head","hair","cloak","gauntlet","amulet","oni_body","oni_head","oni_hair"}
             assert(adapter.player(ids,order,{body="art/ch001_00_00.mesh"}))
             assert(adapter.player(ids,order))
@@ -224,5 +254,6 @@ int main(int argc, char** argv) {
         duplicate = pairMode = false;
         lua_close(L);
     }
-    FreeLibrary(dll);
+    assert(FreeLibrary(dll));
+    fs::remove_all(fixture);
 }

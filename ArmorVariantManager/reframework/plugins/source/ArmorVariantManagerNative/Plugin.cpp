@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <array>
 #include <new>
+#include <filesystem>
 #include <cstdint>
 #include <cstring>
 #include <string_view>
@@ -11,6 +12,8 @@ extern "C" {
 #include "lua.h"
 #include "lauxlib.h"
 }
+
+extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace {
 static_assert(sizeof(void*) == 8 && std::string_view(LUA_RELEASE) == "Lua 5.4.3");
@@ -360,6 +363,36 @@ int enumerate(lua_State* L, bool descriptors) {
 int roots(lua_State* L) { return enumerate(L, false); }
 int locate(lua_State* L) { return enumerate(L, true); }
 
+// PluginLoader and json.load_file use the same REFramework persistent root,
+// including installations redirected to AppData. Never accept a path from Lua.
+int presetFiles(lua_State* L) {
+    namespace fs = std::filesystem;
+    wchar_t path[1024];
+    const auto length = GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), path, 1024);
+    if (!length || length >= 1024) return failed(L, "plugin path unavailable");
+    try {
+        const auto plugins = fs::path(path).parent_path();
+        const auto root = plugins.parent_path();
+        if (_wcsicmp(plugins.filename().c_str(), L"plugins") ||
+            _wcsicmp(root.filename().c_str(), L"reframework"))
+            return failed(L, "unknown plugin directory");
+        const auto dir = root / L"data" / L"ArmorVariantManagerOnimusha" / L"presets";
+        lua_newtable(L);
+        if (!fs::exists(dir)) return 1;
+        lua_Integer count = 0;
+        for (const auto& entry : fs::directory_iterator(dir)) {
+            if (entry.path().extension() != L".json" || !entry.is_regular_file()) continue;
+            // Match the narrow path encoding used by REFramework's fs.glob and JSON bindings.
+            const auto name = entry.path().filename().string();
+            lua_pushlstring(L, name.data(), name.size());
+            lua_rawseti(L, -2, ++count);
+        }
+        return 1;
+    } catch (const std::exception&) {
+        return failed(L, "cannot enumerate preset files");
+    }
+}
+
 int now(lua_State* L) {
     static const double unit = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return 1.0 / f.QuadPart; }();
     LARGE_INTEGER value;
@@ -368,7 +401,9 @@ int now(lua_State* L) {
     return 1;
 }
 void attach(lua_State* L) {
-    lua_createtable(L, 0, 6);
+    lua_createtable(L, 0, 7);
+    lua_pushcfunction(L, presetFiles);
+    lua_setfield(L, -2, "preset_files");
     lua_pushinteger(L, 1);
     lua_setfield(L, -2, "version");
     lua_pushcfunction(L, now);

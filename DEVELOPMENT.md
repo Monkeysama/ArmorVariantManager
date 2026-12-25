@@ -110,6 +110,10 @@ Copy-Item release/build/native/Release/ArmorVariantManager_Native.dll ArmorVaria
 
 性能日志每 600 帧报告 P95、P99 和最慢帧。`detail ms` 按调用统计 treeNative、treeLua、menuProbe（管理器查询）和 menuSearch（按名称恢复） 的次数、平均值和最大值，耗时已计入 targets。
 
+鬼武者首次读取或刷新预设库时，DLL 的可选接口 `preset_files()` 只列出同一 REFramework 数据目录下 `ArmorVariantManagerOnimusha/presets` 的直属 JSON 文件。预设内容仍由 Lua 读取，已有索引一致时跳过重写。旧版 DLL、禁用原生或枚举异常时，Lua 用当前游戏的目录筛选 `fs.glob`，失败再读索引并探测编号文件。
+
+诊断中的 `panelOpenSnapshot` 和 `panelOpenDraw` 分别记录独立面板每次打开时的快照和第一次绘制，后续刷新记为 `panelSnapshot` 和 `panelDraw`。`presetScan` 包含列目录、读取预设和维护索引，`presetNative` 表示原生列目录成功，`presetGlob` 表示调用了 Lua 的全目录遍历。分项存在包含关系，不能相加计算总耗时。
+
 鬼武者调色按需读取 MDF2 原值，按文件路径缓存字节和已查询的参数位置。遇到非常规分量数或解析异常时尝试完整解析。变量先按名称哈希定位，并核对索引范围、名称和类型，失败时只对该材质改用完整枚举。调色界面和导出仍能获取完整参数列表。性能日志的 paletteOriginal 记录原值查询耗时，paletteDirect 和 paletteFallback 分别记录首次直接定位与回退枚举，已缓存的变量不重复计数。
 
 ### 原生预览

@@ -1160,6 +1160,7 @@ function Main.start(ctx)
     -- 套用 = 当前配置先进自动保存,再整份换成预设的内容。从不自动切换。
     -- ============================================================
     local preset_lib = Presets.library({
+        preset_files = ctx.preset_files, perf = ctx.perf,
         load = function(path) return json.load_file(path) end,
         dump = function(path, t) return json.dump_file(path, t) end,
         glob = (fs and fs.glob) and function(pattern) return fs.glob(pattern) end or nil,
@@ -3784,7 +3785,7 @@ function Main.start(ctx)
     if Main.reff then
         local ok_p, err_p = pcall(function()
             Main.panel = require("ArmorVariantManager_Core.Games.RE4.Panel.Panel").new({
-                controller = Main.reff, global_config = global_config, save_global_settings = save_global_settings,
+                controller = Main.reff, perf = ctx.perf, global_config = global_config, save_global_settings = save_global_settings,
                 version = version, hotkeys = Ops.PANEL_KEYS,
                 set_language = function(lang)
                     if Ops.set_global(global_config, "language", lang) then save_global_settings() end

@@ -25,6 +25,12 @@ function Native.init(settings)
     end
 end
 
+-- 可选扩展。旧版 DLL 或禁用原生时由预设库继续走 fs.glob。
+function Native.preset_files()
+    if not api or type(api.preset_files) ~= "function" then return nil end
+    return api.preset_files()
+end
+
 local function failed(key, reason)
     retry[key] = frame + 120
     failures = failures + 1
