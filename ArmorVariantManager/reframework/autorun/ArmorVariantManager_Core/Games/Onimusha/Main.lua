@@ -45,11 +45,12 @@ function Main.start(ctx)
     profile.conditions = require("ArmorVariantManager_Core.Games.Onimusha.Conditions")
     ctx.targets.prune_material_names = require("ArmorVariantManager_Core.Games.RE4.Utils").prune_material_names
     local settings = json.load_file(profile.config_dir .. "/Diagnostics.json")
+    local clock = require("ArmorVariantManager_Core.Games.Onimusha.Native").init(settings)
     local diagnostics_enabled = type(settings) == "table" and settings.enabled == true
     require("ArmorVariantManager_Core.Games.Onimusha.LooseIndex").init(diagnostics_enabled)
     if diagnostics_enabled then
         ctx.frame_sample = diagnostics(ctx.targets)
-        ctx.perf = require("ArmorVariantManager_Core.Games.RE4.Perf").new(profile.name)
+        ctx.perf = require("ArmorVariantManager_Core.Games.RE4.Perf").new(profile.name, clock)
     end
     require("ArmorVariantManager_Core.Games.Onimusha.Morph").install(ctx.frame_sample ~= nil, ctx.perf)
     ctx.targets.sync_dissolve = require("ArmorVariantManager_Core.Games.RE4.Dissolve").sync_targets

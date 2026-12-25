@@ -100,7 +100,9 @@ ctest --test-dir release/build/native -C Release --output-on-failure
 Copy-Item release/build/native/Release/ArmorVariantManager_Native.dll ArmorVariantManager/reframework/plugins/
 ```
 
-通用包和生化版包含此 DLL。仅鬼武者注册 `avm_native`。缺少 DLL 或宿主 Lua 不兼容时继续使用 Lua 搜索。
+通用包和生化版包含此 DLL。仅鬼武者注册 `avm_native`。缺少 DLL 或宿主 Lua 不兼容时继续使用 Lua 搜索。首次安装 DLL 后需重启游戏。
+
+鬼武者读取 `reframework/data/ArmorVariantManagerOnimusha/Diagnostics.json`。用 `{"enabled":true}` 开启性能采样，用 `{"enabled":true,"native":false}` 对照纯 Lua 路径，修改设置后重载脚本。日志中的 `native=v1` 表示接口已注册。每 600 帧输出玩家复用帧数、演员和 Motion 扫描成功次数、过场复用帧数和原生失败次数。失败后该入口暂停 120 帧再试，期间继续走 Lua。
 
 ### 原生预览
 

@@ -1,5 +1,5 @@
 -- 只在本帧使用角色管理器和 Timeline 的对象。各入口独立降级。
-local Direct = {}
+local Direct = {ids={}}
 local warned = {}
 function Direct.try(key, fn, ...)
     local ok, a, b = pcall(fn, ...)
@@ -21,6 +21,7 @@ local function resolve()
         local field = def:get_field(name)
         local value = field and field:get_data(nil)
         if type(value) == "number" then
+            Direct.ids[#Direct.ids+1] = value
             parts[#parts+1] = {id=value, slot=name:lower():gsub("^(%w+)_oni_change$", "oni_%1")}
         end
     end
@@ -88,9 +89,16 @@ function Direct.components(scene)
     local result = {}
     if not actor_type then return result end
     local array = scene:call("findComponents(System.Type)", actor_type)
-    for _, actor in ipairs(array and array:get_elements() or {}) do
-        local go = actor:call("get_GameObject")
+    if not array then return result end
+    local function append(actor)
+        local go = actor and actor:call("get_GameObject")
         if go and go:call("get_Valid") then result[#result+1] = go end
+    end
+    local ok, count = pcall(function() return array:call("get_Length") end)
+    if ok and type(count) == "number" then
+        for i=0,count-1 do append(array:call("GetValue(System.Int32)", i)) end
+    else
+        for _, actor in ipairs(array:get_elements()) do append(actor) end
     end
     return result
 end

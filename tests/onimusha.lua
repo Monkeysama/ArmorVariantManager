@@ -445,3 +445,95 @@ targets.request_scan()
 assert(collect()[1].source.body == mesh, "no filesystem or packed resources still work")
 assert(#errors==0, table.concat(errors, "\n"))
 print("PASS: loose mesh, event MDF2, unique/shared/standalone textures and packed fallback")
+
+-- 独立 DLL 接口只接收数字 ID、开关，返回普通字符串。强制加载时核对实际路径。
+local native = require(base .. "Onimusha.Native")
+local support = require(base .. "Onimusha.Direct")
+local originalIds = support.ids
+support.ids = {0,4,2,3,5,6,7,8,9}
+local forceCalls, checks, actorCalls, motionCalls = 0, 0, 0, 0
+local mode = "normal"
+local function apiPlayer(ids, force)
+    assert(ids[1]==0 and ids[2]==4 and #ids==9)
+    if mode=="throw" then error("native failed") end
+    if force then forceCalls = forceCalls+1 else checks=checks+1 end
+    if not force and mode=="normal" then return true end
+    local snapshot = {}
+    for i,id in ipairs(ids) do
+        if data[id] then snapshot[i]=data[id].getMesh.get_ResourcePath:lower() end
+    end
+    if mode=="incomplete" then snapshot[3]=nil end
+    return snapshot
+end
+avm_native={version=1, player=apiPlayer, now=os.clock, roots=function(motionScan)
+    if mode=="throw" then return nil, "bad array" end
+    if motionScan then motionCalls=motionCalls+1;return {"Alternate"} end
+    actorCalls=actorCalls+1
+    return mode=="motion" and {} or {"EventActor"}
+end}
+assert(native.init({enabled=true}) == os.clock)
+data[2] = oldHair
+info.get_CharacterEntity = obj({get_GameObjectSupporter=owner(data)})
+targets.request_scan()
+local fast = collect()
+assert(fast[1].route=="parts+native" and forceCalls==1)
+for i=1,8 do assert(collect()==fast) end
+assert(checks==8)
+mode="changed"
+local _,replacement=part("Hair","ch001_00_20.mesh")
+data[2]=replacement
+hair.get_GameObject["getComponent(System.Type)"]=replacement
+assert(collect()[1].source.hair == replacement, "same path, different component")
+mode="incomplete"
+targets.request_scan()
+assert(collect()[1].route=="parts", "partial native layout falls back to Lua checks")
+mode="normal"
+targets.request_scan()
+assert(collect()[1].route=="parts", "cool down incompatible snapshots")
+for i=1,120 do targets.tick() end
+targets.request_scan()
+assert(collect()[1].route=="parts+native")
+mode="throw"
+assert(collect()[1].route=="parts", "native exception rebuilds in Lua immediately")
+native.init({native=false})
+targets.request_scan()
+assert(collect()[1].route=="parts")
+native.init({enabled=true})
+
+-- 完整演员列表、Motion 副本、同段资源变化与失效、切段、旧版数组包装。
+puppet.get_Valid = true
+roots.EventActor, roots.Alternate = puppet, loneRoot
+roots.Pl000_00 = nil
+demo.get_IsBusy = true
+mode="normal"
+local fastEvent=collect()
+assert(fastEvent[1].route=="actor" and actorCalls==1 and motionCalls==0)
+assert(collect()==fastEvent and collect()==fastEvent)
+em.getMesh.get_ResourcePath="ch001_01_00_event.mesh"
+assert(collect()[1].kind_id=="ch001_01_00" and actorCalls==2)
+hooks["onPlayStartTimeline(System.Int32)"]()
+mode="motion"
+local copiesNative=collect()
+assert(#copiesNative==1 and copiesNative[1].source.head==lm and motionCalls==1)
+assert(collect()==copiesNative)
+loneRoot.get_Valid=false
+lone.get_GameObject.get_Valid=false
+assert(#collect()==0, "lost root is not kept alive")
+hooks["requestSkip"]()
+mode="throw"
+scene["findComponents(System.Type)"]=function(kind)
+    if kind=="via.motion.Motion" then return find(kind) end
+    return obj({get_Length=1, ["GetValue(System.Int32)"]=function(i) assert(i==0); return component end})
+end
+assert(collect()[1].route=="actor", "actor fallback handles arrays without get_elements")
+hooks["requestSkip"]()
+puppet.get_Valid=false
+loneRoot.get_Valid=true
+lone.get_GameObject.get_Valid=true
+motions={motion(loneRoot,lone)}
+assert(collect()[1].source.head==lm, "native and actor unavailable, use Lua Motion")
+support.ids=originalIds
+avm_native=nil
+native.init(nil)
+assert(#errors==0, table.concat(errors, "\n"))
+print("PASS: native player validation, actor and Motion roots, cache, script and SDK fallback")

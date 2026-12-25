@@ -61,7 +61,7 @@ void run(lua_State* L, const char* code) {
 }
 
 int main(int argc, char** argv) {
-    assert(argc == 2);
+    assert(argc == 3);
     auto dll = LoadLibraryA(argv[1]);
     assert(dll);
     auto init = reinterpret_cast<REFPluginInitializeFn>(GetProcAddress(dll, "reframework_plugin_initialize"));
@@ -106,7 +106,7 @@ int main(int argc, char** argv) {
         luaL_openlibs(L);
         attach(L);
         reads = 0;
-        run(L, R"(
+        run(L, R"lua(
             a=avm_native
             assert(a.version==1 and a.now()<=a.now())
             ids={0,1,2,3,4,5,6,7,8}
@@ -115,7 +115,7 @@ int main(int argc, char** argv) {
             assert(a.roots(false)[1]=="Body")
             local roots=a.roots(true)
             assert(#roots==1 and roots[1]=="Pl000_00")
-        )");
+        )lua");
         assert(reads == 18);
         replace = !replace;
         run(L, "assert(type(a.player(ids))=='table')");
@@ -131,6 +131,23 @@ int main(int argc, char** argv) {
         missing = true;
         run(L, "assert(not a.player(ids) and not a.roots(false))");
         missing = false;
+        assert(luaL_loadfile(L, argv[2]) == LUA_OK);
+        lua_call(L, 0, 1);
+        lua_setglobal(L, "adapter");
+        run(L, R"lua(
+            log={warn=function(s) assert(s:find("slot mismatch")) end}
+            assert(adapter.init({})==a.now)
+            local order={"body","head","hair","cloak","gauntlet","amulet","oni_body","oni_head","oni_hair"}
+            assert(adapter.player(ids,order,{body="art/ch001_00_00.mesh"}))
+            assert(adapter.player(ids,order))
+            assert(not adapter.player(ids,order,{body="another.mesh"}))
+            local fake={call=function() return true end}
+            local scene={call=function(_,method,name)
+                assert(method=="findGameObject(System.String)" and name=="Pl000_00")
+                return fake
+            end}
+            assert(adapter.roots(scene,true)[1]==fake)
+        )lua");
         lua_close(L);
     }
     FreeLibrary(dll);

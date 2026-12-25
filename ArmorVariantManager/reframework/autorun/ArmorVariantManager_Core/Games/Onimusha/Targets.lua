@@ -3,6 +3,7 @@ local Visibility = require("ArmorVariantManager_Core.Games.RE4.Viscon")
 local EventScene = require("ArmorVariantManager_Core.Games.Onimusha.EventScene")
 local Loose = require("ArmorVariantManager_Core.Games.Onimusha.LooseIndex")
 local Direct = require("ArmorVariantManager_Core.Games.Onimusha.Direct")
+local Native = require("ArmorVariantManager_Core.Games.Onimusha.Native")
 local Targets = {}
 local slots = { Body="body", Head="head", Hair="hair", Cloak="cloak", Gauntlet="gauntlet",
     Amulet="amulet", OniBody="oni_body", OniHead="oni_head", OniHair="oni_hair" }
@@ -14,6 +15,7 @@ local checks = {}
 local function invalidate()
     stable, cached, checks = nil, nil, {}
     Loose.reset_cache()
+    EventScene.invalidate()
 end
 Targets.request_scan = invalidate
 if re and re.on_script_reset then re.on_script_reset(invalidate) end
@@ -135,6 +137,14 @@ local function build(root, context, role, seen, result, owner, route)
             if role == "player" and index == 1 then
                 stable = {root=root:get_address(), context=context:get_address(), left=4,
                     objects=set.objects, result=result, body=paths.body}
+                if check and route == "parts" and not sets[2]
+                    and Native.player(Direct.ids, Targets.order, paths) then
+                    stable.native, stable.left = true, 29
+                    check.left = 0
+                    route = "parts+native"
+                end
+            elseif role == "event" then
+                EventScene.track(root, set.objects, paths, source)
             end
             local model = body and "Musashi_" .. body
             local id = role .. ":" .. (model or "partial") .. ":" .. (role == "player" and context or root):get_address()
@@ -176,11 +186,12 @@ local function copy(scene, name)
     if go and go:call("get_Valid") then return go:call("get_Transform") end
 end
 
--- 缓存只用于稳定的单玩家。每帧核对玩家、组件有效性和身体资源；
--- 每五帧重新遍历一次，覆盖原节点换组件、附属部件同址换资源和迟到的子节点。
+-- 稳定单玩家由 DLL 每帧核对全部枚举部件，30 帧补查额外节点。
+-- 缺少 DLL 或部件覆盖不完整时保持原有五帧复查。
 local function reusable(root, context)
     if not stable or stable.left <= 0 or not root or root:get_address() ~= stable.root
         or context:get_address() ~= stable.context then return false end
+    if stable.native then return Native.player(Direct.ids, Targets.order) end
     for mesh, go in pairs(stable.objects) do
         if not go:call("get_Valid") or not mesh:call("get_MeshReady") then return false end
     end
@@ -190,14 +201,13 @@ local function reusable(root, context)
     return path and path:lower():gsub("\\", "/") == stable.body
 end
 
-local function scan(add)
+local function scan(add, result)
     local demo = sdk.get_managed_singleton("app.DemoMediator")
     if demo and demo:call("get_IsBusyLoad") then invalidate(); EventScene.release(); return end
     if demo and demo:call("get_IsBusy") then
         if stable or next(checks) then invalidate() end
         local scene = current_scene()
-        EventScene.collect(scene, add, demo, copy)
-        return
+        return EventScene.collect(scene, add, demo, copy, result)
     end
     EventScene.release()
     local manager = sdk.get_managed_singleton("app.PlayerManager")
@@ -227,7 +237,11 @@ local function scan(add)
 end
 
 function Targets.set_borrow_resolver() end
-function Targets.tick() cached = nil; Loose.tick() end
+function Targets.tick()
+    cached = nil
+    Loose.tick()
+    Native.tick()
+end
 function Targets.collect()
     if cached then return cached end
     local result, seen = {}, {}
@@ -242,7 +256,7 @@ function Targets.collect()
             visited[key] = Direct.try(role .. " root", build, root, context, role, seen, result, owner, route) or false
         end
         return visited[key]
-    end)
+    end, result)
     if ok and value then cached = value; return value end
     if not ok then stable = nil end
     local message = not ok and tostring(value) or nil
