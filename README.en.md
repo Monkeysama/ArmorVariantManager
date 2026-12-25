@@ -49,7 +49,7 @@ In Rise, SKS versions that support original mesh names show both the original na
 
 **A weight of 0 still controls the key.** Use **Release** to give up control. AVM leaves channels held by other plugins alone. If SKS takes back a channel early, click **Retake** in AVM.
 
-In Wilds, open **Change Appearance → Hunter** and show your equipment. In SKS, select your local hunter, turn off Performance Mode and enable full scene search. Once SKS scans the preview, AVM can adjust its armor shape keys. SKS applies matching keys to the hunter and scanned copies together. You can turn Performance Mode back on after leaving the editor.
+In Wilds, select your local hunter in SKS and keep equipment visible. AVM can adjust shape keys once SKS scans the current hunter preview, including on the save selection and Change Appearance screens. If matching stalls, try disabling Performance Mode and enabling full scene search in SKS. The hunter and scanned copies share keys with the same name.
 
 If SKS is editing another character or the model is rebuilding after an equipment change, wait until your hunter is ready. AVM disables conflicting entries if different original names refer to the same SKS channel.
 

@@ -116,7 +116,7 @@ node web/scripts/reff.mjs build --reff-root ../RE-FF
 
 `Runtime/ShapeKeyLink.lua` 连接公开接口，`Runtime/ShapeChannels.lua` 校验来源并续租。单键没有释放原因事件，未重扫且租约仍有效时失去控制才视为提前收回。归还后仅在同一 SKS 实例确认已恢复捏脸或表情来源且仍需重算时标记刷新。`Runtime/LegacyShapeKeys.lua` 只在已验证的旧版读取组合快照，限《崛起》1.12.0 和《荒野》1.15.0，不调用 SKS 编辑命令。
 
-`Games/Wilds/ShapeTarget.lua` 核对本地猎人、编辑角色、预览及模型扫描状态。变更造型时，只有可见的 CharaMake 猎人且其网格出现在对应 SKS 实例的 Sculpt.K.targets 中才允许联动。荒野单键跟随当前编辑角色，不能靠旧组合接口的角色参数隔离。防具条件过渡使用当前猎人的规则时长，独立于 DX12 绘制队列。运行 `tests/wilds_shape_keys.lua` 与 `tests/entrypoint.lua` 可检查角色切换、租约、条件变身和双端交互。
+`Games/Wilds/ShapeTarget.lua` 核对本地猎人、编辑角色、预览及模型扫描状态。没有正式猎人时复用工作区可见角色，排除玩家名册和宽限期缓存。预览必须命中同一 SKS 实例的 Sculpt.K.targets 网格，并选中猎人。菜单扫描可以没有正式玩家条目，性能模式与全场搜索只在未命中时用于提示。荒野单键跟随当前编辑角色，不能靠旧组合接口的角色参数隔离。防具条件过渡使用当前猎人的规则时长，独立于 DX12 绘制队列。运行 `tests/wilds_shape_keys.lua` 与 `tests/entrypoint.lua` 可检查角色切换、租约、条件变身和双端交互。
 
 生产构建直接更新 `reframework/reff/plugins/monkeysama.avm/ui/dist/` 并复制 REFF 许可。修改布局或交互后检查实际页面和关键操作；消费新 SDK 时确认可选能力失败不会阻断基础界面。
 

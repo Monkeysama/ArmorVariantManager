@@ -421,9 +421,9 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
                 if char and sdk.is_managed_object(char) then transform_player_characters[tostring(char)] = char end
             end
         end
-        -- SKS 的外部通道不带角色参数，除造型预览外不能借用菜单模型、远端玩家或上一帧的角色。
-        if for_shapes then
-            if char and sdk.is_managed_object(char) and char:call("get_IsSetUp") == true then
+        -- 已有正式猎人时仍检查其生命周期，不在重建中借用别的角色。
+        if for_shapes and char then
+            if sdk.is_managed_object(char) and char:call("get_IsSetUp") == true then
                 local object = safe_get_game_object(char, "shape_player")
                 if object and object:call("get_Draw") ~= false then return char end
             end
@@ -442,6 +442,11 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
                 end
                 if not found_last then char = all_chars[1] end
             end
+        end
+        -- 菜单和过场沿用工作区当前可见对象。不要把名册里的其他玩家或宽限期对象当成预览。
+        if for_shapes then
+            if char and not transform_player_characters[tostring(char)] then return char, true end
+            return nil
         end
         -- 3. 更新或应用宽限期逻辑
         if char then

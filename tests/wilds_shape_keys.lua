@@ -15,7 +15,7 @@ local module, sculpt_module = "ShapeKeySystem_Core.API", "ShapeKeySystem_Core.Sc
 local body, player = "ch03_001_0002", {}
 local editor, preview_mesh = false, {}
 local runtime = {
-    meshes={all=function(who) assert(editor and who==player); return {preview_mesh} end},
+    meshes={all=function(who) assert(who==player); return {preview_mesh} end},
     actors={shape_player=function() return player, editor end, local_player=function() return player end},
     equipment={body_id=function() return body end}, is_suspended=function() return false end,
 }
@@ -134,8 +134,18 @@ sculpt.K.targets[2].mesh=preview_mesh
 scene.last_scan={}; scan(); push(0); assert(held.Corset[1]==0)
 actors.selected="alma"; push(); assert(not held.Corset)
 actors.selected="hunter"; push(); assert(not held.Corset)
-scene.last_scan={preview=true}; scan(); push(); assert(not held.Corset)
+-- SKS 菜单扫描可能没有 player 条目，且不受常规全场搜索开关限制。
+local roster=actors.list
+actors.list={}
+core.state.settings={performance_mode=true,scene_search_always=false}
+scene.last_scan={preview=true}; scan(); push(.32)
+assert(held.Corset and held.Corset[1]==.32 and link.can_adjust("Corset"))
+scene.last_scan={}; scan(); push(.56); assert(held.Corset[1]==.56)
+actors.selected="alma"; push(); assert(not held.Corset)
+actors.selected="hunter"; push(); assert(not held.Corset)
 scene.last_scan={}; scan(); push(); assert(held.Corset)
+actors.list=roster
+core.state.settings={}
 player, editor = master, false
 push(); assert(not held.Corset,"do not reuse a preview scan after leaving CharaMake")
 scene.last_scan={}; scan(); push(); assert(held.Corset)

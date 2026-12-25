@@ -140,6 +140,14 @@ now = now + 0.2
 assert(actors.local_player() == local_char, "Brief player disappearance keeps UI selection")
 assert(not actors.shape_player(), "UI grace must not renew an external channel")
 
+-- 非名册的当前展示演员无需形态键专用名称表，宽限期、名册玩家和隐藏模型不能代替它。
+local menu = actor("UnlistedPreview", "ch03_003_0012")
+actors.cached()[tostring(menu.go)] = {char=menu,last_seen=now}
+assert(actors.local_player()==menu)
+target, editor = actors.shape_player()
+assert(target==menu and editor and not actors.can_transform(menu))
+menu.go.draw=false
+assert(not actors.shape_player())
 -- 新场景隔离旧扫描结果，清理回调只由 guard.update 执行。
 actors.guard:begin_transition(false)
 assert(not actors.shape_player())
