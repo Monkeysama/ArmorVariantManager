@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "id": "re4_dissolve_v2",
+  "addon": true,
+  "label": {"zh": "溶解", "en": "Dissolve"},
+  "source": "RE4 lilToon v2 updated Dissolve and TransparentDepth_Dissolve shaders",
+  "priority": 100,
+  "match": {"all": ["Dissolve_Rate", "Dissolve_Flag", "LIL_ShadowStrength"]},
+  "sections": [{"id": "dissolve", "label": {"zh": "溶解", "en": "Dissolve"}}],
+  "ignore": ["Dissolve_Rate"],
+  "enums": {"mode": [{"value": 0, "label": {"zh": "关闭", "en": "Off"}}, {"value": 1, "label": {"zh": "贴图", "en": "Map"}}, {"value": 2, "label": {"zh": "UV 方向", "en": "UV line"}}, {"value": 3, "label": {"zh": "世界坐标", "en": "World space"}}]},
+  "groups": [
+    {
+      "id": "dissolve",
+      "section": "dissolve",
+      "tier": "more",
+      "label": {"zh": "溶解", "en": "Dissolve"},
+      "note": {"zh": "这里设置材质原值。溶解预设可以临时覆盖它们。方向模式需要新版 v2 模板，跟随角色的扫描请在溶解页设置。", "en": "These material defaults can be overridden by presets. Directional modes require updated v2 shaders. For character tracking, use the Dissolve tab."},
+      "params": [
+        {"param": "Dissolve_Flag", "component": "x", "kind": "enum", "enum": "mode", "label": {"zh": "溶解方式", "en": "Dissolve mode"}},
+        {"param": "Dissolve_Flag", "component": "z", "kind": "bool", "label": {"zh": "贴图或方向用 UV2", "en": "Use UV2 for map or UV line"}, "note": {"zh": "关闭时用 UV1；噪声图始终用 UV1", "en": "Off uses UV1; the noise map always uses UV1"}},
+        {"param": "Dissolve_Edge", "component": "x", "kind": "float", "min": 0.02, "max": 0.3, "label": {"zh": "发光带宽度", "en": "Glow width"}, "note": {"zh": "以进度为单位，常见 0.12～0.2；0 = 不发光", "en": "In progress units, usually 0.12–0.2; 0 means no glow"}},
+        {"param": "Dissolve_Edge", "component": "z", "kind": "float", "min": 0, "max": 10, "label": {"zh": "发光强度", "en": "Glow intensity"}},
+        {"param": "Dissolve_EdgeColor", "kind": "color", "channels": "rgb", "label": {"zh": "发光颜色", "en": "Glow colour"}},
+        {"param": "Dissolve_Flag", "component": "w", "kind": "float", "min": 0, "max": 1, "label": {"zh": "关闭边缘发光", "en": "Glow off"}},
+        {"param": "Dissolve_Edge", "component": "y", "kind": "float", "min": 0, "max": 10, "label": {"zh": "噪声权重", "en": "Noise weight"}, "note": {"zh": "0 沿贴图或方向推进，数值越大图案越明显。", "en": "Zero follows the map or line. Increase to emphasize the pattern."}},
+        {"param": "Dissolve_Edge", "component": "w", "kind": "float", "min": 0, "max": 1, "label": {"zh": "轮廓占比", "en": "Outline share"}, "note": {"zh": "0 = 整条带发光，1 = 只在噪声格的轮廓上发光。常见 0 或 0.6", "en": "0 lights the whole band, 1 only the noise cell outlines. Usually 0 or 0.6"}},
+        {"param": "Dissolve_Misc", "component": "z", "kind": "float", "min": 1, "max": 8, "label": {"zh": "噪声平铺", "en": "Noise tiling"}, "note": {"zh": "UV1 的倍数，常见 4", "en": "Multiple of UV1, usually 4"}},
+        {"param": "Dissolve_Misc", "component": "w", "kind": "float", "min": 0, "max": 5, "label": {"zh": "动画速度", "en": "Animation speed"}, "note": {"zh": "普通模板沿 U 滚动噪声，动画模板调节光边速度。", "en": "Scrolls noise along U or controls glow speed on animated templates."}}
+      ]
+    },
+    {
+      "id": "dissolve_order",
+      "section": "dissolve",
+      "tier": "more",
+      "label": {"zh": "溶解顺序", "en": "Dissolve order"},
+      "note": {"zh": "方向模式只使用主体区间。下列复用参数依次标注贴图、UV 和世界坐标含义。世界起点是绝对坐标。", "en": "Directional modes use the main range. Shared fields list map, UV and world meanings in order. World origins use absolute coordinates."},
+      "params": [
+        {"param": "Dissolve_Body", "component": "x", "kind": "float", "min": 0, "max": 1, "label": {"zh": "主体 起点", "en": "Main start"}},
+        {"param": "Dissolve_Body", "component": "y", "kind": "float", "min": 0, "max": 1, "label": {"zh": "主体 终点", "en": "Main end"}},
+        {"param": "Dissolve_Body", "component": "z", "kind": "float", "min": 0, "max": 1, "label": {"zh": "主体 反向起点", "en": "Main reverse start"}, "note": {"zh": "反向溶解时代替起点 / 终点使用", "en": "Used instead of start / end when dissolving in reverse"}},
+        {"param": "Dissolve_Body", "component": "w", "kind": "float", "min": 0, "max": 1, "label": {"zh": "主体 反向终点", "en": "Main reverse end"}},
+        {"param": "Dissolve_Limb", "component": "x", "kind": "float", "min": -16, "max": 20, "label": {"zh": "部位 1 起点 / 起点 U / 世界 X", "en": "Part 1 start / Start U / world X"}},
+        {"param": "Dissolve_Limb", "component": "y", "kind": "float", "min": -16, "max": 20, "label": {"zh": "部位 1 终点 / 起点 V / 世界 Y", "en": "Part 1 end / Start V / world Y"}},
+        {"param": "Dissolve_Limb", "component": "z", "kind": "float", "min": -16, "max": 20, "label": {"zh": "部位 2 起点 / 终点 U / 世界 Z", "en": "Part 2 start / End U / world Z"}},
+        {"param": "Dissolve_Limb", "component": "w", "kind": "float", "min": -16, "max": 20, "label": {"zh": "部位 2 终点 / 终点 V / 长度 (m)", "en": "Part 2 end / End V / length (m)"}},
+        {"param": "Dissolve_Misc", "component": "x", "kind": "float", "min": -180, "max": 180, "label": {"zh": "部位 1 跟随速度 / 水平角 (°)", "en": "Part 1 follow speed / Yaw (°)"}},
+        {"param": "Dissolve_Misc", "component": "y", "kind": "float", "min": -90, "max": 90, "label": {"zh": "部位 2 跟随速度 / 仰角 (°)", "en": "Part 2 follow speed / Pitch (°)"}}
+      ]
+    }
+  ]
+}

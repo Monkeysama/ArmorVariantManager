@@ -1,0 +1,123 @@
+{
+  "format": 1,
+  "id": "liltoon_v2_cloth_damage",
+  "addon": true,
+  "label": {
+    "zh": "衣物破损",
+    "en": "Cloth damage"
+  },
+  "source": "RE4 lilToon v2 cloth damage and TransparentDepth recordKeep",
+  "priority": 100,
+  "match": {
+    "all": [
+      "LIL_ShadowStrength",
+      "Cloth_ON",
+      "use_DamagemaskON",
+      "use_Damagemask_SecondaryUV",
+      "UseRecode",
+      "Rec_use_SecondaryUV",
+      "Rec_RTTChannelControl"
+    ]
+  },
+  "sections": [
+    {
+      "id": "color",
+      "label": {
+        "zh": "颜色层",
+        "en": "Colour layers"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "cloth_damage",
+      "section": "color",
+      "tier": "more",
+      "label": {
+        "zh": "衣物破损",
+        "en": "Cloth damage"
+      },
+      "note": {
+        "zh": "需要游戏的受击记录。只在允许破损的衣物上启用，身体、眼睛等材质请保持关闭。",
+        "en": "Requires game damage records. Enable on clothing only. Keep off for skin and eyes."
+      },
+      "params": [
+        {
+          "param": "Cloth_ON",
+          "kind": "bool",
+          "label": {
+            "zh": "允许衣物破损",
+            "en": "Enable cloth damage"
+          },
+          "note": {
+            "zh": "按受击记录的绿色通道裁切衣物。",
+            "en": "Cut holes using the green damage channel."
+          }
+        },
+        {
+          "param": "use_DamagemaskON",
+          "kind": "bool",
+          "label": {
+            "zh": "限制破损区域",
+            "en": "Use damage mask"
+          },
+          "note": {
+            "zh": "遮罩红通道为黑色的区域不破损。",
+            "en": "Black in the mask’s red channel protects the surface."
+          }
+        },
+        {
+          "param": "use_Damagemask_SecondaryUV",
+          "kind": "bool",
+          "label": {
+            "zh": "破损遮罩用 UV2",
+            "en": "Damage mask uses UV2"
+          },
+          "note": {
+            "zh": "关闭时用 UV1。",
+            "en": "Off selects UV1."
+          }
+        },
+        {
+          "param": "UseRecode",
+          "kind": "bool",
+          "label": {
+            "zh": "读取动态记录",
+            "en": "Read live records"
+          },
+          "note": {
+            "zh": "也会影响使用同一记录的血迹与污渍。",
+            "en": "Also affects blood and stains that share the record."
+          }
+        },
+        {
+          "param": "Rec_use_SecondaryUV",
+          "kind": "bool",
+          "label": {
+            "zh": "受击记录用 UV2",
+            "en": "Damage records use UV2"
+          },
+          "note": {
+            "zh": "选用与记录贴图对应的 UV，避免重叠。",
+            "en": "Use the UV set authored for the record texture. Avoid overlapping islands."
+          }
+        },
+        {
+          "param": "Rec_RTTChannelControl",
+          "component": "y",
+          "kind": "float",
+          "min": 0,
+          "max": 1,
+          "label": {
+            "zh": "受击记录强度",
+            "en": "Damage channel strength"
+          },
+          "note": {
+            "zh": "只调节动态记录的绿色通道。",
+            "en": "Scales only the green channel of live records."
+          }
+        }
+      ]
+    }
+  ]
+}

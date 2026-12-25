@@ -44,6 +44,23 @@ def q(s):
     return json.dumps(s, ensure_ascii=False)
 
 
+def runtime_masters(masters):
+    for m in masters:
+        # The previous depth shader has the same path, but no cloth record inputs.
+        if m["id"].endswith("/re4_liltoon2_transparentdepth.mmtr") and m["params"] == 122:
+            added = {"RecordSys_rtt", "RecordSys_Fix", "RecordSys_Protect", "clothDamagemaskMap"}
+            slots = [s for s in m["textures"] if s not in added]
+            if len(slots) == 20:
+                yield dict(m, params=116, textures=slots, rules=[r for r in m["rules"] if r["texture"] in slots])
+        # Dissolve and AnimDissolve have identical signatures. W still controls glow
+        # animation on the latter even when a constant noise texture disables scrolling.
+        if m["id"].endswith(("/re4_liltoon2_dissolve.mmtr", "/re4_liltoon2_transparentdepth_dissolve.mmtr")):
+            m = dict(m, rules=[dict(r, components="z") if r["param"] == "Dissolve_Misc"
+                               and r["texture"] == "Dissolve_NoiseMap" and r["components"] == "zw" else r
+                               for r in m["rules"]])
+        yield m
+
+
 def render():
     data = json.loads(SRC.read_text(encoding="utf-8"))
     nulls = data["nulls"]
@@ -58,7 +75,7 @@ def render():
     ]
     lines += ["        %s," % q(n) for n in nulls]
     lines += ["    },", "    masters = {"]
-    for m in data["masters"]:
+    for m in runtime_masters(data["masters"]):
         lines.append("        {")
         lines.append("            id = %s," % q(m["id"]))
         lines.append("            params = %d," % m["params"])

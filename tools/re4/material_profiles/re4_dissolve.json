@@ -5,7 +5,7 @@
   "label": { "zh": "溶解", "en": "Dissolve" },
   "source": "「RE4 溶解流光半透明材质」会话 2026-11-05 的回复（RE4 3.5 片段源码）；四个溶解模板含义一致",
   "priority": 100,
-  "match": { "all": ["Dissolve_Rate", "Dissolve_Flag"] },
+  "match": { "all": ["Dissolve_Rate", "Dissolve_Flag"], "none": ["LIL_ShadowStrength"] },
   "sections": [{"id": "dissolve", "label": {"zh": "溶解", "en": "Dissolve"}}],
   "groups": [
     {

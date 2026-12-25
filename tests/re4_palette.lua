@@ -48,11 +48,21 @@ do
     assert(m.id == "liltoon_v2" and #ad == 0, "plain v2 lilToon")
     v2.Dissolve_Rate, v2.Dissolve_Flag = F4, F4
     m, ad = Palette.match(profiles, v2)
-    assert(m.id == "liltoon_v2" and #ad == 1 and ad[1].id == "re4_dissolve", "dissolve v2 lilToon gets the addon")
+    assert(m.id == "liltoon_v2" and #ad == 1 and ad[1].id == "re4_dissolve_v2", "directional v2 gets a separate addon")
+    local mode = ad[1].groups[1].params[1]
+    assert(mode.param == "Dissolve_Flag" and mode.kind == "enum" and #ad[1].enums[mode.enum] == 4)
+    assert(by_id.re4_dissolve.groups[1].params[1].kind == "bool", "legacy flag is still boolean")
     -- 写深度的半透明模板:共有参数走 v2 映射,独有参数由附加映射补上
     local depth = { BaseColor = F4, LIL_Auto_LightDir = F4, LIL_ShadowStrength = F, ShallowColor = F4, VolumeBlend = F, RoughTransparent_Blur = F, Alpha = F }
     m, ad = Palette.match(profiles, depth)
     assert(m.id == "liltoon_v2" and #ad == 1 and ad[1].id == "liltoon_v2_transparent_depth", "translucent v2 lilToon gets the addon")
+    depth.Dissolve_Rate, depth.Dissolve_Flag = F4, F4
+    depth.Cloth_ON, depth.use_DamagemaskON, depth.use_Damagemask_SecondaryUV = F, F, F
+    depth.UseRecode, depth.Rec_use_SecondaryUV, depth.Rec_RTTChannelControl = F, F, F4
+    m, ad = Palette.match(profiles, depth)
+    assert(#ad == 3 and m.id == "liltoon_v2")
+    local damage = by_id.liltoon_v2_cloth_damage.groups[1].params
+    assert(#damage == 6 and damage[6].component == "y" and Palette.entry_usable(damage[6], depth))
     m = Palette.match(profiles, liltoon)
     assert(m.id == "re4_liltoon", "v1 lilToon still uses the v1 profile")
     local names = {}
@@ -285,6 +295,21 @@ assert(d and d.LIL_EmissionColor and d.LIL_EmissionColor.comps:find("x") and d.L
 do
     local depth
     for _, mm in ipairs(Effects.masters) do if mm.id:find("re4_liltoon2_transparentdepth.mmtr", 1, true) then depth = mm end end
+    assert(depth.params == 122 and #depth.textures == 24)
+    local legacy, directional
+    for _, mm in ipairs(Effects.masters) do
+        if mm.id == depth.id and mm.params == 116 then legacy = mm end
+        if mm.id:find("re4_liltoon2_transparentdepth_dissolve.mmtr", 1, true) then directional = mm end
+    end
+    local old, slots = {}, {}
+    for _, n in ipairs(legacy.textures) do old[n] = "real" end
+    assert(#legacy.textures == 20 and Palette.find_master(fxr, 116, old) == legacy)
+    assert(directional.params == 129 and #directional.textures == 26)
+    for _, n in ipairs(directional.textures) do slots[n] = "real" end
+    assert(Palette.find_master(fxr, 129, slots) == directional)
+    slots.Dissolve_Map, slots.Dissolve_NoiseMap = "systems/rendering/nullblack", "systems/rendering/nullblack"
+    local inactive = Palette.ineffective(fxr, directional, slots)
+    assert(not inactive.Dissolve_Limb and not inactive.Dissolve_Flag and inactive.Dissolve_Misc.comps == "z")
     local dt = {}
     for _, n in ipairs(depth.textures) do dt[n] = "some/real/texture" end
     assert(Palette.find_master(fxr, depth.params, dt) == depth, "translucent v2 lilToon recognised by its signature")

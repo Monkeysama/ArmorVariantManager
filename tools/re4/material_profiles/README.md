@@ -72,6 +72,7 @@
 ## 维护
 
 - 着色器源码头部的 `M[n]` 注释是权威来源。`re4_liltoon.json` 就是照 `lil_toon_re4_detail.hlsl` 第 26–83 行写的。
+- 新版 RE4 lilToon v2 用 `re4_dissolve_v2.json` 区分贴图、UV 和世界坐标三种模式。方向模式复用 `Dissolve_Limb` 和 `Dissolve_Misc.xy`。衣物破损参数在 `liltoon_v2_cloth_damage.json` 中，只有材质具备对应参数时才显示。
 - `re4_dissolve.json`、`re4_transparent.json` 照「RE4 溶解流光半透明材质」会话的说明写（依据 RE4 3.5 片段源码）。半透明模板里原版 `Glass_ReflectiveTransparent_Emissive` 的参数，只收了含义确认过的 BaseColor、Alpha、EmissiveIntensity 三项。
 - `liltoon_v2_transparent_depth.json` 是附加映射，只写 `RE4_lilToon2_TransparentDepth` 独有的参数，照该模板与原版 `Character_Enemy_RoughTransparent` 的前向着色器写；共有的 lilToon 参数由 `liltoon_v2.json` 提供。
 - 滑条范围只是常用区间，有一部分是按手感定的（例如边缘光菲涅尔 0.01~50、闪粉密度 1~1000、自发光强度 0~10）；需要更大的值直接在数值框里填。
