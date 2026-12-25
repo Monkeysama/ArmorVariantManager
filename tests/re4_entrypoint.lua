@@ -300,6 +300,12 @@ assert(snap.settings.newFeatures == false and snap.settings.newFeaturesAuto == t
     "new features default off with only v2 configs")
 local act = handlers["monkeysama.avm.action"]
 assert(snap.settings.hitRecordEnabled == true)
+assert(snap.settings.hitDamage.size == 1 and snap.settings.hitDamage.recovery == 1)
+assert(act({kind = "setting", id = "hit_record_size", value = 90}).settings.hitDamage.size == 5)
+assert(act({kind = "setting", id = "hit_record_strength", value = 2.5}).settings.hitDamage.strength == 2.5)
+assert(act({kind = "setting", id = "hit_record_recovery", value = 0}).settings.hitDamage.recovery == 0)
+assert(files[GLOBAL_PATH].hit_record_recovery == 0 and files[GLOBAL_PATH].hit_record_strength == 2.5)
+assert(not pcall(act, {kind = "hit-record-test", character = "Leon", part = "chest"}), "no bound mesh")
 assert(act({kind = "setting", id = "hit_record_enabled", value = false}).settings.hitRecordEnabled == false)
 assert(files[GLOBAL_PATH].hit_record_enabled == false)
 assert(act({kind = "setting", id = "hit_record_enabled", value = true}).settings.hitRecordEnabled == true)

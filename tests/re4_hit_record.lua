@@ -103,3 +103,103 @@ body.detached, body.textures[2] = nil, texture("external.tex")
 tick(1); body.dead = true; api.reset()
 assert(#errors == 0, errors[1])
 print("PASS: RE4 hit records, delayed RTT, whole-mesh opt-in, material/RTT changes, ownership, reset and profile isolation")
+
+-- 破损控制：玩家范围、原值回滚、反复核对不累乘，以及手动印记异常时恢复半尺寸。
+local Damage = require("ArmorVariantManager_Core.Games.RE4.HitDamage")
+local cfg = {hit_record_enabled=true, hit_record_size=2, hit_record_strength=3, hit_record_recovery=0}
+local function vec(x,y,z,w) return {x=x,y=y,z=z,w=w} end
+Vector3f, Vector4f = {new=vec}, {new=vec}
+local refs, hooks, storage = {}, {}, {}
+sdk.typeof = function(t) return t end
+sdk.to_int64 = function(v) return type(v) == "table" and 0x10000 or v end
+sdk.to_ptr = ref
+sdk.find_type_definition = function(t)
+    assert(t == "via.render.Stamp")
+    return { get_method = function(_, name) assert(name:find("requestDraw",1,true)); return name end }
+end
+sdk.hook = function(_, pre, post) hooks.pre, hooks.post = pre, post end
+thread = {get_hook_storage = function() return storage end}
+sdk.to_valuetype = function(box, ty)
+    assert(ty == "via.OBB")
+    return { get_field = function(self) return self.extent or box.extent end, set_field = function(self,k,v) self[k]=v end, get_address=ref }
+end
+local dose, count = -0.003, 0
+refs["via.render.RenderTargetOperator"] = {call=function(_,name,i,v)
+    if name=="get_Valid" then return true end
+    if name=="getOperandGCount" then return 1 end
+    if name=="getOperandG" then return dose end
+    assert(name=="setOperandG" and i==0)
+    dose = v
+end}
+refs["via.render.Stamp"] = {get_address=function() return 1234 end}
+local old = vec(0.02,0.04,0.02)
+local ctrl = {size=old, get_field=function(self) return self.size end,
+    set_field=function(self,key,v) assert(key=="StampObbSize"); self.size=v end}
+function ctrl:call(name,kind,pos,dir,layer,angle,direct)
+    if name=="get_Enabled" then return true end
+    assert(name:find("paintStamp",1,true) and kind==1 and layer==31 and angle==0 and direct)
+    assert(self.size.x==0.09 and math.abs(dir.z)==1 and pos.z*dir.z<0)
+    count=count+1
+    if self.fail then error("paint failed") end
+end
+refs["via.relib.effect.behavior.ReLibMarkStampController"]=ctrl
+local tr = {call=function(_,m,n)
+    assert(m=="getJointByName(System.String)")
+    return {call=function(_,method)
+        if method=="get_Position" then return vec(0,1,0) end
+        assert(method=="get_Rotation"); return vec(0,0,0,1)
+    end}
+end}
+local coat = mesh()
+source.body = coat
+local gain = vec(1,0.75,0.2,1)
+local original_call = coat.call
+function coat:call(name,j,k,v)
+    if name=="getMaterialVariableName" and k==0 then return "Rec_RTTChannelControl" end
+    if name=="getMaterialFloat4" then assert(j==0 and k==0);return gain end
+    if name=="setMaterialFloat4" then assert(j==0 and k==0);gain=v;return end
+    return original_call(self,name,j,k,v)
+end
+function coat.go:call(name,t)
+    if name=="get_Transform" then return tr end
+    if name=="get_Valid" then return true end
+    return refs[t]
+end
+coat.attacher = {get_field=function() return texture("live.rtex") end}
+refs["chainsaw.ParentRTTAttacher"]=coat.attacher
+coat.cloth=1
+local live = HitRecord.new({name="RE4"},utils,report,cfg)
+source.armor=nil
+local damage=live.damage
+live.tick(targets,true)
+assert(#errors==0,errors[1])
+assert(gain.y==2.25 and gain.z==0.2 and dose==0)
+live.tick(targets,true,true)
+assert(gain.y==2.25 and dose==0)
+cfg.hit_record_recovery=0.5
+live.tick(targets,true,true)
+assert(dose==-0.0015)
+local box={extent=vec(1,2,3)}
+local args={[2]=1234,[3]=box,[6]=31}
+hooks.pre(args)
+assert(args[3]~=box and args[3].extent.y==4 and box.extent.y==2 and storage.avm_hit_box)
+hooks.post(true)
+assert(not storage.avm_hit_box and damage.status().scaled==1)
+hooks.pre({[2]=1235,[3]=box,[6]=31})
+hooks.pre({[2]=1234,[3]=box,[6]=2})
+assert(damage.status().scaled==1 and not damage.status().error)
+assert(not damage.test(targets[2],"chest") and not damage.test(targets[1],"other"))
+for _,part in ipairs({"chest","back","belly","left","right"}) do
+    assert(damage.test(targets[1],part) and ctrl.size==old)
+end
+assert(count==5)
+ctrl.fail=true
+assert(not pcall(damage.test,targets[1],"back") and ctrl.size==old)
+gain=vec(0.7,0.5,0,1)
+damage.on_palette_write(coat,0,"Rec_RTTChannelControl",{0.7,0.5,0,1})
+assert(gain.y==1.5 and gain.x==0.7)
+live.tick(targets,false)
+assert(gain.y==0.5 and dose==-0.003 and not damage.test(targets[1],"left"))
+hooks.pre({[2]=1234,[3]=box,[6]=31})
+assert(damage.status().scaled==1 and #errors==0,errors[1])
+print("PASS: RE4 stamp scaling, cloth-only intensity, recovery, test positions and reset")

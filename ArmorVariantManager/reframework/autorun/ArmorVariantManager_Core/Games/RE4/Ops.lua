@@ -186,10 +186,16 @@ function Ops.follow_reff_language(global_config, reff)
     return true
 end
 
+Ops.hit_limits = { hit_record_size = { 0.25, 5 }, hit_record_strength = { 0, 8 }, hit_record_recovery = { 0, 5 } }
+
 function Ops.set_global(global_config, id, value)
     if id == "language" then
         if value ~= "zh" and value ~= "en" then return false end
         global_config.language = value
+    elseif Ops.hit_limits[id] then
+        if global_config.hit_record_enabled == nil or type(value) ~= "number" or value ~= value then return false end
+        local limits = Ops.hit_limits[id]
+        global_config[id] = math.floor(clamp(value, limits[1], limits[2]) * 100 + 0.5) / 100
     elseif id == "hit_record_enabled" then
         if global_config.hit_record_enabled == nil or type(value) ~= "boolean" then return false end
         global_config.hit_record_enabled = value

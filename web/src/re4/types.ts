@@ -13,6 +13,7 @@ export interface Re4ConditionDef {
 }
 export interface Re4Character { id: string; label: string; configured: boolean; targets: string[] }
 export interface Re4Settings {
+  hitDamage?: { size: number; strength: number; recovery: number; status: { scaled: number; error?: string } };
   weaponHideStorage: boolean; uiDissolveEnabled: boolean; uiDissolveTime: number;
   previewDistance?: number; previewHeight?: number; blockGameMouse?: boolean; heightEnabled?: boolean; hitRecordEnabled?: boolean;
   // 新版特性开关:生效值、是否自动、关掉后是否还有装过的钩子(Reset Scripts 后完全卸下)
@@ -182,6 +183,7 @@ export interface Re4Snapshot {
 export type Re4ConditionInput = { type: string; op?: Re4Op; value: number | string | boolean };
 type C = { character: string };
 export type Re4Action =
+  | C & { kind: 'hit-record-test'; part: 'chest' | 'back' | 'belly' | 'left' | 'right' }
   | C & { kind: 'dissolve-preview'; play?: boolean; owner: 'web'; keys: string[]; percent: number; preset: string }
   | { kind: 'character'; id: string }
   | { kind: 'effect-select'; provider: string; effect: string }
@@ -195,7 +197,7 @@ export type Re4Action =
   | { kind: 'dissolve-default'; preset: string }
   | { kind: 'setting'; id: 'language'; value: 'zh' | 'en' }
   | { kind: 'reff-language'; value: string }
-  | { kind: 'setting'; id: 'weapon_hide_storage' | 'ui_dissolve_enabled' | 'ui_dissolve_time' | 'portrait_enabled' | 'portrait_distance' | 'portrait_height' | 'block_game_mouse' | 'height_enabled' | 'hit_record_enabled' | 'new_features'; value: boolean | number }
+  | { kind: 'setting'; id: 'weapon_hide_storage' | 'ui_dissolve_enabled' | 'ui_dissolve_time' | 'portrait_enabled' | 'portrait_distance' | 'portrait_height' | 'block_game_mouse' | 'height_enabled' | 'hit_record_enabled' | 'hit_record_size' | 'hit_record_strength' | 'hit_record_recovery' | 'new_features'; value: boolean | number }
   | C & { kind: 'migrate' }
   | C & { kind: 'manual'; layer: string; option: string }
   | C & { kind: 'auto'; enabled: boolean }

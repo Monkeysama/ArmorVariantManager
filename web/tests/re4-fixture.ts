@@ -116,6 +116,7 @@ export function installRe4Fixture() {
   let config = initial();
   let version: 2 | 3 = params.has('re4-v2') ? 2 : 3;
   const settings = { weaponHideStorage: false, uiDissolveEnabled: true, uiDissolveTime: 1, blockGameMouse: true, heightEnabled: true, hitRecordEnabled: re9 ? undefined : true,
+    hitDamage: re9 ? undefined : { size: 1, strength: 1, recovery: 1, status: { scaled: 0 } },
     newFeatures: !params.has('nf-off'), newFeaturesAuto: true, extrasInstalled: false };
   // 模型高度(夹具简化:不跟改名 / 删除走)。键:'base|预设' / 'g:组|选项'
   const heights: Record<string, number> = {};
@@ -348,6 +349,10 @@ export function installRe4Fixture() {
       effectMode = a.effect; return;
     }
     // 溶解预设库(全局,不需要当前角色)
+    if (a.kind === 'hit-record-test' && settings.hitDamage) {
+      if (settings.hitDamage.size !== 1) settings.hitDamage.status.scaled++;
+      return;
+    }
     if (a.kind === 'dissolve-preview') return;
     if (a.kind === 'dissolve-preset-new') {
       const name = a.name.trim();
@@ -406,6 +411,9 @@ export function installRe4Fixture() {
       if (a.id === 'language') { language = a.value; return; }
       if (a.id === 'weapon_hide_storage') settings.weaponHideStorage = a.value === true;
       else if (a.id === 'block_game_mouse') settings.blockGameMouse = a.value === true;
+      else if (a.id === 'hit_record_size' && settings.hitDamage) settings.hitDamage.size = Number(a.value);
+      else if (a.id === 'hit_record_strength' && settings.hitDamage) settings.hitDamage.strength = Number(a.value);
+      else if (a.id === 'hit_record_recovery' && settings.hitDamage) settings.hitDamage.recovery = Number(a.value);
       else if (a.id === 'hit_record_enabled' && !re9) settings.hitRecordEnabled = a.value === true;
       else if (a.id === 'height_enabled') settings.heightEnabled = a.value === true;
       else if (a.id === 'new_features') { settings.newFeatures = a.value === true; settings.newFeaturesAuto = false; }

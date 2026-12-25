@@ -535,6 +535,8 @@ function Reff.new(deps)
                 uiDissolveEnabled = g.ui_dissolve_enabled ~= false, blockGameMouse = g.block_game_mouse ~= false,
                 heightEnabled = g.height_enabled ~= false,
                 hitRecordEnabled = g.hit_record_enabled,
+                hitDamage = deps.hit_record and { size = g.hit_record_size, strength = g.hit_record_strength,
+                    recovery = g.hit_record_recovery, status = deps.hit_record.damage.status() } or nil,
                 -- 新版特性:生效值、是否为自动、关掉后是否还有装过的钩子(要 Reset Scripts 才完全卸下)
                 newFeatures = deps.features_on == nil or deps.features_on() == true,
                 newFeaturesAuto = g.new_features == nil,
@@ -858,6 +860,15 @@ function Reff.new(deps)
 
     function controller.action(p)
         p = type(p) == "table" and p or {}
+        if p.kind == "hit-record-test" then
+            local cur = current()
+            if not deps.hit_record or not cur or cur.group.gid ~= p.character then error(T("reff_action_rejected")) end
+            if not deps.hit_record.damage.test(cur.target, p.part) then
+                error(language() == "zh" and "当前玩家的衣物未接入受击记录，请检查 Cloth_ON 和接图开关。"
+                    or "No hit record on the active player mesh. Check Cloth_ON and auto-binding.")
+            end
+            return controller.snapshot()
+        end
         if p.kind == "dissolve-preview" then
             local preview = Dissolve.preview
             if not preview or (p.owner ~= "web" and p.owner ~= "panel") then error(T("reff_action_rejected")) end
@@ -899,6 +910,7 @@ function Reff.new(deps)
         if p.kind == "setting" then
             if not Ops.set_global(deps.global_config, p.id, p.value) then error(T("reff_action_rejected")) end
             deps.save_global_settings()
+            if deps.hit_record and (p.id == "hit_record_enabled" or Ops.hit_limits[p.id]) then deps.hit_record.invalidate() end
             return controller.snapshot()
         end
         -- 网页收到 REFF 的语言偏好时发来;和上次跟随的一样就什么都不改

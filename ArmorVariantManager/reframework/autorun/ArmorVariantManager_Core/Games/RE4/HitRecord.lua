@@ -19,9 +19,10 @@ local function texture_id(holder)
     return holder and holder:call("ToString")
 end
 
-function HitRecord.new(profile, utils, report)
+function HitRecord.new(profile, utils, report, settings)
     if profile.name ~= "RE4" then return nil end
     local api, owned, originals = {}, {}, {}
+    if settings then api.damage = require("ArmorVariantManager_Core.Games.RE4.HitDamage").new(utils, settings, report) end
     local next_check, attacher_type = 0, nil
 
     -- 与 DissolveStyles 相同：不保留 getMaterialTexture 返回的临时 holder，
@@ -104,6 +105,7 @@ function HitRecord.new(profile, utils, report)
         elseif changed > 0 and log and log.info then
             log.info(("[AVM] HitRecord %s: %d/%d matched, %d bound, %s"):format(slot, matched, found, changed, id))
         end
+        return matched > 0
     end
 
     local function release_missing(seen)
@@ -118,6 +120,7 @@ function HitRecord.new(profile, utils, report)
     function api.invalidate() next_check = 0 end
     function api.reset()
         release_missing()
+        if api.damage then api.damage.sync({}) end
         api.invalidate()
     end
 
@@ -131,20 +134,22 @@ function HitRecord.new(profile, utils, report)
         next_check = now + 1
         attacher_type = attacher_type or sdk.typeof("chainsaw.ParentRTTAttacher")
         if not attacher_type then return end
-        local seen = {}
+        local seen, active = {}, {}
         for _, target in ipairs(targets) do
             if type(target.id) == "string" and target.id:sub(1, 7) == "player:" then
                 for _, slot in ipairs(utils.slots(target.source)) do
                     local mesh = utils.get_mesh(target.source, slot)
                     if mesh and not seen[mesh] then
                         seen[mesh] = true
-                        local ok, err = pcall(check, mesh, slot)
-                        if not ok then report("hit_record." .. slot, err) end
+                        local ok, matched = pcall(check, mesh, slot)
+                        if not ok then report("hit_record." .. slot, matched)
+                        elseif matched then active[mesh] = true end
                     end
                 end
             end
         end
         release_missing(seen)
+        if api.damage then api.damage.sync(active) end
     end
     return api
 end

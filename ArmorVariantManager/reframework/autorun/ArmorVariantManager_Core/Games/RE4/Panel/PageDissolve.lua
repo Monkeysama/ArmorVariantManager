@@ -236,6 +236,53 @@ local function scan_settings(ctx, current, x, y, w)
     return y + W.note(t(world and "scanWorldHint" or "scanUVHint") .. " " .. t("scanNoiseHint"), x, y, w) + 12
 end
 
+local function hit_settings(ctx, st, x, y, w)
+    local snap, t = ctx.snap, ctx.t
+    local s = snap.settings.hitDamage
+    if snap.game ~= "RE4" or not s then return y end
+    W.h2(t("hitTitle"), x, y)
+    y = y + 26
+    if snap.settings.hitRecordEnabled == false then
+        return y + W.note(t("hitDisabled"), x, y, w) + 12
+    end
+    local function multiplier(key, label, lo, hi)
+        local id = "hit_record_" .. key
+        local function update(n)
+            st[id] = nil
+            ctx.act({ kind = "setting", id = id, value = n })
+        end
+        D.text_mid(t(label), x, y, 26, C.text, W.small(), 110)
+        local bx = x + w - 266
+        local changed, v, released = W.slider(id, x + 116, y, math.max(50, bx - x - 130), 26,
+            st[id] or s[key], lo, hi, { step = 0.05 })
+        if changed then st[id] = v end
+        if released and st[id] then update(st[id]) end
+        W.num_box(st.drafts, id .. "_value", bx, y + 1, 56, v, { min = lo, max = hi }, update)
+        D.text_mid("×", bx + 60, y, 26, C.muted, W.small())
+        if W.button(t("hitReset"), bx + 80, y, 82, 26, { font = W.small(), disabled = s[key] == 1 }) then update(1) end
+        if key == "recovery" and W.button(t("hitKeep"), bx + 168, y, 98, 26,
+            { font = W.small(), pressed = s[key] == 0 }) then update(0) end
+        y = y + 32
+    end
+    multiplier("size", "hitSize", 0.25, 5)
+    multiplier("strength", "hitStrength", 0, 8)
+    multiplier("recovery", "hitRecovery", 0, 5)
+    y = y + W.note(t("hitInfo"), x, y, w) + 6
+    local changed, i = W.select("hit_part", x, y, 138, 26,
+        { t("hitChest"), t("hitBack"), t("hitBelly"), t("hitLeft"), t("hitRight") }, st.hit_part or 1)
+    if changed then st.hit_part = i end
+    if W.button(t("hitTest"), x + 146, y, 112, 26, { disabled = not snap.character or snap.character == "" }) then
+        local part = ({ "chest", "back", "belly", "left", "right" })[st.hit_part or 1]
+        if ctx.act({ kind = "hit-record-test", part = part }) then st.hit_sent = os.clock() + 2 end
+    end
+    local msg = os.clock() < (st.hit_sent or 0) and t("hitSent") .. "   " or ""
+    if s.size ~= 1 then msg = msg .. t("hitCount") .. " " .. s.status.scaled end
+    D.text_mid(msg, x + 270, y, 26, C.muted, W.small(), w - 270)
+    y = y + 30
+    if s.status.error and s.size ~= 1 then y = y + W.note(t("hitError") .. " · " .. s.status.error, x, y, w) + 4 end
+    return y + W.note(t("hitTestHint"), x, y, w) + 14
+end
+
 function Page.draw(ctx, x, y, w)
     local snap, t, st = ctx.snap, ctx.t, ctx.state
     st.drafts = st.drafts or {}
@@ -267,6 +314,8 @@ function Page.draw(ctx, x, y, w)
     end)
     D.text_mid(t("seconds"), lx + 78, cy, 28, C.muted, W.small())
     cy = cy + 44
+
+    cy = hit_settings(ctx, st, x, cy, w)
 
     -- 溶解预设库
     local lib = type(s.dissolvePresets) == "table" and s.dissolvePresets or nil

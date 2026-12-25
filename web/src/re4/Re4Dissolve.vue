@@ -35,6 +35,25 @@ const shapeLabel = (id: string) => id === 'random' ? props.t('effectRandom') : (
 const setting = (id: 'ui_dissolve_enabled' | 'ui_dissolve_time', value: boolean | number) => props.perform({ kind: 'setting', id, value });
 const selectOther = (provider: string, effect: unknown) => props.perform({ kind: 'effect-select', provider, effect: String(effect) });
 
+const damage = computed(() => props.snapshot.game === 'RE4' ? props.snapshot.settings.hitDamage : undefined);
+const damageOff = computed(() => props.snapshot.settings.hitRecordEnabled === false);
+const damageFields = [
+  ['size', 'hitSize', 0.25, 5], ['strength', 'hitStrength', 0, 8], ['recovery', 'hitRecovery', 0, 5],
+] as const;
+type DamageField = typeof damageFields[number][0];
+const draft = reactive<Partial<Record<DamageField, number>>>({});
+const setDamage = async (key: DamageField, value: number) => {
+  await props.perform({ kind: 'setting', id: `hit_record_${key}`, value });
+  delete draft[key];
+};
+const hitParts = { chest: 'hitChest', back: 'hitBack', belly: 'hitBelly', left: 'hitLeft', right: 'hitRight' } as const;
+const part = ref<keyof typeof hitParts>('chest');
+const sent = ref(false);
+watch([part, () => props.snapshot.character, damageOff], () => { sent.value = false; });
+async function testHole() {
+  sent.value = await props.perform({ kind: 'hit-record-test', character: props.snapshot.character, part: part.value });
+}
+
 // ---------------------------------------------------------------- 选要编辑的预设
 const editing = shallowRef('');
 const current = computed(() => presets.value.find(p => p.name === editing.value));
@@ -231,6 +250,35 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
+    <section v-if="damage" class="re4-panel re4-panel-body re4-dis-presets">
+      <div class="re4-panel-title">{{ t('hitTitle') }}</div>
+      <p v-if="damageOff" class="re4-lead">{{ t('hitDisabled') }}</p>
+      <template v-else>
+        <div v-for="[field, label, lo, hi] in damageFields" :key="field" class="re4-row hit-row">
+          <label :for="'hit-' + field">{{ t(label) }}</label>
+          <input :id="'hit-' + field" type="range" :min="lo" :max="hi" step="0.05" :disabled="busy"
+            :value="draft[field] ?? damage[field]" @input="draft[field] = Number(($event.target as HTMLInputElement).value)"
+            @change="setDamage(field, Number(($event.target as HTMLInputElement).value))" />
+          <Re4Num :value="draft[field] ?? damage[field]" :aria-label="t(label)" :min="lo" :max="hi" :disabled="busy"
+            @change="v => v !== undefined && setDamage(field, v)" /> ×
+          <ElButton size="small" :disabled="busy || damage[field] === 1" @click="setDamage(field, 1)">{{ t('hitReset') }}</ElButton>
+          <ElButton v-if="field === 'recovery'" size="small" :disabled="busy"
+            :type="damage.recovery === 0 ? 'primary' : undefined" @click="setDamage('recovery', 0)">{{ t('hitKeep') }}</ElButton>
+        </div>
+        <p class="re4-lead">{{ t('hitInfo') }}</p>
+        <div class="re4-row">
+          <ElSelect v-model="part" size="small" :aria-label="t('hitPart')" style="width: 10em">
+            <ElOption v-for="(label, id) in hitParts" :key="id" :value="id" :label="t(label)" />
+          </ElSelect>
+          <ElButton size="small" type="primary" :disabled="busy || !snapshot.character" @click="testHole">{{ t('hitTest') }}</ElButton>
+          <span v-if="sent" role="status" class="re4-small">{{ t('hitSent') }}</span>
+          <span v-if="damage.size !== 1" class="re4-muted re4-small">{{ t('hitCount') }} {{ damage.status.scaled }}</span>
+        </div>
+        <p class="re4-lead">{{ t('hitTestHint') }}</p>
+        <div v-if="damage.status.error && damage.size !== 1" role="alert">{{ t('hitError') }} · {{ damage.status.error }}</div>
+      </template>
+    </section>
+
     <section v-if="lib && snapshot.character && snapshot.configVersion === 3" class="re4-panel re4-panel-body re4-dis-presets">
       <div class="re4-panel-title">{{ t('disPreview') }} <span class="re4-muted re4-small">{{ editing }}</span></div>
       <p class="re4-lead">{{ t('disPreviewHint') }}</p>
@@ -425,6 +473,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.hit-row label { min-width: 8em; }
+.hit-row input[type="range"] { flex: 1; max-width: 22em; min-width: 8em; accent-color: var(--el-color-primary); }
 .dis-motion { border-top: 1px solid var(--el-border-color); padding-top: 10px; margin-top: 12px; }
 .dis-wrap { flex-wrap: wrap; gap: 8px; align-items: center; }
 .dis-wrap .el-button + .el-button { margin-left: 0; }

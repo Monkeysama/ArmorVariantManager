@@ -45,7 +45,10 @@ function Main.start(ctx)
     -- dissolve_presets:溶解预设库(全局,「溶解」页;DissolveStyles.clean_presets)
     local global_config = { language = "en", ui_dissolve_enabled = true, ui_dissolve_time = 1.0, block_game_mouse = true,
         height_enabled = profile.name == "RE4", dissolve_presets = DissolveStyles.clean_presets(nil, nil) }
-    if profile.name == "RE4" then global_config.hit_record_enabled = true end
+    if profile.name == "RE4" then
+        global_config.hit_record_enabled = true
+        for id in pairs(Ops.hit_limits) do global_config[id] = 1 end
+    end
     local function load_global_settings()
         local loaded = json.load_file(global_config_path)
         if not loaded then return end
@@ -60,8 +63,9 @@ function Main.start(ctx)
         end
         if type(loaded.ui_dissolve_enabled) == "boolean" then global_config.ui_dissolve_enabled = loaded.ui_dissolve_enabled end
         if type(loaded.block_game_mouse) == "boolean" then global_config.block_game_mouse = loaded.block_game_mouse end
-        if profile.name == "RE4" and type(loaded.hit_record_enabled) == "boolean" then
-            global_config.hit_record_enabled = loaded.hit_record_enabled
+        if profile.name == "RE4" then
+            Ops.set_global(global_config, "hit_record_enabled", loaded.hit_record_enabled)
+            for id in pairs(Ops.hit_limits) do Ops.set_global(global_config, id, loaded[id]) end
         end
         if type(loaded.height_enabled) == "boolean" then global_config.height_enabled = loaded.height_enabled end
         -- 新版特性开关(见下面 Main.features_on);没存过 = 自动
@@ -159,7 +163,7 @@ function Main.start(ctx)
     end
 
     Main.hit_record = profile.name == "RE4" and
-        require("ArmorVariantManager_Core.Games.RE4.HitRecord").new(profile, Utils, note_error) or nil
+        require("ArmorVariantManager_Core.Games.RE4.HitRecord").new(profile, Utils, note_error, global_config) or nil
 
     local loaded_configs = {}
 
@@ -1104,6 +1108,7 @@ function Main.start(ctx)
     local function on_palette_write(m, j, param, value)
         if param == "Dissolve_Flag" then Dissolve.set_flag_base(m, j, value) end
         dissolve_styles.on_param_write(m, j, param, value)
+        if Main.hit_record then Main.hit_record.damage.on_palette_write(m, j, param, value) end
     end
     -- pal:叠好的覆盖表(v3 = 生效的方案,v2 = config.palette)。还原的目标优先取 mdf2 文件里的原值
     Palette.perf = profile.name == "Onimusha" and ctx.perf or nil
@@ -3764,7 +3769,7 @@ function Main.start(ctx)
         Main.portrait = portrait
         end
         Main.reff = require("ArmorVariantManager_Core.Games.RE4.Reff").connect({
-            game = ctx.game.name,
+            game = ctx.game.name, hit_record = Main.hit_record,
             version = version, global_config = global_config, save_global_settings = save_global_settings, T = T,
             rename_dissolve = rename_dissolve_everywhere,
             features_on = function() return Main.features_on() end,
