@@ -437,6 +437,43 @@ snap = act({kind = "palette-scheme-delete", character = "Leon", scheme = "方案
 snap = act({kind = "palette-scheme-select", character = "Leon", scheme = "Pale"})
 snap = act({kind = "palette-view", character = "Leon", open = true, keys = {"body/Skin"}})
 assert(snap.palette and snap.palette.scheme == "Pale", "the palette page edits the selected scheme")
+do
+    assert(not snap.palette.mmtr, "no template guessed for an unreadable MDF2")
+    local previous, reads = _G.avm_portrait, 0
+    local function file(rows)
+        local offset, headers, strings = 16 + 100 * #rows, {}, {}
+        local function put(text)
+            local pos = offset
+            local encoded = text:gsub(".", "%0\0") .. "\0\0"
+            strings[#strings + 1], offset = encoded, offset + #encoded
+            return pos
+        end
+        for _, row in ipairs(rows) do
+            headers[#headers + 1] = string.pack("<I8", put(row[1])) .. string.rep("\0", 76)
+                .. string.pack("<I8I8", put(row[2]), 0)
+        end
+        return string.pack("<I4I2I2I8", 4605005, 1, #rows, 0) .. table.concat(headers) .. table.concat(strings)
+    end
+    _G.avm_portrait = { read_game_file = function(rel)
+        reads = reads + 1
+        if rel:find("cha000_00", 1, true) then
+            return file({ {"Skin", "Toon/Body.mmtr"}, {"Jacket", "toon\\BODY.mmtr"} })
+        elseif rel:find("cha000_10", 1, true) then
+            return file({ {"Face", "Other/Body.mmtr"} })
+        end
+    end }
+    local function pick(keys)
+        return act({kind = "palette-view", character = "Leon", open = true, keys = keys}).palette.mmtr
+    end
+    assert(act({kind = "palette-reload", character = "Leon"}).palette.mmtr == "Toon/Body.mmtr")
+    assert(pick({"body/Skin", "body/Jacket"}) == "Toon/Body.mmtr" and reads == 1)
+    assert(not pick({"body/Skin", "head/Face"}), "same filename in different folders")
+    assert(not pick({"body/Skin", "hair/Hair"}), "one unknown template")
+    assert(not pick({}))
+    _G.avm_portrait = previous
+    act({kind = "palette-reload", character = "Leon"})
+    pick({"body/Skin"})
+end
 snap = act({kind = "palette-set", character = "Leon", scheme = "Pale", writes = {{slot = "body", material = "Skin", param = "Base", component = "y", value = 0.2}}})
 assert(files[CONFIG_PATH].palettes.Pale.body.Skin.Base.y == 0.2, "writes go to the selected scheme")
 -- 拖动中(live):只回小确认、不存盘;松手那次存盘并返回完整快照

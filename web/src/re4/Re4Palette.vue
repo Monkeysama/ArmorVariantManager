@@ -72,6 +72,13 @@ const bySlot = computed(() => {
 });
 const chosen = computed(() => selection.value.map(k => materials.value.find(m => m.key === k)).filter((m): m is Re4PaletteMaterial => !!m));
 
+// 勾选先于快照更新，等待 Lua 确认本次选择再显示共用模板。
+const mmtr = computed(() => {
+  const p = pal.value;
+  if (!p?.mmtr || !chosen.value.length || p.selected.length !== selection.value.length) return;
+  if (p.selected.every(key => selection.value.includes(key))) return p.mmtr;
+});
+
 // ---------------------------------------------------------------- 可编辑的项（所有选中材质都能用的）
 interface Row { group: string; groupLabel: string; groupNote?: string; tier: 'basic' | 'more' | 'other'; entry: Re4PaletteEntry; options?: Re4PaletteOption[] }
 function profilesOf(m: Re4PaletteMaterial) { return [m.main, ...m.addons].filter((x): x is string => !!x); }
@@ -516,6 +523,7 @@ const clampSlider = (e: Re4PaletteEntry, v?: number) => Math.max(sliderMin(e), M
       <section class="re4-panel re4-pal-edit">
         <div class="re4-panel-head">
           <span class="re4-panel-title">{{ chosen.length ? t('paletteSelected', chosen.length) : t('paletteNothing') }}</span>
+          <span v-if="mmtr" class="re4-pal-mmtr re4-small re4-muted" :title="mmtr">{{ mmtr.split('/').pop() }}</span>
           <span class="re4-spacer"></span>
           <template v-if="chosen.length === 1">
             <ElButton size="small" :disabled="busy" @click="startExport">{{ t('paletteExport') }}</ElButton>
@@ -616,6 +624,7 @@ const clampSlider = (e: Re4PaletteEntry, v?: number) => Math.max(sliderMin(e), M
 </template>
 
 <style>
+.re4-pal-mmtr { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .re4-pal-layout { display: grid; grid-template-columns: minmax(0, 18em) minmax(0, 1fr); gap: 10px; align-items: start; }
 @media (max-width: 760px) { .re4-pal-layout { grid-template-columns: minmax(0, 1fr); } }
 .re4-pal-list .re4-panel-body { gap: 8px; }

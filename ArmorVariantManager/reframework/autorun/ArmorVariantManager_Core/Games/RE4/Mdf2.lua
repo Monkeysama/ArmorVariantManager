@@ -294,6 +294,51 @@ local function read_file(rel)
     return reader(rel)
 end
 
+-- 调色页按材质名选择，同名条目会一起改。路径不一致时不能只取第一项。
+local function master_paths(rel, parsed)
+    local paths = {}
+    local function add(name, path)
+        path = path:gsub("\\", "/")
+        local previous = paths[name]
+        local lower = path:lower()
+        if not (lower:match("%.mmtr$") or lower:match("%.mmtr%.%d+$")) or previous == false
+            or (previous and previous:lower() ~= lower) then
+            paths[name] = false
+        else
+            paths[name] = previous or path
+        end
+    end
+    if parsed and parsed.materials then
+        for _, mat in ipairs(parsed.materials) do add(mat.name, mat.mmtr) end
+    elseif parsed ~= false then
+        -- 只读材质头中的两个字符串。没有调色覆盖时不必解析整份参数、贴图和 MMTRS。
+        local data = parsed and parsed.bytes or read_file(rel)
+        if data then
+            local count, _, extra = layout(data)
+            for i = 0, count - 1 do
+                local b = 16 + i * (100 + extra)
+                add(utf16(data, u(data, "<I8", b)), utf16(data, u(data, "<I8", b + 84 + extra)))
+            end
+        end
+    end
+    return paths
+end
+
+-- 与原值查询共用文件缓存的生命周期。缺文件或无法读取时不靠调色映射猜模板。
+function Mdf2.file_masters(mesh, cache)
+    local ok, rel = pcall(function()
+        local holder = mesh:call("get_Material")
+        return Mdf2.original_rel(Mdf2.file_path(holder and holder:call("get_ResourcePath")))
+    end)
+    if not ok or not rel then return nil end
+    cache.masters = cache.masters or {}
+    if not cache.masters[rel] then
+        local loaded, paths = pcall(master_paths, rel, cache[rel])
+        cache.masters[rel] = loaded and paths or {}
+    end
+    return cache.masters[rel]
+end
+
 -- 运行时材质 j 的预设。先读 mod 的 mdf2;读不到时退回运行时数据。返回 preset, reason(nil = 来自 mdf2)
 -- palette:Palette 模块(读参数);effects_index:离线材质库(认母材质,给后备方案填 mmtr 路径)
 function Mdf2.export(mesh, j, material, palette, effects_index)

@@ -269,6 +269,21 @@ function Page.draw(ctx, x, y, w)
     local title = #chosen > 0 and t("paletteSelected", #chosen) or t("paletteNothing")
     D.text_mid(title, ex, ey, 26, C.text, W.bold())
     local HF = W.flow(ex + D.measure(W.bold(), title) + 16, ey, ew - D.measure(W.bold(), title) - 16, 6, 26)
+    local mmtr = pal.mmtr
+    if mmtr and #chosen > 0 and #st.sel == #(pal.selected or {}) then
+        for _, key in ipairs(pal.selected) do
+            if not contains(st.sel, key) then mmtr = nil; break end
+        end
+    else
+        mmtr = nil
+    end
+    if mmtr then
+        local name = mmtr:match("[^/]+$") or mmtr
+        local width = min(D.measure(W.small(), name), HF.w)
+        local mx, my = HF:place(width, 26)
+        D.text_mid(name, mx, my, 26, C.muted, W.small(), width)
+        W.tooltip(mmtr, mx, my, width, 26)
+    end
     -- 只选了一个材质时:导出 mdf2 材质预设(先填英文预设名)
     if #chosen == 1 then
         if HF:button(t("paletteExport")) then

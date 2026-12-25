@@ -249,6 +249,25 @@ assert(Replace.check(body) == "plugin")
 _G.avm_portrait, _G.sdk = nil, nil
 print("PASS: replace mdf writes the original and a fresh reload copy, swaps every mesh on that mdf2 after it loads (retrying if not ready), clears palette state and overrides together, cleans old copies")
 
+-- RE9 .51: the MMTR pointer follows the extra 8-byte field.
+do
+    require("ArmorVariantManager_Core.Games.RE4.GameProfile").select("RE9")
+    package.loaded["ArmorVariantManager_Core.Games.RE4.Mdf2"] = nil
+    local RE9 = require("ArmorVariantManager_Core.Games.RE4.Mdf2")
+    local old_open = io.open
+    local data = string.pack("<I4I2I2I8", Mdf2.MAGIC, 1, 1, 0)
+        .. string.pack("<I8", 124) .. string.rep("\0", 84) .. string.pack("<I8I8", 124 + #utf16(MAT.name), 0)
+        .. utf16(MAT.name) .. utf16("Character/Ch_Default.mmtr")
+    io.open = function(path)
+        assert(path == "$natives/STM/_Chainsaw/Character/ch/a.mdf2.51")
+        return { read = function() return data end, close = function() end }
+    end
+    assert(RE9.file_masters(mesh, {})[MAT.name] == "Character/Ch_Default.mmtr")
+    data = "truncated"
+    assert(not RE9.file_masters(mesh, {})[MAT.name])
+    io.open = old_open
+end
+
 -- ONIWOTS .51: the final block can end immediately after its last float.
 require("ArmorVariantManager_Core.Games.RE4.GameProfile").select("Onimusha")
 package.loaded["ArmorVariantManager_Core.Games.RE4.Mdf2"] = nil
@@ -297,6 +316,7 @@ do
     assert(v == nil and err == "parameter not in file")
     v, err = get("BaseColor", "none")
     assert(v == nil and err == "material not in file")
+    assert(Oni.file_masters(mesh, cache)[MAT.name] == MAT.mmtr)
     assert(reads == 1 and full == 0)
     MAT.props[2][1], MAT.props[2][2] = "粗糙度", {0.25}
     MAT.props[3][2] = {0.5, 0.75}

@@ -157,7 +157,10 @@ export function installRe4Fixture() {
       }
       values[key] = v;
     }
-    return { materials, profiles: { fx_toon: paletteProfile }, values, overrides, selected: [...paletteSel], errors: [], scheme: editing };
+    const templates = new Set(paletteSel.map(key => key.startsWith('body/') ? 'Body/RE4_lilToon.mmtr'
+      : key.startsWith('head/') ? 'Head/RE4_lilToon.mmtr' : undefined));
+    const mmtr = templates.size === 1 ? [...templates][0] : undefined;
+    return { materials, profiles: { fx_toon: paletteProfile }, values, overrides, selected: [...paletteSel], mmtr, errors: [], scheme: editing };
   }
   let character = 'Leon';
   let backup: Config | undefined;

@@ -151,7 +151,7 @@ local function palette()
                 Vec = { 1, 2, 3, 4 }, Rim = 3 },
         },
         overrides = { ["body/Skin"] = { BaseColor = { x = 0.5 }, Alpha = 0.8 }, ["body/Jacket"] = false, ["hair/Hair"] = false },
-        selected = { "body/Skin", "hair/Hair" }, errors = { "bad.json" },
+        selected = { "body/Skin", "hair/Hair" }, mmtr = "Toon/Body.mmtr", errors = { "bad.json" },
     }
 end
 
@@ -362,6 +362,28 @@ frame(p)
 p.set_open(false)
 assert(not ctrl.palette_open, "closing the panel on the palette page closes the palette view")
 print("PASS: RE4 panel opens the palette data only while the palette page is shown")
+
+-- 只有快照和当前选择一致时，才在计数右侧标注母材质。
+do
+    local D = require("ArmorVariantManager_Core.Games.RE4.Panel.Draw")
+    local panel = new_panel(fake_controller())
+    local draw, positions = D.text_mid, {}
+    D.text_mid = function(label, x, y, ...)
+        positions[label] = { x = x, y = y }
+        return draw(label, x, y, ...)
+    end
+    panel.set_open(true)
+    panel._ctx.goto_page("palette")
+    frame(panel)
+    local title, path = positions["已选 2 个材质"], positions["Body.mmtr"]
+    assert(title and path and path.x > title.x and title.y == path.y)
+    positions = {}
+    panel._ui.page_state.palette.sel = { "body/Skin", "body/Jacket" }
+    frame(panel)
+    assert(not positions["Body.mmtr"], "stale template after changing selection")
+    panel.set_open(false)
+    D.text_mid = draw
+end
 
 -- 拖动标题栏移动窗口,松手后存位置
 p.set_open(true)

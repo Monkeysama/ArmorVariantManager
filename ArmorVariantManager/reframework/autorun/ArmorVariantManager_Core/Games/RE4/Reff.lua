@@ -62,7 +62,7 @@ local CATEGORY = {
 --   preview(可选):Portrait.connect 的网页接口 { snapshot(), action(request) }
 --   v3:migrate_to_v3, preset_view, dismiss_preset_hint, apply_preset, save_current_as_preset,
 --      update_source_preset, restore_autosave, promote_autosave, preset_lib, new_blank_config
---   调色:palette_profiles, palette_profile_errors, palette_dump, all_meshes, forget_palette
+--   调色:palette_profiles, palette_masters, palette_profile_errors, palette_dump, all_meshes, forget_palette
 function Reff.new(deps)
     local controller = {}
     local selected = nil
@@ -285,6 +285,7 @@ function Reff.new(deps)
         local used, live, sel, listed = {}, {}, {}, {}
         for _, k in ipairs(palette_sel) do sel[k] = true end
         local first_key = palette_sel[1]
+        local common_mmtr
         local notes = config.material_notes or {}
         out.replacing = MdfReplace.busy()
         -- 护甲同步身体外观时护甲的调色照抄身体(按材质名),护甲的材质不列出来
@@ -292,6 +293,7 @@ function Reff.new(deps)
             local mesh = Utils.get_mesh(source, slot)
             -- 「替换 mdf」能不能用:ok / packed(不是松散文件)/ plugin(原生插件太旧)
             local replace = profile.name == "RE4" and mesh and MdfReplace.check(mesh) or nil
+            local masters
             local ok, count = pcall(function() return mesh and mesh:call("get_MaterialNum") or 0 end)
             for j = 0, (ok and count or 0) - 1 do
                 local okc, c = pcall(palette_info, mesh, j, profiles)
@@ -318,6 +320,16 @@ function Reff.new(deps)
                             if c.main then used[c.main.id] = c.main end
                             for _, a in ipairs(c.addon_list) do used[a.id] = a end
                             out.selected[#out.selected + 1] = key
+                            -- 比较完整路径，不能以调色映射或文件名判断。每个选中的部位只查一次。
+                            if common_mmtr ~= false then
+                                if not masters then masters = deps.palette_masters(mesh) or {} end
+                                local path = masters[c.name]
+                                if not path or (common_mmtr and common_mmtr:lower() ~= path:lower()) then
+                                    common_mmtr = false
+                                else
+                                    common_mmtr = common_mmtr or path
+                                end
+                            end
                             -- 当前值叠加上覆盖值:改完到下一帧才真正写进 mesh,直接读会读到旧值,界面就跳回去了
                             local values = {}
                             local mapped = mapped_params(c)
@@ -337,6 +349,7 @@ function Reff.new(deps)
                 end
             end
         end
+        if common_mmtr and #out.selected == #palette_sel then out.mmtr = common_mmtr end
         for key in pairs(palette_cache) do if not live[key] then palette_cache[key] = nil end end
         for id, p in pairs(used) do
             out.profiles[id] = { id = p.id, label = p.label, addon = p.addon, enums = p.enums, groups = p.groups, sections = p.sections }
@@ -511,7 +524,7 @@ function Reff.new(deps)
             or "Too many materials selected for the UI link: only the first one's values are shown; edits still apply to all. Select fewer to restore"
         if encoded_size(snapshot) <= MESSAGE_BUDGET then return end
         snapshot.palette = { error = zh and "调色数据超出了界面通信的上限，请少选几个材质" or "Palette data is too large for the UI link; select fewer materials",
-            materials = pal.materials, selected = pal.selected, scheme = pal.scheme, errors = pal.errors, profiles = {}, values = {}, overrides = pal.overrides }
+            materials = pal.materials, selected = pal.selected, mmtr = pal.mmtr, scheme = pal.scheme, errors = pal.errors, profiles = {}, values = {}, overrides = pal.overrides }
     end
 
     function controller.snapshot()

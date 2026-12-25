@@ -118,7 +118,7 @@ export interface Re4Palette {
   materials: Re4PaletteMaterial[]; profiles: Record<string, Re4PaletteProfile>;
   values: Record<string, Record<string, Re4PaletteValue>>;
   overrides: Record<string, Record<string, Re4PaletteOverride> | false>;
-  selected: string[]; errors: string[]; error?: string;
+  selected: string[]; mmtr?: string; errors: string[]; error?: string;
   replacing?: boolean;   // 替换 mdf 正在等新 mdf2 加载
   scheme: string;        // 选中的方案（选中就生效，调色页也编辑它）："" = 初始（mdf2 原值，只读）；overrides / overridden 都按它
 }
