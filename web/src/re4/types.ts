@@ -25,7 +25,12 @@ export interface Re4DissolveScan {
   u0: number; v0: number; u1: number; v1: number;
   yaw: number; pitch: number; height: number; length: number;
 }
-export interface Re4DissolvePreset { name: string; scan?: Re4DissolveScan; shape: string; edge: Re4DissolveEdge[] }
+export interface Re4DissolveMotion {
+  mode: 'bounce' | 'repeat_up' | 'action'; curve: 'linear' | 'smooth' | 'slow' | 'fast';
+  rise: number; fall: number; stagger: number; low: number; high: number; pulse: number;
+  action: string; invert: boolean; hold: number;
+}
+export interface Re4DissolvePreset { motion?: Re4DissolveMotion; name: string; scan?: Re4DissolveScan; shape: string; edge: Re4DissolveEdge[] }
 export interface Re4DissolvePresets { default: string; list: Re4DissolvePreset[]; shapes: { id: string; label: Re4EffectLabel }[] }
 // 「溶解」页的光边覆盖一项(Lua DissolveStyles.EDGE):on = 是否覆盖模组自己的值;颜色的 value 是 [r, g, b](线性 0~1)
 export interface Re4DissolveEdge { key: string; kind: 'color' | 'float'; on: boolean; value: number | number[]; min?: number; max?: number }
@@ -78,7 +83,7 @@ export interface Re4Group { name: string; label?: string; active: string; effect
   // multi:复选组(各选项各自开关);actives:手动打开的选项。复选组的 fromState 是各选项里优先级最高的接管
   multi?: boolean; actives?: string[] | Record<string, never> }
 
-export interface Re4Material { name: string; note?: string }
+export interface Re4Material { part?: string; name: string; note?: string }
 export interface Re4Slot { id: string; label: string; mirrored: boolean; materials: Re4Material[] }
 export interface Re4Look { kind?: "group"; slot: string; material: string; on: boolean }
 
@@ -177,9 +182,10 @@ export interface Re4Snapshot {
 export type Re4ConditionInput = { type: string; op?: Re4Op; value: number | string | boolean };
 type C = { character: string };
 export type Re4Action =
-  | C & { kind: 'dissolve-preview'; owner: 'web'; keys: string[]; percent: number; preset: string }
+  | C & { kind: 'dissolve-preview'; play?: boolean; owner: 'web'; keys: string[]; percent: number; preset: string }
   | { kind: 'character'; id: string }
   | { kind: 'effect-select'; provider: string; effect: string }
+  | { kind: 'dissolve-motion'; preset: string; change: Partial<Re4DissolveMotion> }
   | { kind: 'dissolve-scan'; preset: string; change: Partial<Re4DissolveScan> }
   | { kind: 'dissolve-edge'; preset: string; key: string; on?: boolean; value?: number | number[] }
   | { kind: 'dissolve-preset-new'; name: string; from?: string }

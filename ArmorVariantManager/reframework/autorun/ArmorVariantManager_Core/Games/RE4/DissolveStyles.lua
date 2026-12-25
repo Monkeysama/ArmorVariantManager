@@ -14,6 +14,7 @@
 --     (那份资源正被材质用着,create_resource 拿到的是已加载的缓存,马上能用)
 --   * 新贴图要提前加载(异步,太早换上是黄白格子),所以启动后预加载全部样式的噪声图
 local Styles = {}
+local Motion = require("ArmorVariantManager_Core.Games.RE4.DissolveMotion")
 
 Styles.PROVIDER_ID = "avm.builtin"
 Styles.NOISE_SLOT = "Dissolve_NoiseMap"
@@ -126,8 +127,8 @@ end
 Styles.edge_params = edge_params
 
 -- ============================================================ 溶解预设(全局库,「溶解」页)
--- 一个预设 = 形状(Styles.LIST 的 id 或 "random")+ 光边覆盖(clean_edge 的表)。
--- 库存在全局设置 dissolve_presets = { order = { 名字... }, items = { [名字] = { shape, edge } }, default = 名字 | "random" | nil }。
+-- 预设保存扫描方式、形状、光边和动态预览参数。动态预览不改变正式过渡的时长。
+-- 库存在全局设置 dissolve_presets = { order = { 名字... }, items = { [名字] = { shape, edge, scan, motion } }, default = 名字 | "random" | nil }。
 -- 条件状态 / 整套造型预设 / 状态组选项按名字引用(角色配置里),一次溶解用哪个见 Main 的 choose_transition;
 -- 引用的预设不存在就退回 default。
 Styles.DEFAULT_PRESET = "默认"
@@ -182,7 +183,7 @@ function Styles.clean_presets(t, legacy)
             local it = items[n]
             if seen[n] or not Styles.valid_preset_name(n) or type(it) ~= "table" then return end
             seen[n] = true
-            out.items[n] = { shape = clean_shape(it.shape), scan = clean_scan(it.scan), edge = Styles.clean_edge(it.edge) }
+            out.items[n] = { shape = clean_shape(it.shape), scan = clean_scan(it.scan), motion = Motion.clean(it.motion), edge = Styles.clean_edge(it.edge) }
             out.order[#out.order + 1] = n
         end
         for _, n in ipairs(type(t.order) == "table" and t.order or {}) do add(n) end
@@ -193,7 +194,7 @@ function Styles.clean_presets(t, legacy)
     elseif not t then
         legacy = type(legacy) == "table" and legacy or {}
         local n = Styles.DEFAULT_PRESET
-        out.items[n] = { shape = clean_shape(legacy.shape), scan = clean_scan(legacy.scan), edge = Styles.clean_edge(legacy.edge) }
+        out.items[n] = { shape = clean_shape(legacy.shape), scan = clean_scan(legacy.scan), motion = Motion.clean(legacy.motion), edge = Styles.clean_edge(legacy.edge) }
         out.order[1] = n
     end
     local d = t and t.default
@@ -206,7 +207,7 @@ function Styles.preset_new(lib, name, from)
     if not Styles.valid_preset_name(name) or lib.items[name] then return false end
     local src = from and lib.items[from]
     if from and not src then return false end
-    lib.items[name] = { shape = src and src.shape or "original", scan = clean_scan(src and src.scan),
+    lib.items[name] = { shape = src and src.shape or "original", scan = clean_scan(src and src.scan), motion = Motion.clean(src and src.motion),
         edge = Styles.clean_edge(src and src.edge) }
     lib.order[#lib.order + 1] = name
     if lib.default == nil then lib.default = name end
@@ -255,7 +256,7 @@ function Styles.presets_view(lib)
     local list = {}
     for _, n in ipairs(lib.order) do
         local it = lib.items[n]
-        list[#list + 1] = { name = n, shape = it.shape, scan = clean_scan(it.scan), edge = Styles.edge_list(it.edge) }
+        list[#list + 1] = { name = n, shape = it.shape, scan = clean_scan(it.scan), motion = Motion.clean(it.motion), edge = Styles.edge_list(it.edge) }
     end
     local shapes = {}
     for _, s in ipairs(Styles.LIST) do shapes[#shapes + 1] = { id = s.id, label = s.label } end
@@ -333,7 +334,9 @@ function Styles.new(opt)
         local p = row.params[name]
         local want = row.want[name]
         local o = p.orig
-        local v = opt.vec4(want[1] or o[1], want[2] or o[2], want[3] or o[3], want[4] or o[4])
+        local z = want[3] or o[3]
+        if name == "Dissolve_Edge" and row.pulse then z = z * row.pulse end
+        local v = opt.vec4(want[1] or o[1], want[2] or o[2], z, want[4] or o[4])
         try(function() row.mesh:call("setMaterialFloat4", row.j, p.index, v) end)
     end
 
@@ -463,11 +466,12 @@ function Styles.new(opt)
                 local any = false
                 for _, it in pairs(lib.items) do if takes_over(it) then any = true; break end end
                 if not any then return false end
-            elseif not takes_over(lib.items[name]) then
+            elseif not (hint and hint.pulse) and not takes_over(lib.items[name]) then
                 return false
             end
             local key = mat_key(mesh, j)
             local it = lib.items[name]
+            if hint and hint.pulse and var_index(mesh, j, key, "Dissolve_Edge") then return true end
             if it and it.scan and it.scan.mode ~= "original" and var_index(mesh, j, key, "Dissolve_Flag") then return true end
             return noise_slot(mesh, j, key) ~= nil
         end,
@@ -484,7 +488,7 @@ function Styles.new(opt)
             if shape == "random" then shape = pool[rand(#pool)] end
             -- 光边在开始时定下,这一轮里改设置不影响
             txs[info.id] = { style = by_id[shape] or by_id.original, preset = name, scan = clean_scan(it.scan),
-                source = info.source, ep = edge_params(it.edge) or {}, rows = {} }
+                source = info.source, pulse = info.hint and info.hint.pulse, ep = edge_params(it.edge) or {}, rows = {} }
             return true
         end,
         bind_material = function(tx_id, mesh, j)
@@ -502,6 +506,7 @@ function Styles.new(opt)
                 for i = 1, 4 do if comps[i] ~= nil then w[i] = comps[i] end end
                 want[name] = w
             end
+            if tx.pulse then want.Dissolve_Edge = want.Dissolve_Edge or {} end
             local row = { mesh = mesh, j = j, mkey = mkey, style = style, want = want, params = {} }
             local s = tx.scan
             local function available(n)
@@ -554,6 +559,14 @@ function Styles.new(opt)
             tx.rows[mkey] = row
             active[mkey] = row
             return true
+        end,
+        preview_pulse = function(tx_id, mesh, j, multiplier)
+            local tx = txs[tx_id]
+            local row = tx and tx.rows[tostring(mesh) .. "_" .. tostring(j)]
+            if row and row.params.Dissolve_Edge and row.pulse ~= multiplier then
+                row.pulse = multiplier
+                write_param(row, "Dissolve_Edge")
+            end
         end,
         end_transaction = function(tx_id)
             local tx = txs[tx_id]

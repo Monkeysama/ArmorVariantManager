@@ -289,3 +289,61 @@ do
 end
 
 print("PASS: RE4 built-in dissolve styles (preset library: migrate / clean / new / duplicate / rename / delete / default / random; per-transition preset, missing -> default, noise swap/restore by path, reversal, edge-only presets, cell size inverted, random shape, plain materials, preview reset, palette write, HP drive)")
+
+-- 动态播放必须复用预览事务，不受面板续租影响，也不能把光边乘数累积到下一帧。
+do
+    local Motion = require("ArmorVariantManager_Core.Games.RE4.DissolveMotion")
+    assert(Motion.part("AS_Jacket_Metal_T") == "AS_Jacket")
+    assert(Motion.part("UV7_Stocking_1") == "Stocking")
+    local library = Styles.clean_presets(nil, nil)
+    local name = library.default
+    assert(Motion.change(library, name, { rise = 0.2, fall = 0.2, curve = "linear", pulse = 50, stagger = 0.1 }))
+    assert(not Motion.change(library, name, { low = 85, high = 60 }))
+    assert(not Motion.change(library, name, { curve = "bad" }))
+    assert(Styles.preset_new(library, "copy", name))
+    local settings = Styles.clean_presets(library).items.copy.motion
+    assert(settings.pulse == 50 and settings.rise == 0.2)
+    local sty = Styles.new({ presets = function() return library end, vec4 = Vector4f.new })
+    local mesh = fake("preview", false)
+    local native = 0.12
+    local base = mesh.call
+    function mesh:call(method, j, k, val)
+        if method == "getMaterialName" then return j == 0 and "Coat" or "Sleeve_Emi" end
+        if j == 1 then
+            if method == "getMaterialVariableNum" then return 1 end
+            if method == "getMaterialVariableName" then return "DissolveRate" end
+            if method == "getMaterialFloat" then return native end
+            if method == "setMaterialFloat" then native = val; return end
+        end
+        return base(self, method, j, k, val)
+    end
+    local utils = { visibility_layout = function() return { m = 2 } end,
+        visibility_name = function(m, j) return m:call("getMaterialName", j) end,
+        visibility_get = function() return true end, get_mesh = function() return mesh end }
+    local preview = require("ArmorVariantManager_Core.Games.RE4.DissolvePreview").new(utils, Dissolve, sty.provider)
+    local target = { id = "Leon", context = {} }
+    local p = { owner = "web", preset = name, motion = settings, keys = { "body/Coat", "body/Sleeve_Emi" } }
+    local function play() preview.set(target, p, function() return { "body" } end) end
+    local function tick(dt) now = now + dt; preview.tick({ target }, true) end
+    local function close(a,b) assert(math.abs(a - b) < 1e-5, tostring(a) .. " ~= " .. tostring(b)) end
+    play()
+    close(mesh.values[2].z, 2)
+    tick(0.1); play(); tick(0.1)
+    close(mesh.values[0].x, 1); close(mesh.values[2].z, 6); close(native, 0.5)
+    tick(0.1)
+    close(mesh.values[0].x, 0.5); close(mesh.values[2].z, 4); close(native, 1)
+    preview.stop("panel"); close(native, 1)
+    preview.stop("web"); close(mesh.values[0].x, 0); close(native, 0.12); close(mesh.values[2].z, 4)
+    p.motion = Motion.clean({ mode = "action", hold = 0.15, rise = 0.1, fall = 0.1 })
+    p.condition = function(ctx) return ctx.hit end
+    target.context.hit = true
+    play(); tick(0.1); close(native, 1)
+    target.context.hit = false
+    tick(0.1); close(native, 1)
+    tick(0.1); tick(0.1); close(native, 0)
+    tick(4); close(native, 0.12)
+    p.motion = Motion.clean({ mode = "repeat_up", rise = 0.3, low = 40, high = 40, pulse = 50 })
+    play(); tick(0.1); close(native, 0.4); assert(mesh.values[2].z > 2)
+    preview.interrupt(mesh, 0); close(native, 0.12); close(mesh.values[2].z, 4)
+    print("PASS: RE dissolve motion grouping, presets, envelope, trigger, scalar rate, pulse and cleanup")
+end

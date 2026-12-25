@@ -7,6 +7,7 @@
 -- 角色在两次刷新之间变了就拒绝执行,避免改到别人身上。
 --
 -- 注意:Lua 空表在 JSON 里会变成 null,网页端统一按"缺省"处理。
+local Motion = require("ArmorVariantManager_Core.Games.RE4.DissolveMotion")
 local Ops = require("ArmorVariantManager_Core.Games.RE4.Ops")
 local OpsV3 = require("ArmorVariantManager_Core.Games.RE4.OpsV3")
 local M3 = require("ArmorVariantManager_Core.Games.RE4.ModelV3")
@@ -392,7 +393,7 @@ function Reff.new(deps)
                     seen[m] = true
                     -- kind = "group":网格可见性组(Utils.visibility_*),界面单列一段
                     local kind = Utils.Viscon.is_name(m) and "group" or nil
-                    row.materials[#row.materials + 1] = { name = m, note = (notes[slot] or {})[m], kind = kind }
+                    row.materials[#row.materials + 1] = { name = m, part = not kind and Motion.part(m) or nil, note = (notes[slot] or {})[m], kind = kind }
                     local data = resolved[slot]
                     snapshot.look[#snapshot.look + 1] = { slot = slot, material = m, kind = kind,
                         on = not (data and data.materials[m] == false) }
@@ -859,7 +860,7 @@ function Reff.new(deps)
         if p.kind == "dissolve-preview" then
             local preview = Dissolve.preview
             if not preview or (p.owner ~= "web" and p.owner ~= "panel") then error(T("reff_action_rejected")) end
-            if not (tonumber(p.percent) and tonumber(p.percent) > 0) then
+            if p.play ~= true and not (tonumber(p.percent) and tonumber(p.percent) > 0) then
                 preview.stop(p.owner)
             else
                 local cur = p.character and current()
@@ -871,6 +872,17 @@ function Reff.new(deps)
                     keys[#keys + 1] = #key .. ":" .. key
                 end
                 p.selection = table.concat(keys)
+                p.motion, p.condition = nil, nil
+                if p.play == true then
+                    local preset = deps.global_config.dissolve_presets.items[p.preset]
+                    if not preset or not preset.motion then preview.stop(p.owner); error(T("reff_action_rejected")) end
+                    p.motion = preset.motion
+                    if p.motion.mode == "action" then
+                        local def = Registry.get(p.motion.action)
+                        if not def or def.kind ~= "bool" or def.legacy then preview.stop(p.owner); error(T("reff_action_rejected")) end
+                        p.condition = def.get
+                    end
+                end
                 local ok, err = pcall(preview.set, cur.target, p, deps.visible_slots, cur.config.armor_mirrors_body == true)
                 if not ok then preview.stop(p.owner); error(err) end
             end
@@ -902,6 +914,7 @@ function Reff.new(deps)
                 return true
             end,
             ["dissolve-preset-delete"] = function(lib) return DissolveStyles.preset_delete(lib, p.preset) end,
+            ["dissolve-motion"] = function(lib) return Motion.change(lib, p.preset, p.change) end,
             ["dissolve-scan"] = function(lib) return DissolveStyles.preset_scan(lib, p.preset, p.change) end,
             ["dissolve-preset-shape"] = function(lib) return DissolveStyles.preset_shape(lib, p.preset, p.shape) end,
             ["dissolve-edge"] = function(lib) return DissolveStyles.preset_edge(lib, p.preset, p.key, p.on, p.value) end,

@@ -1,4 +1,5 @@
 -- 仅预览选中角色的可见材质。保留实际参数快照，不接管显隐、定时过渡或血量驱动。
+local Motion = require("ArmorVariantManager_Core.Games.RE4.DissolveMotion")
 local Preview = {}
 
 function Preview.new(utils, dissolve, styles)
@@ -7,7 +8,26 @@ function Preview.new(utils, dissolve, styles)
 
     local function matches(r)
         return r.mesh:call("getMaterialName", r.j) == r.name
-            and r.mesh:call("getMaterialVariableName", r.j, r.v.rate) == "Dissolve_Rate"
+            and r.mesh:call("getMaterialVariableName", r.j, r.v.rate) == (r.v.scalar and "DissolveRate" or "Dissolve_Rate")
+    end
+
+    -- 发光附层有时只暴露原生标量，不把它加入正式换装的向量过渡。
+    local function preview_vars(mesh, j)
+        local v = dissolve.preview_vars(mesh, j)
+        if v then return v end
+        for i = 0, (mesh:call("getMaterialVariableNum", j) or 0) - 1 do
+            if mesh:call("getMaterialVariableName", j, i) == "DissolveRate" then
+                return { rate = i, scalar = true }
+            end
+        end
+    end
+
+    local function write_rate(r, value)
+        if r.v.scalar then
+            r.mesh:call("setMaterialFloat", r.j, r.v.rate, value)
+        else
+            r.mesh:call("setMaterialFloat4", r.j, r.v.rate, Vector4f.new(value, value, value, 0))
+        end
     end
 
     function api.stop(owner)
@@ -17,7 +37,7 @@ function Preview.new(utils, dissolve, styles)
         for _, r in ipairs(s.rows) do
             local ok, err = pcall(function()
                 if not matches(r) then return end
-                r.mesh:call("setMaterialFloat4", r.j, r.v.rate, r.rate)
+                r.mesh:call(r.v.scalar and "setMaterialFloat" or "setMaterialFloat4", r.j, r.v.rate, r.rate)
                 if r.flag then r.mesh:call("setMaterialFloat4", r.j, r.v.flag, r.flag) end
             end)
             if not ok and log and log.error then log.error("[AVM] restore dissolve preview: " .. tostring(err)) end
@@ -32,6 +52,21 @@ function Preview.new(utils, dissolve, styles)
         end
     end
 
+    local function animate(s, target)
+        if not Motion.advance(s, os.clock(), target.context) then error("Dissolve trigger unavailable") end
+        local m = s.motion
+        for _, r in ipairs(s.rows) do
+            local phase = r.part.value
+            local value = (m.low + (m.high - m.low) * phase) / 100
+            if not matches(r) or not utils.visibility_get(r.mesh, r.j) then api.stop(); return end
+            if r.value ~= value then
+                write_rate(r, value)
+                r.value = value
+            end
+            if m.pulse > 0 then styles.preview_pulse(tx, r.mesh, r.j, 1 + (2 * phase - 1) * m.pulse / 100) end
+        end
+    end
+
     -- 窗口异常退出、目标离场或换网格时也要释放临时参数。
     function api.tick(targets, enabled)
         local s = session
@@ -42,6 +77,13 @@ function Preview.new(utils, dissolve, styles)
                     for _, r in ipairs(s.rows) do
                         local ok, mesh = pcall(utils.get_mesh, target.source, r.slot)
                         if not ok or mesh ~= r.mesh then api.stop(); return end
+                    end
+                    if s.motion then
+                        local ok, err = pcall(animate, s, target)
+                        if not ok then
+                            api.stop()
+                            if log and log.error then log.error("[AVM] dissolve playback: " .. tostring(err)) end
+                        end
                     end
                     return
                 end
@@ -55,9 +97,9 @@ function Preview.new(utils, dissolve, styles)
         local s = session
         if not s then return end
         styles.end_transaction(tx)
-        local hint, started = { preset = s.preset }, false
+        local hint, started = { preset = s.preset, pulse = s.motion and s.motion.pulse > 0 }, false
         for _, r in ipairs(s.rows) do
-            if styles.supports(r.mesh, r.j, hint) then
+            if not r.v.scalar and styles.supports(r.mesh, r.j, hint) then
                 if not started then started = styles.begin_transaction({ id = tx, hint = hint, source = s.source }) end
                 if started then styles.bind_material(tx, r.mesh, r.j) end
             end
@@ -90,8 +132,8 @@ function Preview.new(utils, dissolve, styles)
                     local name = utils.visibility_name(mesh, j, lay)
                     if name and pick[slot][name] and not seen[mesh][j] and utils.visibility_get(mesh, j, lay) == true
                         and not dissolve.is_animating(mesh, j) then
-                        local v = dissolve.preview_vars(mesh, j)
-                        local rate = v and mesh:call("getMaterialFloat4", j, v.rate)
+                        local v = preview_vars(mesh, j)
+                        local rate = v and mesh:call(v.scalar and "getMaterialFloat" or "getMaterialFloat4", j, v.rate)
                         local flag = v and v.flag and mesh:call("getMaterialFloat4", j, v.flag)
                         if rate and (not v.flag or flag) then
                             local r = { mesh = mesh, slot = slot, name = name, j = j, v = v, rate = rate, flag = flag }
@@ -106,23 +148,29 @@ function Preview.new(utils, dissolve, styles)
 
     function api.set(target, p, slots, mirror)
         local progress = math.min(100, math.max(0, tonumber(p.percent) or 0)) / 100
-        if progress == 0 or #p.keys == 0 then api.stop(p.owner); return end
+        if (not p.motion and progress == 0) or #p.keys == 0 then api.stop(p.owner); return end
         local s = session
         if not s or s.id ~= target.id or s.owner ~= p.owner or s.preset ~= p.preset
-            or s.selection ~= p.selection or s.mirror ~= mirror then
+            or s.motion ~= p.motion or s.selection ~= p.selection or s.mirror ~= mirror then
             api.stop()
             s = { id = target.id, source = target.source, owner = p.owner, preset = p.preset, selection = p.selection, mirror = mirror, rows = {} }
             session = s
             collect(s, target, p.keys, slots)
+            if p.motion then
+                if #s.rows == 0 then error("No visible dissolve materials") end
+                s.condition = p.condition
+                Motion.start(s, p.motion)
+            end
             api.refresh()
+            if p.motion then animate(s, target) end
         end
         s.expires = os.clock() + 3
-        if s.progress == progress then return end
+        if s.motion or s.progress == progress then return end
         s.progress = progress
         for _, r in ipairs(s.rows) do
             if not matches(r) or utils.get_mesh(target.source, r.slot) ~= r.mesh
                 or not utils.visibility_get(r.mesh, r.j) then api.stop(); return end
-            r.mesh:call("setMaterialFloat4", r.j, r.v.rate, Vector4f.new(progress, progress, progress, 0))
+            write_rate(r, progress)
         end
     end
     return api

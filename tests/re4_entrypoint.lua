@@ -880,6 +880,19 @@ do
         assert(a({kind = "dissolve-preview", owner = "web", character = "Leon",
             keys = keys or {"body/Skin", "body/Jacket", "hair/Hair"}, percent = percent}).live)
     end
+    local updated = a({kind = "dissolve-motion", preset = "默认", change = { rise = 0.4, curve = "linear" }})
+    assert(updated.settings.dissolvePresets.list[1].motion.rise == 0.4)
+    assert(files[GLOBAL_PATH].dissolve_presets.items["默认"].motion.curve == "linear")
+    local play = {kind = "dissolve-preview", owner = "web", character = "Leon", preset = "默认",
+        play = true, percent = 0, keys = {"body/Skin"}}
+    assert(a(play).live)
+    step(2)
+    assert(math.abs(meshes.body.rate("Skin") - 0.5) < 1e-5 and meshes.body.rate("Jacket") == 0)
+    assert(a(play).live)
+    step(2)
+    assert(math.abs(meshes.body.rate("Skin") - 1) < 1e-5)
+    manual(0)
+    assert(meshes.body.rate("Skin") == 0)
     manual(60)
     a({kind = "dissolve-scan", preset = "默认", change = {mode = "map", uv2 = true}})
     assert(files[GLOBAL_PATH].dissolve_presets.items["默认"].scan.uv2)

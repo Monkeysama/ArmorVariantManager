@@ -3,7 +3,7 @@ import Re4Num from './Re4Num.vue';
 import { computed, reactive, shallowRef, watch, ref, onBeforeUnmount, onDeactivated, onMounted } from 'vue';
 import { ElButton, ElColorPicker, ElDialog, ElInput, ElOption, ElSelect, ElSwitch } from '@reff/ui';
 import type { Re4Key, Re4Translate } from './i18n';
-import type { Re4DissolveEdge, Re4DissolvePreset, Re4DissolveScan, Re4EffectLabel, Re4EffectProvider, Re4Perform, Re4LiveWrite, Re4Snapshot } from './types';
+import type { Re4DissolveEdge, Re4DissolveMotion, Re4DissolvePreset, Re4DissolveScan, Re4EffectLabel, Re4EffectProvider, Re4Perform, Re4LiveWrite, Re4Snapshot } from './types';
 
 // 溶解:手动切换时的过渡(全局)、溶解预设库(全局:形状 + 光边覆盖;条件状态 / 整套造型预设 / 状态组选项按名字引用)、
 // 其他 mod 注册的效果提供者。和调色页一样:上面选要编辑的预设、新建 / 改名 / 删除,下面编辑它。
@@ -138,6 +138,39 @@ const choices = computed(() => {
       && !(slot.mirrored && visible.has('body/' + m.name))),
   })).filter(g => g.materials.length);
 });
+const parts = computed(() => {
+  const groups = new Map<string, string[]>();
+  for (const { slot, materials } of choices.value) for (const mat of materials) {
+    const part = mat.part ?? mat.name;
+    const keys = groups.get(part) ?? [];
+    keys.push(slot.id + '/' + mat.name);
+    groups.set(part, keys);
+  }
+  return [...groups].filter(([, keys]) => keys.length > 1);
+});
+function togglePart(keys: string[]) {
+  const set = new Set(selected.value);
+  const clear = keys.every(k => set.has(k));
+  for (const k of keys) clear ? set.delete(k) : set.add(k);
+  selected.value = [...set];
+}
+
+const playing = ref(false);
+const motion = computed(() => current.value?.motion);
+const triggers = computed(() => (props.snapshot.conditions ?? []).filter(c => c.kind === 'bool' && !c.legacy));
+const ready = computed(() => motion.value && (motion.value.mode !== 'action' || triggers.value.some(c => c.id === motion.value?.action)));
+const modes = { bounce: 'disBounce', repeat_up: 'disRepeat', action: 'disAction' } as const;
+const curves = { linear: 'disLinear', smooth: 'disSmooth', slow: 'disSlow', fast: 'disFast' } as const;
+const fields = computed(() => ([
+  ['rise', 'disRise', 0.05, 60], ['fall', 'disFall', 0.05, 60], ['hold', 'disHold', 0, 30],
+  ['stagger', 'disLag', 0, 2], ['low', 'disLow', 0, motion.value?.high ?? 100],
+  ['high', 'disHigh', motion.value?.low ?? 0, 100], ['pulse', 'disPulse', 0, 100],
+] as const).filter(([k]) => k === 'hold' ? motion.value?.mode === 'action' : k !== 'fall' || motion.value?.mode !== 'repeat_up'));
+const setMotion = (change: Partial<Re4DissolveMotion>) => props.perform({ kind: 'dissolve-motion', preset: editing.value, change });
+const tints = ['#ff528f', '#ff9ec2', '#ff1405', '#ff1ca6', '#9e2eff', '#2e73ff', '#1ae0f2', '#ffb833', '#ffffff'];
+function tint(color: string) {
+  void props.perform({ kind: 'dissolve-edge', preset: editing.value, key: 'color', on: true, value: parseColor(color)! });
+}
 let sending = false, pending = false, active = false;
 async function syncPreview() {
   pending = true;
@@ -146,14 +179,16 @@ async function syncPreview() {
   while (pending) {
     pending = false;
     const value = selected.value.length && !nfOff.value ? percent.value : 0;
-    if (!value && !active) continue;
-    active = value > 0;
+    const play = playing.value && !!ready.value && !!selected.value.length && !nfOff.value;
+    if (!value && !active && !play) continue;
+    active = play || value > 0;
     failed.value = !await props.liveWrite({ kind: 'dissolve-preview', character: props.snapshot.character,
-      owner: 'web', keys: [...selected.value], percent: value, preset: editing.value });
+      owner: 'web', keys: [...selected.value], percent: value, play, preset: editing.value });
+    if (failed.value && play) { active = false; playing.value = false; }
   }
   sending = false;
 }
-function restore() { percent.value = 0; void syncPreview(); }
+function restore() { playing.value = false; percent.value = 0; void syncPreview(); }
 // KeepAlive 按角色缓存勾选，离开时只还原实际材质和进度。
 function leave() { restore(); }
 function hidden() { if (document.hidden) leave(); }
@@ -161,8 +196,9 @@ watch(choices, groups => {
   const valid = new Set(groups.flatMap(g => g.materials.map(m => g.slot.id + '/' + m.name)));
   if (selected.value.some(k => !valid.has(k))) selected.value = selected.value.filter(k => valid.has(k));
 });
-watch([selected, percent, editing, nfOff], () => {
+watch([selected, percent, editing, nfOff, playing, ready, () => JSON.stringify(motion.value)], () => {
   if (!selected.value.length || nfOff.value) percent.value = 0;
+  if (!selected.value.length || nfOff.value || !ready.value) playing.value = false;
   void syncPreview();
 });
 let timer: number;
@@ -195,7 +231,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section v-if="lib && snapshot.character && snapshot.configVersion === 3" class="re4-panel re4-panel-body">
+    <section v-if="lib && snapshot.character && snapshot.configVersion === 3" class="re4-panel re4-panel-body re4-dis-presets">
       <div class="re4-panel-title">{{ t('disPreview') }} <span class="re4-muted re4-small">{{ editing }}</span></div>
       <p class="re4-lead">{{ t('disPreviewHint') }}</p>
       <div class="dis-pick">
@@ -209,6 +245,12 @@ onBeforeUnmount(() => {
             @click="useNotes = true">{{ t('disNoteName') }}</ElButton>
         </div>
         <div v-if="pickOpen" class="dis-list">
+          <div class="re4-row dis-wrap">
+            <span v-if="parts.length" class="re4-muted">{{ t('disParts') }}</span>
+            <ElButton v-for="[part, keys] in parts" :key="part" size="small"
+              :type="keys.every(k => selected.includes(k)) ? 'primary' : undefined" @click="togglePart(keys)">{{ part }}</ElButton>
+            <ElButton size="small" :disabled="!selected.length" @click="selected = []">{{ t('disClear') }}</ElButton>
+          </div>
           <div v-for="{ slot, materials } in choices" :key="slot.id">
             <strong>{{ slot.label }}</strong>
             <div class="dis-options">
@@ -222,9 +264,38 @@ onBeforeUnmount(() => {
       </div>
       <div class="re4-row dis-progress">
         <label for="dis-progress">{{ t('disProgress') }}</label>
-        <input id="dis-progress" v-model.number="percent" type="range" min="0" max="100" :disabled="!selected.length" />
-        <output>{{ percent }}%</output>
-        <ElButton size="small" :disabled="!percent" @click="restore">{{ t('disRestore') }}</ElButton>
+        <input id="dis-progress" v-model.number="percent" @input="playing = false" type="range" min="0" max="100" :disabled="!selected.length" />
+        <output>{{ playing ? t('disMotion') : percent + '%' }}</output>
+        <ElButton size="small" :disabled="!percent && !playing" @click="restore">{{ t('disRestore') }}</ElButton>
+      </div>
+      <div v-if="motion" class="dis-motion">
+        <div class="re4-row dis-wrap">
+          <strong>{{ t('disMotion') }}</strong>
+          <ElButton v-for="(label, mode) in modes" :key="mode" size="small" :disabled="busy"
+            :type="motion.mode === mode ? 'primary' : undefined" @click="setMotion({ mode })">{{ t(label) }}</ElButton>
+          <ElButton size="small" :disabled="!playing && (!selected.length || !ready || busy)"
+            :type="playing ? 'danger' : 'primary'" @click="percent = 0; playing = !playing">{{ t(playing ? 'disStop' : 'disPlay') }}</ElButton>
+        </div>
+        <div v-if="motion.mode === 'action'" class="re4-row dis-wrap">
+          <ElSelect :model-value="ready ? motion.action : undefined" :placeholder="t('disChoose')" size="small"
+            :aria-label="t('disChoose')" style="width: 15em" :disabled="busy" @change="a => setMotion({ action: String(a) })">
+            <ElOption v-for="c in triggers" :key="c.id" :value="c.id" :label="c.label" />
+          </ElSelect>
+          <ElSwitch :model-value="motion.invert" :disabled="busy" size="small" :active-text="t('disInvert')"
+            @change="v => setMotion({ invert: v === true })" />
+        </div>
+        <div class="re4-row dis-wrap">
+          <ElButton v-for="(label, curve) in curves" :key="curve" size="small" :disabled="busy"
+            :type="motion.curve === curve ? 'primary' : undefined" @click="setMotion({ curve })">{{ t(label) }}</ElButton>
+        </div>
+        <div class="re4-row dis-wrap">
+          <label v-for="[k, label, min, max] in fields" :key="k">{{ t(label) }}
+            <Re4Num :value="motion[k]" :min="min" :max="max" :disabled="busy" :aria-label="t(label)"
+              @change="v => v !== undefined && setMotion({ [k]: v })" />
+          </label>
+        </div>
+        <p class="re4-lead">{{ t('disMotionHint') }}</p>
+        <span class="re4-small re4-muted">REF Dissolve Kit v1.9 · Xiao er</span>
       </div>
       <div v-if="failed" role="alert">{{ t('disFailed') }}</div>
     </section>
@@ -320,6 +391,11 @@ onBeforeUnmount(() => {
       <section class="re4-panel re4-panel-body">
         <div class="re4-panel-title">{{ t('dissolveEdge') }}</div>
         <p class="re4-lead">{{ t('dissolveEdgeLead') }}</p>
+        <div class="re4-row dis-wrap">
+          <span>{{ t('disTint') }}</span>
+          <button v-for="c in tints" :key="c" class="dis-tint" type="button" :style="{ background: c }"
+            :aria-label="t('disTint') + ' ' + c" :title="c" :disabled="busy" @click="tint(c)" />
+        </div>
         <div v-for="e in current.edge" :key="e.key" class="re4-row">
           <ElSwitch :model-value="e.on" :disabled="busy" size="small" :aria-label="label(e)" @change="v => edge(e.key, { on: v === true })" />
           <span :class="{ 're4-muted': !e.on }">{{ label(e) }}</span>
@@ -349,6 +425,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.dis-motion { border-top: 1px solid var(--el-border-color); padding-top: 10px; margin-top: 12px; }
+.dis-wrap { flex-wrap: wrap; gap: 8px; align-items: center; }
+.dis-wrap .el-button + .el-button { margin-left: 0; }
+.dis-wrap label { display: inline-flex; gap: 4px; align-items: center; }
+.dis-tint { cursor: pointer; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--el-border-color); }
 .dis-pick { margin: 8px 0 12px; }
 .dis-options label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .dis-list { max-height: 14em; overflow: auto; padding-top: 8px; }

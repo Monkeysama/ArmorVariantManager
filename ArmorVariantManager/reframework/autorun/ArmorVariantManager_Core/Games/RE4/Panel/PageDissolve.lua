@@ -27,10 +27,97 @@ function Page.leave(ctx, st)
         ctx.act({ kind = "dissolve-preview", owner = "panel", percent = 0 })
     end
     -- 跨页保留同一角色的勾选，离页只释放临时写入。
-    if st.manual then st.manual.sent, st.manual.percent = nil, 0 end
+    if st.manual then st.manual.sent, st.manual.percent, st.manual.play = nil, 0, false end
 end
 
-local function manual_preview(ctx, st, x, y, w)
+local function part_buttons(snap, visible, m, t, x, y, w)
+    local parts, names = {}, {}
+    for _, slot in ipairs(snap.slots or {}) do
+        for _, mat in ipairs(slot.materials or {}) do
+            local key = slot.id .. "/" .. mat.name
+            if mat.part and visible[key] and not (slot.mirrored and visible["body/" .. mat.name]) then
+                if not parts[mat.part] then parts[mat.part] = {}; names[#names + 1] = mat.part end
+                table.insert(parts[mat.part], key)
+            end
+        end
+    end
+    local f = W.flow(x, y, w, 6, 26)
+    if f:button(t("disClear")) then m.selected = {} end
+    local first = true
+    for _, name in ipairs(names) do
+        local keys = parts[name]
+        if #keys > 1 then
+            if first then f:text(t("disParts"), C.muted, W.small()); first = false end
+            local all = true
+            for _, k in ipairs(keys) do if not m.selected[k] then all = false end end
+            if f:button(name, { pressed = all }) then
+                for _, k in ipairs(keys) do m.selected[k] = not all end
+            end
+        end
+    end
+    return y + f:height() + 6
+end
+
+local function playback(ctx, st, m, current, count, x, y, w)
+    local p, t = current and current.motion, ctx.t
+    if not p then m.play = false; return y end
+    local function change(patch)
+        ctx.act({ kind = "dissolve-motion", preset = current.name, change = patch })
+    end
+    local ready = p.mode ~= "action"
+    local mode, used = W.segments(x, y, w - 110, {
+        { t("disBounce"), "bounce" }, { t("disRepeat"), "repeat_up" }, { t("disAction"), "action" },
+    }, p.mode)
+    if mode and mode ~= p.mode then change({ mode = mode }) end
+    local top = y
+    y = y + used + 6
+    if p.mode == "action" then
+        local ids, labels, selected = {}, {}, nil
+        for _, def in ipairs(ctx.snap.conditions or {}) do
+            if def.kind == "bool" and not def.legacy then
+                ids[#ids + 1], labels[#labels + 1] = def.id, def.label
+                if def.id == p.action then selected, ready = #ids, true end
+            end
+        end
+        local changed, i = W.select("motion_action", x, y, 210, 26, labels, selected, { placeholder = t("disChoose") })
+        if changed and ids[i] then change({ action = ids[i] }) end
+        if W.checkbox(t("disInvert"), x + 224, y, p.invert) then change({ invert = not p.invert }) end
+        y = y + 32
+    end
+    if not ready or count == 0 then m.play = false end
+    if W.button(t(m.play and "disStop" or "disPlay"), x + w - 100, top, 100, 26,
+        { pressed = m.play, disabled = not ready or count == 0 }) then
+        m.play, m.percent = not m.play, 0
+    end
+    local curve, h = W.segments(x, y, w, {
+        { t("disLinear"), "linear" }, { t("disSmooth"), "smooth" },
+        { t("disSlow"), "slow" }, { t("disFast"), "fast" },
+    }, p.curve)
+    if curve and curve ~= p.curve then change({ curve = curve }) end
+    y = y + h + 6
+    local f = W.flow(x, y, w, 12, 26)
+    local function number(key, label, lo, hi)
+        local text = t(label)
+        local width = D.measure(W.small(), text) + 6
+        local bx, by = f:place(width + 56, 26)
+        D.text_mid(text, bx, by, 26, C.muted, W.small())
+        W.num_box(st.drafts, "motion_" .. current.name .. "_" .. key, bx + width, by + 1, 56,
+            p[key], { min = lo, max = hi }, function(n) change({ [key] = n }) end)
+    end
+    number("rise", "disRise", 0.05, 60)
+    if p.mode ~= "repeat_up" then number("fall", "disFall", 0.05, 60) end
+    if p.mode == "action" then number("hold", "disHold", 0, 30) end
+    number("stagger", "disLag", 0, 2)
+    number("low", "disLow", 0, p.high)
+    number("high", "disHigh", p.low, 100)
+    number("pulse", "disPulse", 0, 100)
+    y = y + f:height() + 4
+    y = y + W.note(t("disMotionHint"), x, y, w) + 4
+    D.text_mid("REF Dissolve Kit v1.9 · Xiao er", x, y, 20, C.muted, W.small())
+    return y + 30
+end
+
+local function manual_preview(ctx, st, x, y, w, current)
     local snap, t = ctx.snap, ctx.t
     if st.manual and st.manual.character ~= snap.character then
         Page.leave(ctx, st)
@@ -53,6 +140,7 @@ local function manual_preview(ctx, st, x, y, w)
     }, st.dis_label or "note")
     if mode then st.dis_label = mode end
     y = y + used + 6
+    if m.open then y = part_buttons(snap, visible, m, t, x, y, w) end
     for _, slot in ipairs(snap.slots or {}) do
         local flow
         for _, mat in ipairs(slot.materials or {}) do
@@ -76,19 +164,23 @@ local function manual_preview(ctx, st, x, y, w)
         if flow then y = y + flow:height() + 6 end
     end
     local sx = x + D.text_mid(t("disProgress") .. " (" .. #keys .. ")", x, y, 26, C.text, W.body()) + 14
-    local reset = W.button(t("disRestore"), x + w - 105, y, 105, 26, { disabled = m.percent == 0 })
-    local _, v = W.slider("dis_progress", sx, y, x + w - sx - 120, 26, m.percent, 0, 100,
+    local reset = W.button(t("disRestore"), x + w - 105, y, 105, 26, { disabled = m.percent == 0 and not m.play })
+    local dragged, v = W.slider("dis_progress", sx, y, x + w - sx - 120, 26, m.percent, 0, 100,
         { disabled = #keys == 0, step = 1, fmt = "%.0f%%" })
     m.percent = (reset or #keys == 0) and 0 or v
+    if reset or dragged or #keys == 0 then m.play = false end
+    y = y + 34
+    y = playback(ctx, st, m, current, #keys, x, y, w)
     local sig = table.concat(keys, "\0")
-    if (m.sent or m.percent > 0) and (m.sent ~= m.percent or sig ~= m.sig or m.preset ~= st.dis_edit
+    local value = m.play and "play" or m.percent
+    if (m.sent or value ~= 0) and (m.sent ~= value or sig ~= m.sig or m.preset ~= st.dis_edit
         or os.clock() >= m.next_send) then
-        local ok = ctx.act({ kind = "dissolve-preview", owner = "panel", keys = keys, percent = m.percent, preset = st.dis_edit })
-        if not ok then m.percent = 0 end
-        m.sent = m.percent > 0 and m.percent or nil
+        local ok = ctx.act({ kind = "dissolve-preview", owner = "panel", keys = keys, play = m.play, percent = m.percent, preset = st.dis_edit })
+        if not ok then m.percent, m.play = 0, false end
+        m.sent = ok and value ~= 0 and value or nil
         m.sig, m.preset, m.next_send = sig, st.dis_edit, os.clock() + 0.8
     end
-    return y + 44
+    return y + 10
 end
 
 local UV_AXES = {
@@ -192,7 +284,7 @@ function Page.draw(ctx, x, y, w)
             st.dis_edit = current and current.name or nil
         end
 
-        cy = manual_preview(ctx, st, x, cy, w)
+        cy = manual_preview(ctx, st, x, cy, w, current)
         W.h2(t("dissolvePresets"), x, cy)
         cy = cy + 26
         cy = cy + W.note(t("dissolvePresetsLead"), x, cy, w) + 6
@@ -280,6 +372,17 @@ function Page.draw(ctx, x, y, w)
             W.h2(t("dissolveEdge"), x, cy)
             cy = cy + 26
             cy = cy + W.note(t("dissolveEdgeLead"), x, cy, w) + 6
+            local shades = W.flow(x, cy, w, 6, 26)
+            shades:text(t("disTint"), C.muted, W.small())
+            for _, c in ipairs({ 0xff528f, 0xff9ec2, 0xff1405, 0xff1ca6, 0x9e2eff, 0x2e73ff, 0x1ae0f2, 0xffb833, 0xffffff }) do
+                local bx, by = shades:place(26, 26)
+                if W.button("", bx, by, 26, 26, { tip = string.format("#%06X", c) }) then
+                    ctx.act({ kind = "dissolve-edge", preset = current.name, key = "color", on = true,
+                        value = { math.floor(c / 65536) / 255, math.floor(c / 256) % 256 / 255, c % 256 / 255 } })
+                end
+                D.fill_circle(bx + 13, by + 13, 8, 0xff000000 + c)
+            end
+            cy = cy + shades:height() + 6
             local label_w = 0
             for _, e in ipairs(edges) do
                 local txt = EDGE_TEXT[e.key] and t(EDGE_TEXT[e.key][1]) or e.key
