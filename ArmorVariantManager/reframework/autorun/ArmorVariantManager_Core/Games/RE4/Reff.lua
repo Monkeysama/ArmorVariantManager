@@ -902,6 +902,7 @@ function Reff.new(deps)
                 return true
             end,
             ["dissolve-preset-delete"] = function(lib) return DissolveStyles.preset_delete(lib, p.preset) end,
+            ["dissolve-scan"] = function(lib) return DissolveStyles.preset_scan(lib, p.preset, p.change) end,
             ["dissolve-preset-shape"] = function(lib) return DissolveStyles.preset_shape(lib, p.preset, p.shape) end,
             ["dissolve-edge"] = function(lib) return DissolveStyles.preset_edge(lib, p.preset, p.key, p.on, p.value) end,
             ["dissolve-default"] = function(lib) return DissolveStyles.preset_default(lib, p.preset) end,

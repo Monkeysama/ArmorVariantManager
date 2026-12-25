@@ -14,17 +14,21 @@ local Styles = require("ArmorVariantManager_Core.Games.RE4.DissolveStyles")
 
 local function tex(path) return { path = path, call = function(self, m) if m == "get_ResourcePath" then return self.path end end } end
 
-local function fake(id, with_noise)
+local function fake(id, with_noise, v2)
     local m = { id = id, enabled = {}, tex = {}, sets = 0,
         values = { [0] = { x = 0, y = 0, z = 0, w = 0 }, [1] = { x = 1, y = 0, z = 0, w = 0 }, [2] = { x = 0.25, y = 0.6, z = 4, w = 0 },
             [3] = { x = 1, y = 1, z = 1.5, w = 1 } } }
     local vars = { [0] = "Dissolve_Rate", [1] = "Dissolve_Flag", [2] = "Dissolve_Edge", [3] = "Dissolve_Misc" }
+    if v2 then
+        vars[4], vars[5] = "Dissolve_Limb", "LIL_ShadowStrength"
+        m.values[4] = { x = 0, y = 1, z = 0, w = 1 }
+    end
     local slots = with_noise and { [0] = "BaseDielectricMap", [1] = "Dissolve_Map", [2] = "Dissolve_NoiseMap" } or { [0] = "BaseDielectricMap" }
     m.tex[0] = tex("orig/base.tex"); m.tex[1] = tex("orig/" .. id .. "_Dissolve_Map.tex"); m.tex[2] = tex("orig/Burn_NoiseMap.tex")
     function m:call(method, j, a, b)
         if method == "getMaterialName" then return "mat" .. j
         elseif method == "get_MaterialNum" then return 1
-        elseif method == "getMaterialVariableNum" then return 4
+        elseif method == "getMaterialVariableNum" then return v2 and 6 or 4
         elseif method == "getMaterialVariableName" then return vars[a]
         elseif method == "getMaterialFloat4" then return self.values[a]
         elseif method == "setMaterialFloat4" then self.values[a] = b
@@ -75,12 +79,15 @@ local presets = Styles.clean_presets({ order = { "原样", "六边形", "只改�
     ["随机形状"] = { shape = "random" },
 }, default = "原样" }, nil)
 local loaded = {}
+local origin = { x = 3, y = 2, z = 6 }
 local styles = Styles.new({
+    position = function() return origin end,
     load_texture = function(path) loaded[#loaded + 1] = path; return tex(path) end,
     presets = function() return presets end,
     random = function(n) return n end,
     vec4 = function(x, y, z, w) return { x = x, y = y, z = z, w = w } end,
 })
+Dissolve.styles = styles
 Dissolve.register_effect_provider(styles.provider)
 local function tick(n) for _ = 1, n do now = now + 0.1; Dissolve.update() end end
 local function run(preset, mesh, want, cur)
@@ -187,5 +194,39 @@ assert(not OpsV3.rename_dissolve_refs(cfg, "没有", "x"), "nothing to rename")
 -- 预设改名 / 删除时引用跟着走
 assert(Ops.rename_preset(cfg.base, "日常", "平时"))
 assert(cfg.base.dissolves["平时"] == "六边形" and cfg.base.dissolves["日常"] == nil, "preset rename carries the dissolve ref")
+
+-- 新模板按预设临时复用 Flag / Limb / Misc，过渡结束还原。
+assert(presets.items["原样"].scan.mode == "original")
+assert(Styles.preset_new(presets, "扫描"))
+assert(Styles.preset_scan(presets, "扫描", { mode = "uv", uv2 = true, u0 = 1, v1 = 0 }))
+assert(not Styles.preset_scan(presets, "扫描", { u1 = 1 }), "reject coincident endpoints")
+assert(not Styles.preset_scan(presets, "扫描", { mode = "other" }))
+assert(Styles.preset_new(presets, "贴图", "扫描"))
+assert(Styles.preset_scan(presets, "贴图", { mode = "map" }))
+presets = Styles.clean_presets(presets)
+local v = fake("scan", true, true)
+run("扫描", v, false, true)
+tick(1)
+assert(v.values[1].x == 2 and v.values[1].z == 1 and v.values[4].x == 1 and v.values[4].z == 0)
+tick(10)
+assert(v.values[1].x == 1 and v.values[1].z == 0 and v.values[4].x == 0 and v.values[4].y == 1)
+run("贴图", v, true, false)
+tick(1)
+assert(v.values[1].x == 1 and v.values[1].z == 1 and v.values[4].x == 0)
+tick(10)
+assert(Styles.preset_scan(presets, "扫描", { mode = "world", yaw = 90, pitch = 0, length = 4, height = 1 }))
+run("扫描", v, false, true)
+tick(1)
+assert(v.values[1].x == 3 and v.values[3].x == 90 and v.values[3].y == 0 and v.values[3].z == 1.5)
+assert(v.values[4].x == 1 and v.values[4].y == 3 and v.values[4].w == 4)
+origin.x = 6
+tick(1)
+assert(v.values[4].x == 4, "world origin follows the character")
+tick(10)
+assert(v.values[1].x == 1 and v.values[3].x == 1 and v.values[3].y == 1 and v.values[4].w == 1)
+run("扫描", a, false, true)
+tick(1)
+assert(a.values[1].x == 1 and a.values[3].x == 1, "no directional override on a legacy template")
+tick(10)
 
 print("PASS: RE4 built-in dissolve styles (preset library: migrate / clean / new / duplicate / rename / delete / default / random; per-transition preset, missing -> default, noise swap/restore by path, reversal, edge-only presets, cell size inverted, random shape, plain materials, preview reset, palette write, HP drive)")

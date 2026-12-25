@@ -43,7 +43,7 @@ local function fixture(character, version)
         game = "RE4", version = "test", language = "zh", character = character or "leon",
         settings = { weaponHideStorage = false, uiDissolveEnabled = true, uiDissolveTime = 1, blockGameMouse = true, heightEnabled = false,
             dissolvePresets = { default = "默认", shapes = { { id = "original", label = { ["zh-CN"] = "模组原样" } }, { id = "hex", label = "六边形" } },
-                list = { { name = "默认", shape = "original", edge = { { key = "color", kind = "color", on = true, value = { 1, 0.38, 0.06 } },
+                list = { { name = "默认", shape = "original", scan = { mode = "world", height = 0.9, length = 2, pitch = 90, yaw = 0 }, edge = { { key = "color", kind = "color", on = true, value = { 1, 0.38, 0.06 } },
                     { key = "width", kind = "float", on = false, value = 0.25, min = 0, max = 1 },
                     { key = "border", kind = "float", on = true, value = 1, min = 0, max = 1 } } },
                     { name = "蓝光", shape = "random", edge = {} } } } },
@@ -165,9 +165,9 @@ for _, k in ipairs({ "character", "setting", "migrate", "manual", "auto", "armor
     "state-base", "state-target", "state-target-group", "state-target-remove", "condition-add", "condition-set", "condition-delete",
     "preset-apply", "preset-save", "preset-update", "preset-blank", "preset-rename", "preset-delete", "preset-dismiss", "autosave-restore",
     "autosave-promote", "restore", "effect-select", "dissolve-edge", "dissolve-default", "dissolve-preset-new", "dissolve-preset-rename",
-    "dissolve-preset-delete", "dissolve-preset-shape" }) do KNOWN[k] = true end
+    "dissolve-preset-delete", "dissolve-scan", "dissolve-preset-shape" }) do KNOWN[k] = true end
 -- 全局设置类的操作:不带当前角色
-local GLOBAL = { character = true, setting = true, ["effect-select"] = true, ["dissolve-edge"] = true, ["dissolve-default"] = true,
+local GLOBAL = { ["dissolve-scan"] = true, character = true, setting = true, ["effect-select"] = true, ["dissolve-edge"] = true, ["dissolve-default"] = true,
     ["dissolve-preset-new"] = true, ["dissolve-preset-rename"] = true, ["dissolve-preset-delete"] = true, ["dissolve-preset-shape"] = true }
 
 local function fake_controller(start)
@@ -344,7 +344,7 @@ for _, a in ipairs(ctrl.actions) do seen[a.kind] = true end
 for _, k in ipairs({ "manual", "auto", "state-field", "base-new", "base-material", "option-material", "group-move", "group-delete",
     "option-delete", "base-recapture", "option-new", "state-move", "state-delete", "state-hp", "condition-add",
     "condition-delete", "state-target-remove", "preset-apply", "preset-update", "preset-blank", "preset-delete", "preset-dismiss", "autosave-restore", "restore",
-    "palette-view", "palette-reload", "palette-reset", "setting", "armor-mirror", "migrate", "dissolve-edge", "effect-select", "dissolve-default", "dissolve-preset-shape" }) do
+    "palette-view", "palette-reload", "palette-reset", "setting", "armor-mirror", "migrate", "dissolve-scan", "dissolve-edge", "effect-select", "dissolve-default", "dissolve-preset-shape" }) do
     if k ~= "migrate" then assert(seen[k], "never sent " .. k) end
 end
 print("PASS: RE4 panel draws every page and every clickable control sends a known action for the current character")

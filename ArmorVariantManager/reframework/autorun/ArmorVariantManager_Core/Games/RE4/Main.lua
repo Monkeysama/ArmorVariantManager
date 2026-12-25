@@ -1066,9 +1066,18 @@ function Main.start(ctx)
             return h
         end,
         presets = function() return global_config.dissolve_presets end,
+        position = function(source, mesh)
+            local root = source and Utils.get_skeleton_transform(source)
+            if not root then
+                local go = mesh:call("get_GameObject")
+                root = go and go:call("get_Transform")
+            end
+            return root and root:call("get_Position")
+        end,
         vec4 = function(x, y, z, w) return Vector4f.new(x, y, z, w) end,
     })
     if profile.name ~= "Onimusha" then
+        Dissolve.styles = dissolve_styles
         Dissolve.preview = require("ArmorVariantManager_Core.Games.RE4.DissolvePreview").new(Utils, Dissolve, dissolve_styles.provider)
     end
     local styles_preloaded = profile.name == "Onimusha"
@@ -1952,7 +1961,7 @@ function Main.start(ctx)
 
     -- 脚本重置时把改过的可见性组还原(材质开关没有原值记录,不还原)
     re.on_script_reset(function()
-        if Dissolve.preview then Dissolve.preview.stop() end
+        if Dissolve.preview then Dissolve.preview.stop(); Dissolve.reset_effects("reset") end
         if profile.re9 then
             local ok, err = pcall(Main.weapon_visibility.apply, nil)
             if not ok then note_error("weapon_hide_storage", err) end

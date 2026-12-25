@@ -865,6 +865,8 @@ do
             keys = keys or {"body/Skin", "body/Jacket", "hair/Hair"}, percent = percent}).live)
     end
     manual(60)
+    a({kind = "dissolve-scan", preset = "默认", change = {mode = "map", uv2 = true}})
+    assert(files[GLOBAL_PATH].dissolve_presets.items["默认"].scan.uv2)
     step(2)
     assert(meshes.body.rate("Skin") == 0.6 and meshes.body.rate("Jacket") == 0)
     manual(100)

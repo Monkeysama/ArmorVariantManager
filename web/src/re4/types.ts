@@ -20,7 +20,12 @@ export interface Re4Settings {
   dissolvePresets?: Re4DissolvePresets;
 }
 // 溶解预设库(全局,Lua DissolveStyles.presets_view):default = 预设名 / "random" / "";shapes = 内置形状
-export interface Re4DissolvePreset { name: string; shape: string; edge: Re4DissolveEdge[] }
+export interface Re4DissolveScan {
+  mode: 'original' | 'map' | 'uv' | 'world'; uv2: boolean;
+  u0: number; v0: number; u1: number; v1: number;
+  yaw: number; pitch: number; height: number; length: number;
+}
+export interface Re4DissolvePreset { name: string; scan?: Re4DissolveScan; shape: string; edge: Re4DissolveEdge[] }
 export interface Re4DissolvePresets { default: string; list: Re4DissolvePreset[]; shapes: { id: string; label: Re4EffectLabel }[] }
 // 「溶解」页的光边覆盖一项(Lua DissolveStyles.EDGE):on = 是否覆盖模组自己的值;颜色的 value 是 [r, g, b](线性 0~1)
 export interface Re4DissolveEdge { key: string; kind: 'color' | 'float'; on: boolean; value: number | number[]; min?: number; max?: number }
@@ -175,6 +180,7 @@ export type Re4Action =
   | C & { kind: 'dissolve-preview'; owner: 'web'; keys: string[]; percent: number; preset: string }
   | { kind: 'character'; id: string }
   | { kind: 'effect-select'; provider: string; effect: string }
+  | { kind: 'dissolve-scan'; preset: string; change: Partial<Re4DissolveScan> }
   | { kind: 'dissolve-edge'; preset: string; key: string; on?: boolean; value?: number | number[] }
   | { kind: 'dissolve-preset-new'; name: string; from?: string }
   | { kind: 'dissolve-preset-rename'; preset: string; name: string }

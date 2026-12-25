@@ -58,9 +58,11 @@ function Preview.new(utils, dissolve, styles)
         local hint, started = { preset = s.preset }, false
         for _, r in ipairs(s.rows) do
             if styles.supports(r.mesh, r.j, hint) then
-                if not started then started = styles.begin_transaction({ id = tx, hint = hint }) end
+                if not started then started = styles.begin_transaction({ id = tx, hint = hint, source = s.source }) end
                 if started then styles.bind_material(tx, r.mesh, r.j) end
             end
+            local f = r.flag
+            if f then dissolve.write_flag(r.mesh, r.j, r.v.flag, f.x, f.z, f.w) end
         end
     end
 
@@ -103,7 +105,7 @@ function Preview.new(utils, dissolve, styles)
         local s = session
         if not s or s.id ~= target.id or s.owner ~= p.owner or s.preset ~= p.preset or s.selection ~= p.selection then
             api.stop()
-            s = { id = target.id, owner = p.owner, preset = p.preset, selection = p.selection, rows = {} }
+            s = { id = target.id, source = target.source, owner = p.owner, preset = p.preset, selection = p.selection, rows = {} }
             session = s
             collect(s, target, p.keys, slots)
             api.refresh()
@@ -115,8 +117,6 @@ function Preview.new(utils, dissolve, styles)
             if not matches(r) or utils.get_mesh(target.source, r.slot) ~= r.mesh
                 or not utils.visibility_get(r.mesh, r.j) then api.stop(); return end
             r.mesh:call("setMaterialFloat4", r.j, r.v.rate, Vector4f.new(progress, progress, progress, 0))
-            local f = r.flag
-            if f then r.mesh:call("setMaterialFloat4", r.j, r.v.flag, Vector4f.new(f.x, 0, f.z, f.w)) end
         end
     end
     return api

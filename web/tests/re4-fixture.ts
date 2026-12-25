@@ -183,6 +183,7 @@ export function installRe4Fixture() {
   ];
   const SHAPES = ['original', 'hex', 'square', 'rect'];
   const SHAPE_LABELS: Record<string, string> = { original: '模组原样', hex: '六边形', square: '方块', rect: '矩形' };
+  const newScan = () => ({ mode: 'original' as const, uv2: false, u0: 0, v0: 0, u1: 0, v1: 1, yaw: 0, pitch: 90, height: 0.9, length: 2 });
   let disList: Re4DissolvePreset[] = [{ name: '默认', shape: 'original', edge: newEdge() },
     { name: '蓝光六边形', shape: 'hex', edge: newEdge().map(e => e.key === 'color' ? { ...e, on: true, value: [0.2, 0.5, 1] } : e) }];
   let disDefault = '默认';
@@ -265,8 +266,9 @@ export function installRe4Fixture() {
         ...(params.has('re4-effects') ? [{ id: 'demo.fx', name: { 'zh-CN': '示例效果', 'en-US': 'Demo effects' }, mode: effectMode,
           effects: ['original', 'square', 'hex', 'custom_one'], labels: { custom_one: { 'zh-CN': '自定义效果', 'en-US': 'Custom effect' } } }] : []),
       ] };
+    for (const preset of disList) preset.scan ??= newScan();
     base.settings.dissolvePresets = { default: disDefault,
-      list: disList.map(p => ({ name: p.name, shape: p.shape, edge: p.edge.map(e => ({ ...e, value: Array.isArray(e.value) ? [...e.value] : e.value })) })),
+      list: disList.map(p => ({ name: p.name, scan: { ...(p.scan ?? newScan()) }, shape: p.shape, edge: p.edge.map(e => ({ ...e, value: Array.isArray(e.value) ? [...e.value] : e.value })) })),
       shapes: SHAPES.map(id => ({ id, label: { 'zh-CN': SHAPE_LABELS[id], 'en-US': id } })) };
     notice = undefined;
     if (params.has('re4-empty')) return base;
@@ -350,7 +352,7 @@ export function installRe4Fixture() {
       const name = a.name.trim();
       if (!name || name === 'random' || disList.some(p => p.name === name)) fail('已有同名预设');
       const src = a.from ? disPreset(a.from) : undefined;
-      disList.push({ name, shape: src?.shape ?? 'original', edge: src ? src.edge.map(e => ({ ...e, value: Array.isArray(e.value) ? [...e.value] : e.value })) : newEdge() });
+      disList.push({ name, scan: { ...(src?.scan ?? newScan()) }, shape: src?.shape ?? 'original', edge: src ? src.edge.map(e => ({ ...e, value: Array.isArray(e.value) ? [...e.value] : e.value })) : newEdge() });
       return;
     }
     if (a.kind === 'dissolve-preset-rename') {
@@ -365,6 +367,11 @@ export function installRe4Fixture() {
     if (a.kind === 'dissolve-preset-delete') {
       disPreset(a.preset); disList = disList.filter(p => p.name !== a.preset);
       if (disDefault === a.preset) disDefault = disList[0]?.name ?? '';
+      return;
+    }
+    if (a.kind === 'dissolve-scan') {
+      const preset = disPreset(a.preset);
+      preset.scan = { ...(preset.scan ?? newScan()), ...a.change };
       return;
     }
     if (a.kind === 'dissolve-preset-shape') {

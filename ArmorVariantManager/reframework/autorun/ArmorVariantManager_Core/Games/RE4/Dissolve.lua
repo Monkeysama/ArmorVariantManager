@@ -91,6 +91,11 @@ end
 
 Dissolve.preview_vars = find_var
 
+function Dissolve.write_flag(mesh, j, index, x, z, w)
+    if Dissolve.styles then x, z = Dissolve.styles.flag(mesh, j, x, z) end
+    mesh:call("setMaterialFloat4", j, index, Vector4f.new(x, 0, z, w))
+end
+
 -- u = 动画进度 0..1;消失方溶掉 u,出现方溶掉 1 - u。forward 只决定溶解图的走向
 local function write(mesh, j, v, phase, forward, u)
     local rate = phase == "hide" and u or (1 - u)
@@ -98,7 +103,7 @@ local function write(mesh, j, v, phase, forward, u)
     try(function() mesh:call("setMaterialFloat4", j, v.rate, Vector4f.new(rate, rate, rate, forward and 0 or 1)) end)
     if v.flag then
         local f = v.flag0
-        try(function() mesh:call("setMaterialFloat4", j, v.flag, Vector4f.new(f[1], 0, f[3], f[4])) end)
+        try(function() Dissolve.write_flag(mesh, j, v.flag, f[1], f[3], f[4]) end)
     end
 end
 
@@ -287,6 +292,7 @@ function Dissolve.update()
         end
     end
     Effects.update(Dissolve.is_animating)
+    if Dissolve.styles then Dissolve.styles.update_world() end
 end
 
 return Dissolve

@@ -80,6 +80,59 @@ local function manual_preview(ctx, st, x, y, w)
     return y + 44
 end
 
+local UV_AXES = {
+    { "+U", { u0=0, v0=0, u1=1, v1=0 } }, { "−U", { u0=1, v0=0, u1=0, v1=0 } },
+    { "+V", { u0=0, v0=0, u1=0, v1=1 } }, { "−V", { u0=0, v0=1, u1=0, v1=0 } },
+}
+local WORLD_AXES = {
+    { "+Y", { yaw=0, pitch=90 } }, { "−Y", { yaw=0, pitch=-90 } },
+    { "+X", { yaw=90, pitch=0 } }, { "−X", { yaw=-90, pitch=0 } },
+    { "+Z", { yaw=0, pitch=0 } }, { "−Z", { yaw=180, pitch=0 } },
+}
+local UV_FIELDS = { { "u0", "scanU0" }, { "v0", "scanV0" }, { "u1", "scanU1" }, { "v1", "scanV1" } }
+local WORLD_FIELDS = { { "yaw", "scanYaw" }, { "pitch", "scanPitch" }, { "height", "scanHeight" }, { "length", "scanLength" } }
+
+local function scan_settings(ctx, current, x, y, w)
+    local s, t = current.scan, ctx.t
+    if not s then return y end
+    local function change(patch)
+        ctx.act({ kind = "dissolve-scan", preset = current.name, change = patch })
+    end
+    W.h2(t("scanMode"), x, y)
+    y = y + 26
+    local mode, used = W.segments(x, y, w, {
+        { t("scanOriginal"), "original" }, { t("scanMap"), "map" },
+        { t("scanUV"), "uv" }, { t("scanWorld"), "world" },
+    }, s.mode)
+    if mode and mode ~= s.mode then change({ mode = mode }) end
+    y = y + used + 6
+    if s.mode == "original" then return y + 8 end
+    local world = s.mode == "world"
+    local flow = W.flow(x, y, w, 8, 26)
+    if not world then
+        local toggle = flow:checkbox("UV2", s.uv2)
+        if toggle then change({ uv2 = not s.uv2 }) end
+    end
+    if s.mode == "map" then
+        y = y + flow:height() + 4
+        return y + W.note(t("scanMapHint"), x, y, w) + 10
+    end
+    for _, axis in ipairs(world and WORLD_AXES or UV_AXES) do
+        if flow:button(axis[1]) then change(axis[2]) end
+    end
+    flow:newline()
+    for _, field in ipairs(world and WORLD_FIELDS or UV_FIELDS) do
+        local key, label = field[1], t(field[2])
+        local width = D.measure(W.small(), label) + 6
+        local bx, by = flow:place(width + 66, 26)
+        D.text_mid(label, bx, by, 26, C.muted, W.small())
+        W.num_box(ctx.state.drafts, "scan_" .. current.name .. "_" .. key, bx + width, by + 1, 66,
+            s[key], {}, function(n) change({ [key] = n }) end)
+    end
+    y = y + flow:height() + 4
+    return y + W.note(t(world and "scanWorldHint" or "scanUVHint") .. " " .. t("scanNoiseHint"), x, y, w) + 12
+end
+
 function Page.draw(ctx, x, y, w)
     local snap, t, st = ctx.snap, ctx.t, ctx.state
     st.drafts = st.drafts or {}
@@ -196,6 +249,7 @@ function Page.draw(ctx, x, y, w)
         cy = cy + 6
 
         if current then
+            cy = scan_settings(ctx, current, x, cy, w)
             -- 形状
             W.h2(t("dissolveShape"), x, cy)
             cy = cy + 26

@@ -3,7 +3,7 @@ import Re4Num from './Re4Num.vue';
 import { computed, reactive, shallowRef, watch, ref, onBeforeUnmount, onDeactivated, onMounted } from 'vue';
 import { ElButton, ElColorPicker, ElDialog, ElInput, ElOption, ElSelect, ElSwitch } from '@reff/ui';
 import type { Re4Key, Re4Translate } from './i18n';
-import type { Re4DissolveEdge, Re4DissolvePreset, Re4EffectLabel, Re4EffectProvider, Re4Perform, Re4LiveWrite, Re4Snapshot } from './types';
+import type { Re4DissolveEdge, Re4DissolvePreset, Re4DissolveScan, Re4EffectLabel, Re4EffectProvider, Re4Perform, Re4LiveWrite, Re4Snapshot } from './types';
 
 // 溶解:手动切换时的过渡(全局)、溶解预设库(全局:形状 + 光边覆盖;条件状态 / 整套造型预设 / 状态组选项按名字引用)、
 // 其他 mod 注册的效果提供者。和调色页一样:上面选要编辑的预设、新建 / 改名 / 删除,下面编辑它。
@@ -66,6 +66,23 @@ async function doDelete() {
 }
 
 // ---------------------------------------------------------------- 编辑选中的预设
+const scan = computed(() => current.value?.scan);
+const scanModes = { original: 'scanOriginal', map: 'scanMap', uv: 'scanUV', world: 'scanWorld' } as const;
+const scanFields = computed(() => scan.value?.mode === 'world' ? [
+  ['yaw', 'scanYaw', -180, 180], ['pitch', 'scanPitch', -90, 90],
+  ['height', 'scanHeight', -10, 10], ['length', 'scanLength', 0.01, 20],
+] as const : [
+  ['u0', 'scanU0', -16, 16], ['v0', 'scanV0', -16, 16], ['u1', 'scanU1', -16, 16], ['v1', 'scanV1', -16, 16],
+] as const);
+const setScan = (change: Partial<Re4DissolveScan>) => props.perform({ kind: 'dissolve-scan', preset: editing.value, change });
+const directions = computed<[string, Partial<Re4DissolveScan>][]>(() => scan.value?.mode === 'world' ? [
+  ['+Y', { yaw: 0, pitch: 90 }], ['−Y', { yaw: 0, pitch: -90 }],
+  ['+X', { yaw: 90, pitch: 0 }], ['−X', { yaw: -90, pitch: 0 }],
+  ['+Z', { yaw: 0, pitch: 0 }], ['−Z', { yaw: 180, pitch: 0 }],
+] : [
+  ['+U', { u0: 0, v0: 0, u1: 1, v1: 0 }], ['−U', { u0: 1, v0: 0, u1: 0, v1: 0 }],
+  ['+V', { u0: 0, v0: 0, u1: 0, v1: 1 }], ['−V', { u0: 0, v0: 1, u1: 0, v1: 0 }],
+]);
 const setShape = (shape: unknown) => props.perform({ kind: 'dissolve-preset-shape', preset: editing.value, shape: String(shape) });
 const edge = (key: string, change: { on?: boolean; value?: number | number[] }) =>
   props.perform({ kind: 'dissolve-edge', preset: editing.value, key, ...change });
@@ -252,6 +269,30 @@ onBeforeUnmount(() => {
     </section>
 
     <template v-if="current">
+      <section v-if="scan" class="re4-panel re4-panel-body re4-dis-presets">
+        <div class="re4-panel-title">{{ t('scanMode') }}</div>
+        <div class="re4-row">
+          <ElButton v-for="(key, mode) in scanModes" :key="mode" size="small" :disabled="busy"
+            :type="scan.mode === mode ? 'primary' : undefined" :aria-pressed="scan.mode === mode" @click="setScan({ mode })">{{ t(key) }}</ElButton>
+          <ElSwitch v-if="scan.mode === 'map' || scan.mode === 'uv'" :model-value="scan.uv2" :disabled="busy"
+            size="small" inactive-text="UV1" active-text="UV2" @change="v => setScan({ uv2: v === true })" />
+        </div>
+        <p v-if="scan.mode === 'map'" class="re4-lead">{{ t('scanMapHint') }}</p>
+        <template v-if="scan.mode === 'uv' || scan.mode === 'world'">
+          <p class="re4-lead">{{ t(scan.mode === 'uv' ? 'scanUVHint' : 'scanWorldHint') }} {{ t('scanNoiseHint') }}</p>
+          <div class="re4-row">
+            <ElButton v-for="[axis, change] in directions" :key="axis" size="small" :disabled="busy"
+              @click="setScan(change)">{{ axis }}</ElButton>
+          </div>
+          <div class="re4-row">
+            <label v-for="[field, key, lo, hi] in scanFields" :key="field">{{ t(key) }}
+              <Re4Num :value="scan[field]" :min="lo" :max="hi" :disabled="busy" :aria-label="t(key)"
+                @change="v => v !== undefined && setScan({ [field]: v })" />
+            </label>
+          </div>
+        </template>
+      </section>
+
       <section class="re4-panel re4-panel-body">
         <div class="re4-panel-title">{{ t('dissolveShape') }}</div>
         <p class="re4-lead">{{ t('dissolveShapeLead') }}</p>

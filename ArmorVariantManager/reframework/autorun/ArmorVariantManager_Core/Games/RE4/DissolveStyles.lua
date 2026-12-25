@@ -134,6 +134,38 @@ function Styles.valid_preset_name(n)
 end
 local function clean_shape(v) return (v == "random" or SHAPE_IDS[v]) and v or "original" end
 
+-- 新版 v2 同一组向量按模式复用。旧预设不覆盖材质自己的模式。
+local MODES = { original = true, map = true, uv = true, world = true }
+local LIMITS = {
+    u0 = { 0, -16, 16 }, v0 = { 0, -16, 16 }, u1 = { 0, -16, 16 }, v1 = { 1, -16, 16 },
+    yaw = { 0, -180, 180 }, pitch = { 90, -90, 90 }, height = { 0.9, -10, 10 }, length = { 2, 0.01, 20 },
+}
+local function clean_scan(src)
+    src = type(src) == "table" and src or {}
+    local s = { mode = MODES[src.mode] and src.mode or "original", uv2 = src.uv2 == true }
+    for k, lim in pairs(LIMITS) do
+        s[k] = round3(clamp(tonumber(src[k]) or lim[1], lim[2], lim[3]))
+    end
+    if s.u0 == s.u1 and s.v0 == s.v1 then s.u0, s.v0, s.u1, s.v1 = 0, 0, 0, 1 end
+    return s
+end
+
+function Styles.preset_scan(lib, name, change)
+    local it = lib.items[name]
+    if not it or type(change) ~= "table" or not next(change) then return false end
+    local s = clean_scan(it.scan)
+    for k, v in pairs(change) do
+        if k == "mode" and MODES[v] or k == "uv2" and type(v) == "boolean" then
+            s[k] = v
+        elseif LIMITS[k] and type(v) == "number" and v == v then
+            s[k] = round3(clamp(v, LIMITS[k][2], LIMITS[k][3]))
+        else return false end
+    end
+    if s.u0 == s.u1 and s.v0 == s.v1 then return false end
+    it.scan = s
+    return true
+end
+
 -- 读盘的库 → 规范化;没有库时用 legacy = { shape, edge }(旧版的全局形状和光边)建一个「默认」预设
 function Styles.clean_presets(t, legacy)
     local out = { order = {}, items = {} }
@@ -145,7 +177,7 @@ function Styles.clean_presets(t, legacy)
             local it = items[n]
             if seen[n] or not Styles.valid_preset_name(n) or type(it) ~= "table" then return end
             seen[n] = true
-            out.items[n] = { shape = clean_shape(it.shape), edge = Styles.clean_edge(it.edge) }
+            out.items[n] = { shape = clean_shape(it.shape), scan = clean_scan(it.scan), edge = Styles.clean_edge(it.edge) }
             out.order[#out.order + 1] = n
         end
         for _, n in ipairs(type(t.order) == "table" and t.order or {}) do add(n) end
@@ -156,7 +188,7 @@ function Styles.clean_presets(t, legacy)
     elseif not t then
         legacy = type(legacy) == "table" and legacy or {}
         local n = Styles.DEFAULT_PRESET
-        out.items[n] = { shape = clean_shape(legacy.shape), edge = Styles.clean_edge(legacy.edge) }
+        out.items[n] = { shape = clean_shape(legacy.shape), scan = clean_scan(legacy.scan), edge = Styles.clean_edge(legacy.edge) }
         out.order[1] = n
     end
     local d = t and t.default
@@ -169,7 +201,8 @@ function Styles.preset_new(lib, name, from)
     if not Styles.valid_preset_name(name) or lib.items[name] then return false end
     local src = from and lib.items[from]
     if from and not src then return false end
-    lib.items[name] = src and { shape = src.shape, edge = Styles.clean_edge(src.edge) } or { shape = "original", edge = Styles.clean_edge(nil) }
+    lib.items[name] = { shape = src and src.shape or "original", scan = clean_scan(src and src.scan),
+        edge = Styles.clean_edge(src and src.edge) }
     lib.order[#lib.order + 1] = name
     if lib.default == nil then lib.default = name end
     return true
@@ -217,16 +250,16 @@ function Styles.presets_view(lib)
     local list = {}
     for _, n in ipairs(lib.order) do
         local it = lib.items[n]
-        list[#list + 1] = { name = n, shape = it.shape, edge = Styles.edge_list(it.edge) }
+        list[#list + 1] = { name = n, shape = it.shape, scan = clean_scan(it.scan), edge = Styles.edge_list(it.edge) }
     end
     local shapes = {}
     for _, s in ipairs(Styles.LIST) do shapes[#shapes + 1] = { id = s.id, label = s.label } end
     return { default = lib.default or "", list = list, shapes = shapes }
 end
 
--- 这个预设会不会改动材质(形状不是"原样",或开了光边覆盖)
+-- 方式、形状、光边都沿用原样时让给外部提供者。
 local function takes_over(it)
-    return it ~= nil and (it.shape ~= "original" or edge_params(it.edge) ~= nil)
+    return it ~= nil and ((it.scan and it.scan.mode ~= "original") or it.shape ~= "original" or edge_params(it.edge) ~= nil)
 end
 Styles.takes_over = takes_over
 
@@ -328,6 +361,41 @@ function Styles.new(opt)
         return name, lib
     end
 
+    -- 世界坐标以角色根节点上方 height 米为扫描中心。所有部件共用同一条线。
+    local function world_line(tx, mesh)
+        local pos = try(function() return opt.position(tx.source, mesh) end)
+        if not pos then return nil end
+        local s = tx.scan
+        local a, b, r = math.rad(s.yaw), math.rad(s.pitch), s.length / 2
+        return { pos.x - r * math.cos(b) * math.sin(a), pos.y + s.height - r * math.sin(b),
+            pos.z - r * math.cos(b) * math.cos(a), s.length }
+    end
+
+    function api.update_world()
+        for _, tx in pairs(txs) do
+            if tx.line then
+                local _, first = next(tx.rows)
+                local line = first and world_line(tx, first.mesh)
+                if line and (line[1] ~= tx.line[1] or line[2] ~= tx.line[2] or line[3] ~= tx.line[3]) then
+                    tx.line = line
+                    for _, row in pairs(tx.rows) do
+                        if row.mode == 3 then
+                            row.want.Dissolve_Limb = line
+                            write_param(row, "Dissolve_Limb")
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Flag 仍由进度驱动统一写，避免样式覆盖被下一帧冲掉。
+    function api.flag(mesh, j, x, z)
+        local row = active[tostring(mesh) .. "_" .. tostring(j)]
+        if not row or not row.mode then return x, z end
+        return row.mode, row.mode == 3 and z or (row.uv2 and 1 or 0)
+    end
+
     api.provider = {
         api_version = 1,
         id = Styles.PROVIDER_ID,
@@ -335,7 +403,7 @@ function Styles.new(opt)
         -- 内置样式在注册表里只有一个占位效果:用哪个预设由每次过渡的提示决定(见 resolve),不走注册表的选择
         effects = { "preset" },
         default = "preset",
-        -- 用到的预设不改动材质(原样 + 没开光边)就不接管,让给其他 mod;只管带噪声槽的溶解模板材质
+        -- 方向模式不依赖噪声槽的枚举能力。
         supports = function(mesh, j, hint)
             local name, lib = resolve(hint)
             if not name then return false end
@@ -346,7 +414,10 @@ function Styles.new(opt)
             elseif not takes_over(lib.items[name]) then
                 return false
             end
-            return noise_slot(mesh, j, mat_key(mesh, j)) ~= nil
+            local key = mat_key(mesh, j)
+            local it = lib.items[name]
+            if it and it.scan and it.scan.mode ~= "original" and var_index(mesh, j, key, "Dissolve_Flag") then return true end
+            return noise_slot(mesh, j, key) ~= nil
         end,
         begin_transaction = function(info)
             local name, lib = resolve(info.hint)
@@ -360,7 +431,8 @@ function Styles.new(opt)
             local shape = it.shape
             if shape == "random" then shape = pool[rand(#pool)] end
             -- 光边在开始时定下,这一轮里改设置不影响
-            txs[info.id] = { style = by_id[shape] or by_id.original, preset = name, ep = edge_params(it.edge) or {}, rows = {} }
+            txs[info.id] = { style = by_id[shape] or by_id.original, preset = name, scan = clean_scan(it.scan),
+                source = info.source, ep = edge_params(it.edge) or {}, rows = {} }
             return true
         end,
         bind_material = function(tx_id, mesh, j)
@@ -379,6 +451,31 @@ function Styles.new(opt)
                 want[name] = w
             end
             local row = { mesh = mesh, j = j, mkey = mkey, style = style, want = want, params = {} }
+            local s = tx.scan
+            local function available(n)
+                local i = var_index(mesh, j, key, n)
+                return i and try(function() return mesh:call("getMaterialFloat4", j, i) end)
+            end
+            if s.mode ~= "original" and available("Dissolve_Flag") then
+                row.uv2 = s.uv2
+                if s.mode == "map" then
+                    row.mode = 1
+                elseif available("Dissolve_Limb") and available("Dissolve_Misc") and var_index(mesh, j, key, "LIL_ShadowStrength") then
+                    if s.mode == "uv" then
+                        row.mode = 2
+                        want.Dissolve_Limb = { s.u0, s.v0, s.u1, s.v1 }
+                    elseif s.mode == "world" then
+                        tx.line = tx.line or world_line(tx, mesh)
+                        if tx.line then
+                            row.mode = 3
+                            want.Dissolve_Limb = tx.line
+                            local misc = want.Dissolve_Misc or {}
+                            misc[1], misc[2] = s.yaw, s.pitch
+                            want.Dissolve_Misc = misc
+                        end
+                    end
+                end
+            end
             if style.noise then
                 local h = holder(style.noise)
                 local slot = noise_slot(mesh, j, key)
