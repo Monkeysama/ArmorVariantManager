@@ -864,8 +864,8 @@ function Reff.new(deps)
             local cur = current()
             if not deps.hit_record or not cur or cur.group.gid ~= p.character then error(T("reff_action_rejected")) end
             if not deps.hit_record.damage.test(cur.target, p.part) then
-                error(language() == "zh" and "当前玩家的衣物未接入受击记录，请检查 Cloth_ON 和接图开关。"
-                    or "No hit record on the active player mesh. Check Cloth_ON and auto-binding.")
+                error(language() == "zh" and "当前玩家的衣物未接入受击记录，请检查 Cloth_ON、LIL_HitRate 和接图开关。"
+                    or "No hit record on the active player mesh. Check Cloth_ON, LIL_HitRate and auto-binding.")
             end
             return controller.snapshot()
         end

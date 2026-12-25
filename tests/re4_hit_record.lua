@@ -41,8 +41,12 @@ local function mesh()
         if method == "get_GameObject" then return m.go end
         if method == "get_MaterialNum" then return #m.mats end
         if method == "getMaterialName" then return m.mats[j+1] end
-        if method == "getMaterialVariableNum" then return 2 end
-        if method == "getMaterialVariableName" then return k == 1 and "Cloth_ON" or "Other" end
+        if method == "getMaterialVariableNum" then return m.rate and j == 1 and 3 or 2 end
+        if method == "getMaterialVariableName" then
+            if k == 2 then return "LIL_HitRate" end
+            return k == 1 and "Cloth_ON" or "Other"
+        end
+        if method == "getMaterialFloat4" then assert(j == 1 and k == 2); return m.rate end
         if method == "getMaterialFloat" then assert(k == 1); return j == 0 and m.cloth or 0 end
         if method == "getMaterialTextureNum" then return j == 2 and 1 or 2 end
         if method == "getMaterialTextureName" then return k == 1 and "RecordSys_rtt" or "Base" end
@@ -94,6 +98,13 @@ api.reset(); assert(writes == 10 and body.textures[2].path == "external.tex", "d
 tick(0)
 body.cloth = 0
 tick(1); assert(body.textures[2].path == "external.tex", "restore on opt-out")
+body.rate = { x = 0.1, y = 0 }
+tick(1); assert(body.textures[2].path == "second.rtex", "LIL_HitRate.x after disabled Cloth_ON")
+local bound = writes
+body.rate = { x = -1, y = 0.01 }
+tick(1); assert(writes == bound and body.textures[2].path == "second.rtex", "LIL_HitRate.y keeps binding")
+body.rate = { x = 0, y = -1, z = 1, w = 1 }
+tick(1); assert(body.textures[2].path == "external.tex", "ignore LIL_HitRate.zw and nonpositive xy")
 body.cloth = 1
 tick(1); api.tick({}, true)
 assert(body.textures[2].path == "external.tex", "target left")

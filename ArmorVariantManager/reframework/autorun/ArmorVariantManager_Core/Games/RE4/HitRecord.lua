@@ -1,14 +1,17 @@
 -- RE4 的 ParentRTTAttacher 只认 pfb 里登记的原版材质名。IsRTTSet 不能代表
--- MOD 的 RecordSys_rtt 已接上。Cloth_ON 是作者对整个部件已展开 UV2 的声明。
+-- MOD 的 RecordSys_rtt 已接上。Cloth_ON 或 LIL_HitRate 的 x/y 可为整个部件启用记录图。
 local HitRecord = {}
 local SLOT = "RecordSys_rtt"
 
 local function opted_in(mesh, count)
     for j = 0, count - 1 do
         for k = 0, (mesh:call("getMaterialVariableNum", j) or 0) - 1 do
-            if mesh:call("getMaterialVariableName", j, k) == "Cloth_ON" then
+            local name = mesh:call("getMaterialVariableName", j, k)
+            if name == "Cloth_ON" then
                 if (mesh:call("getMaterialFloat", j, k) or 0) > 0 then return true end
-                break
+            elseif name == "LIL_HitRate" then
+                local rate = mesh:call("getMaterialFloat4", j, k)
+                if rate and (rate.x > 0 or rate.y > 0) then return true end
             end
         end
     end
