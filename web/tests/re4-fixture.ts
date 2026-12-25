@@ -181,8 +181,8 @@ export function installRe4Fixture() {
     { key: 'cell_size', kind: 'float', on: false, value: 0.667, min: 0.1, max: 10 },
     { key: 'flow', kind: 'float', on: false, value: 1, min: 0, max: 10 },
   ];
-  const SHAPES = ['original', 'hex', 'square', 'rect'];
-  const SHAPE_LABELS: Record<string, string> = { original: '模组原样', hex: '六边形', square: '方块', rect: '矩形' };
+  const SHAPES = ['original', 'hex', 'square', 'diamond', 'triangle', 'circle', 'star', 'shards', 'rect'];
+  const SHAPE_LABELS: Record<string, string> = { original: '模组原样', hex: '六边形', square: '方块', diamond: '菱形', triangle: '三角形', circle: '圆形', star: '五角星', shards: '碎片', rect: '矩形' };
   const newScan = () => ({ mode: 'original' as const, uv2: false, u0: 0, v0: 0, u1: 0, v1: 1, yaw: 0, pitch: 90, height: 0.9, length: 2 });
   let disList: Re4DissolvePreset[] = [{ name: '默认', shape: 'original', edge: newEdge() },
     { name: '蓝光六边形', shape: 'hex', edge: newEdge().map(e => e.key === 'color' ? { ...e, on: true, value: [0.2, 0.5, 1] } : e) }];

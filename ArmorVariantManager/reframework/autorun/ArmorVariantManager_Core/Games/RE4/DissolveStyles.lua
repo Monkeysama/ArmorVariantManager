@@ -24,6 +24,11 @@ Styles.LIST = {
     { id = "original", label = { ["zh-CN"] = "模组原样", ["en-US"] = "As authored" } },
     { id = "hex", label = { ["zh-CN"] = "六边形", ["en-US"] = "Hexagon" }, noise = DIR .. "Dissolve_Hex_NoiseMap.tex" },
     { id = "square", label = { ["zh-CN"] = "方块", ["en-US"] = "Square" }, noise = DIR .. "Dissolve_Square_NoiseMap.tex" },
+    { id = "diamond", label = { ["zh-CN"] = "菱形", ["en-US"] = "Diamond" }, noise = DIR .. "Dissolve_Diamond_NoiseMap.tex" },
+    { id = "triangle", label = { ["zh-CN"] = "三角形", ["en-US"] = "Triangle" }, noise = DIR .. "Dissolve_Triangle_NoiseMap.tex" },
+    { id = "circle", label = { ["zh-CN"] = "圆形", ["en-US"] = "Circle" }, noise = DIR .. "Dissolve_Circle_NoiseMap.tex" },
+    { id = "star", label = { ["zh-CN"] = "五角星", ["en-US"] = "Star" }, noise = DIR .. "Dissolve_Star_NoiseMap.tex" },
+    { id = "shards", label = { ["zh-CN"] = "碎片", ["en-US"] = "Shards" }, noise = DIR .. "Dissolve_Shards_NoiseMap.tex" },
     { id = "rect", label = { ["zh-CN"] = "矩形", ["en-US"] = "Rectangle" }, noise = DIR .. "Dissolve_Rect_NoiseMap.tex" },
 }
 

@@ -97,7 +97,17 @@ local function run(preset, mesh, want, cur)
 end
 
 styles.preload(); styles.preload()
-assert(#loaded == 3 and styles.loaded_count() == 3, "preload each style noise once")
+assert(#loaded == 8 and styles.loaded_count() == #Styles.LIST - 1, "preload each style noise once")
+
+for _, id in ipairs({ "diamond", "triangle", "circle", "star", "shards" }) do
+    assert(Styles.preset_shape(presets, "原样", id))
+    local shape = fake(id, true)
+    run("原样", shape, true, false)
+    assert(shape.tex[2].path:lower():find("_" .. id .. "_noisemap.tex", 1, true))
+    tick(10)
+    assert(shape.tex[2].path == "orig/Burn_NoiseMap.tex")
+end
+assert(Styles.preset_shape(presets, "原样", "original"))
 
 local a = fake("a", true)
 run(nil, a, false, true)
