@@ -36,6 +36,8 @@ local function mesh()
     end }
     function m:call(method, j, k, v)
         assert(not self.dead)
+        if method == "get_Valid" then return not self.detached end
+        assert(not self.detached, "component detached but managed wrapper still exists")
         if method == "get_GameObject" then return m.go end
         if method == "get_MaterialNum" then return #m.mats end
         if method == "getMaterialName" then return m.mats[j+1] end
@@ -95,6 +97,9 @@ tick(1); assert(body.textures[2].path == "external.tex", "restore on opt-out")
 body.cloth = 1
 tick(1); api.tick({}, true)
 assert(body.textures[2].path == "external.tex", "target left")
-tick(0); body.dead = true; api.reset()
+tick(0); body.detached = true; api.reset()
+tick(1)
+body.detached, body.textures[2] = nil, texture("external.tex")
+tick(1); body.dead = true; api.reset()
 assert(#errors == 0, errors[1])
 print("PASS: RE4 hit records, delayed RTT, whole-mesh opt-in, material/RTT changes, ownership, reset and profile isolation")

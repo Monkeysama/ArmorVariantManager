@@ -39,7 +39,8 @@ function HitRecord.new(profile, utils, report)
     local function restore(mesh)
         local rows = owned[mesh]
         if not rows then return end
-        if not sdk.is_managed_object(mesh) then owned[mesh] = nil; return end
+        -- 读档时托管包装还活着，但已脱离场景的 Component.get_GameObject 会抛异常。
+        if not sdk.is_managed_object(mesh) or not mesh:call("get_Valid") then owned[mesh] = nil; return end
         local go = mesh:call("get_GameObject")
         if not go or go:call("get_Valid") == false then owned[mesh] = nil; return end
         local count = mesh:call("get_MaterialNum") or 0
@@ -59,6 +60,7 @@ function HitRecord.new(profile, utils, report)
     end
 
     local function check(mesh, slot)
+        if not mesh:call("get_Valid") then owned[mesh] = nil; return end
         local go = mesh:call("get_GameObject")
         local attacher = go and go:call("getComponent(System.Type)", attacher_type)
         if not attacher then restore(mesh); return end
