@@ -239,4 +239,53 @@ tick(1)
 assert(a.values[1].x == 1 and a.values[3].x == 1, "no directional override on a legacy template")
 tick(10)
 
+-- 同一网格上，对象空间的外套和世界空间的前向层应在同一高度溶解。
+do
+    local coat, glass = fake("coat", false, true), fake("glass", false, true)
+    local mesh = { call = function(_, method, j, ...)
+        return (j == 0 and coat or glass):call(method, j, ...)
+    end }
+    local pos = { x = 52.03, y = 24.95182, z = 17.31 }
+    local q = { x = 0, y = 0, z = 0, w = 1 }
+    local scan = Styles.clean_presets(nil, { scan = { mode = "world" } })
+    local mix = Styles.new({
+        masters = function() return {
+            mat0 = "Dimcirui/RE4_lilToon2_Dissolve_ObjectTest.mmtr",
+            mat1 = "Dimcirui/RE4_lilToon2_TransparentDepth_AnimDissolve.mmtr",
+        } end,
+        presets = function() return scan end,
+        position = function() return pos end,
+        object_pose = function() return pos, q end,
+        vec4 = Vector4f.new,
+    })
+    local function bind()
+        assert(mix.provider.begin_transaction({ id = "mix" }))
+        for j = 0, 1 do assert(mix.provider.bind_material("mix", mesh, j)) end
+    end
+    local function near(a, b) assert(math.abs(a - b) < 1e-5, tostring(a) .. " vs " .. tostring(b)) end
+    bind()
+    near(coat.values[4].y, -0.1)
+    near(glass.values[4].y, 24.85182)
+    near(coat.values[4].y + 0.59 * coat.values[4].w, glass.values[4].y + 0.59 * glass.values[4].w - pos.y)
+    pos.y = 31
+    mix.update_world()
+    near(coat.values[4].y, -0.1)
+    near(glass.values[4].y, 30.9)
+    mix.provider.end_transaction("mix")
+    assert(Styles.preset_scan(scan, scan.default, { yaw = 90, pitch = 0 }))
+    bind()
+    near(coat.values[4].x, -1)
+    q.y, q.w = math.sqrt(0.5), math.sqrt(0.5)
+    mix.update_world()
+    near(coat.values[4].x, 0)
+    near(coat.values[4].z, -1)
+    near(coat.values[3].x, 0)
+    near(glass.values[3].x, 90)
+    near(glass.values[4].x, pos.x - 1)
+    mix.provider.end_transaction("mix")
+    for _, part in ipairs({coat, glass}) do
+        assert(part.values[4].y == 1 and part.values[3].x == 1 and part.values[3].z == 1.5)
+    end
+end
+
 print("PASS: RE4 built-in dissolve styles (preset library: migrate / clean / new / duplicate / rename / delete / default / random; per-transition preset, missing -> default, noise swap/restore by path, reversal, edge-only presets, cell size inverted, random shape, plain materials, preview reset, palette write, HP drive)")

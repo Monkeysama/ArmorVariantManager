@@ -276,6 +276,8 @@ end
 -- opt = {
 --   load_texture(path) -> holder 或 nil  (负责 create_resource + 持有引用;同一路径只会调一次)
 --   presets() -> 全局预设库            (clean_presets 的表)
+--   position(source, mesh) -> 角色根节点的世界位置
+--   masters(mesh) -> 材质名到 MMTR 路径的映射，object_pose(mesh) -> 对象世界位置和旋转
 --   random(n) -> 1..n                   (可选,测试注入)
 --   vec4(x, y, z, w) -> 写入用的向量    (游戏里是 Vector4f.new)
 -- }
@@ -366,27 +368,72 @@ function Styles.new(opt)
         return name, lib
     end
 
-    -- 世界坐标以角色根节点上方 height 米为扫描中心。所有部件共用同一条线。
+    -- 世界扫描以根节点上方 height 米为中心。前向与不透明材质共用一条世界直线。
     local function world_line(tx, mesh)
         local pos = try(function() return opt.position(tx.source, mesh) end)
         if not pos then return nil end
         local s = tx.scan
         local a, b, r = math.rad(s.yaw), math.rad(s.pitch), s.length / 2
-        return { pos.x - r * math.cos(b) * math.sin(a), pos.y + s.height - r * math.sin(b),
-            pos.z - r * math.cos(b) * math.cos(a), s.length }
+        local dx, dy, dz = math.cos(b) * math.sin(a), math.sin(b), math.cos(b) * math.cos(a)
+        return { pos.x - r * dx, pos.y + s.height - r * dy, pos.z - r * dz, s.length,
+            yaw = s.yaw, pitch = s.pitch, dx = dx, dy = dy, dz = dz }
+    end
+
+    -- ObjectTest 的模式 3 在对象空间投影。用逆旋转把起点和方向一起变换，
+    -- 起点还要减去对象平移。不能按材质参数签名猜，同一网格可混用两种空间。
+    local function unrotate(q, x, y, z)
+        local a, b, c = q.x, q.y, q.z
+        local i, j, k = 2 * (b*z - c*y), 2 * (c*x - a*z), 2 * (a*y - b*x)
+        return x - q.w*i + b*k - c*j, y - q.w*j + c*i - a*k, z - q.w*k + a*j - b*i
+    end
+
+    local function object_line(line, mesh)
+        local ok, pos, q = pcall(opt.object_pose, mesh)
+        if not ok or not pos or not q then return nil end
+        local x, y, z = unrotate(q, line[1] - pos.x, line[2] - pos.y, line[3] - pos.z)
+        local dx, dy, dz = unrotate(q, line.dx, line.dy, line.dz)
+        local horizontal = math.sqrt(dx*dx + dz*dz)
+        return { x, y, z, line[4], yaw = horizontal < 1e-6 and 0 or math.deg(math.atan(dx, dz)),
+            pitch = math.deg(math.atan(dy, horizontal)) }
+    end
+
+    local function is_object_space(mesh, j)
+        if not opt.masters then return false end
+        local paths = opt.masters(mesh)
+        local path = paths and paths[mesh:call("getMaterialName", j)]
+        return path and path:lower():gsub("%.mmtr%.%d+$", ".mmtr"):match("([^/]+)$") == "re4_liltoon2_dissolve_objecttest.mmtr"
+    end
+
+    local function update_line(row, line)
+        local old, misc = row.want.Dissolve_Limb, row.want.Dissolve_Misc
+        if line[1] ~= old[1] or line[2] ~= old[2] or line[3] ~= old[3] then
+            row.want.Dissolve_Limb = line
+            write_param(row, "Dissolve_Limb")
+        end
+        if misc[1] ~= line.yaw or misc[2] ~= line.pitch then
+            misc[1], misc[2] = line.yaw, line.pitch
+            write_param(row, "Dissolve_Misc")
+        end
     end
 
     function api.update_world()
         for _, tx in pairs(txs) do
             if tx.line then
                 local _, first = next(tx.rows)
-                local line = first and world_line(tx, first.mesh)
-                if line and (line[1] ~= tx.line[1] or line[2] ~= tx.line[2] or line[3] ~= tx.line[3]) then
-                    tx.line = line
+                local world = first and world_line(tx, first.mesh)
+                if world then
+                    tx.line = world
+                    -- 角色原地转身也会改变对象空间的方向。每帧每个网格只读一次变换。
+                    local local_lines = {}
                     for _, row in pairs(tx.rows) do
                         if row.mode == 3 then
-                            row.want.Dissolve_Limb = line
-                            write_param(row, "Dissolve_Limb")
+                            local line = world
+                            if row.object_space then
+                                local mesh = row.mesh
+                                if local_lines[mesh] == nil then local_lines[mesh] = object_line(world, mesh) or false end
+                                line = local_lines[mesh]
+                            end
+                            if line then update_line(row, line) end
                         end
                     end
                 end
@@ -471,11 +518,14 @@ function Styles.new(opt)
                         want.Dissolve_Limb = { s.u0, s.v0, s.u1, s.v1 }
                     elseif s.mode == "world" then
                         tx.line = tx.line or world_line(tx, mesh)
-                        if tx.line then
+                        local line = tx.line
+                        row.object_space = is_object_space(mesh, j)
+                        if line and row.object_space then line = object_line(line, mesh) end
+                        if line then
                             row.mode = 3
-                            want.Dissolve_Limb = tx.line
+                            want.Dissolve_Limb = line
                             local misc = want.Dissolve_Misc or {}
-                            misc[1], misc[2] = s.yaw, s.pitch
+                            misc[1], misc[2] = line.yaw, line.pitch
                             want.Dissolve_Misc = misc
                         end
                     end

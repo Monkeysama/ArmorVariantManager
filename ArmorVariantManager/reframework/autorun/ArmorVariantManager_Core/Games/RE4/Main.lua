@@ -1051,7 +1051,9 @@ function Main.start(ctx)
         palette_profile_errors = errors
         return palette_profiles, palette_by_id
     end
-    -- 写调色时同步溶解的 Dissolve_Flag 底值
+    -- 调色与溶解共用 MDF2 缓存，换材质文件或重读映射时清空。
+    local mdf2_cache = {}
+    local function material_masters(mesh) return Mdf2.file_masters(mesh, mdf2_cache) end
     -- 内置溶解样式(DissolveStyles.lua):注册成效果提供者;噪声图在第一帧预加载
     -- 自己加载的 resource 和 holder 都存进 style_textures 一直持有(实测不持有会闪退)
     local style_textures = {}
@@ -1066,6 +1068,12 @@ function Main.start(ctx)
             return h
         end,
         presets = function() return global_config.dissolve_presets end,
+        masters = profile.name == "RE4" and material_masters or nil,
+        object_pose = function(mesh)
+            local go = mesh:call("get_GameObject")
+            local tr = go and go:call("get_Transform")
+            if tr then return tr:call("get_Position"), tr:call("get_Rotation") end
+        end,
         position = function(source, mesh)
             local root = source and Utils.get_skeleton_transform(source)
             if not root then
@@ -1091,8 +1099,6 @@ function Main.start(ctx)
         dissolve_styles.on_param_write(m, j, param, value)
     end
     -- pal:叠好的覆盖表(v3 = 生效的方案,v2 = config.palette)。还原的目标优先取 mdf2 文件里的原值
-    -- (mdf2_cache:{ [相对路径] = 解析结果 | false },换 mdf / 重读映射时清空)
-    local mdf2_cache = {}
     Palette.perf = profile.name == "Onimusha" and ctx.perf or nil
     local function file_original(mesh, _, material, param)
         local perf = Palette.perf
@@ -3770,7 +3776,7 @@ function Main.start(ctx)
             preview = portrait_web,
             -- 调色盘:映射(reload = true 重读 data 目录)、读不了的映射文件名、草稿写盘
             palette_profiles = load_palette_profiles, palette_profile_errors = function() return palette_profile_errors end,
-            palette_masters = function(mesh) return Mdf2.file_masters(mesh, mdf2_cache) end,
+            palette_masters = material_masters,
             palette_dump = function(path, data) return pcall(json.dump_file, path, data) end, palette_dir = PALETTE_DIR,
             -- 替换 mdf:所有目标的所有槽位网格;清掉某个网格的调色状态(不还原,新 mdf2 里已经是写好的值)
             all_meshes = function()
