@@ -6,8 +6,8 @@ const zh = {
   title: '差分管理器', loading: '正在连接 REFF…', wait: '等待角色', retry: '重试连接', saving: '正在应用…', dismiss: '关闭', switchLanguage: '切换界面语言',
   character: '角色', onField: '场上', noCharacter: '未找到当前控制角色。进入游戏后会自动显示。', noConfig: '未配置',
   tabQuick: '快速切换', tabBase: '整套造型', tabGroups: '状态组', tabStates: '条件状态', tabPresets: '预设', tabMisc: '杂项',
-  tabPalette: '调色', paletteMaterials: '材质', paletteClear: '清空选择', paletteOnly: '只选这一个', paletteSameKind: '选中同类材质',
-  paletteGeneric: '通用', paletteChanged: '已改 {0}', paletteSelected: '已选 {0} 个材质', paletteSlotAll: '全选', paletteSlotInvert: '反选', paletteSlotClear: '清空', paletteSolo: '仅显示选中部位', paletteSoloHint: '开着时人物身上只显示选中的材质，其余部位整个隐藏；跟着选择变化，离开调色页自动关闭', paletteNothing: '没有选中材质',
+  tabPalette: '材质调色', paletteMaterials: '材质', paletteClear: '清空选择', paletteOnly: '只选这一个', paletteSameKind: '选中同类材质',
+  paletteGeneric: '通用', paletteChanged: '已改 {0}', paletteSelected: '已选 {0} 个材质', paletteSlotAll: '全选', paletteSlotInvert: '反选', paletteSlotClear: '清空', paletteSolo: '仅显示选中部位', paletteSoloHint: '开着时人物身上只显示选中的材质，其余部位整个隐藏；跟着选择变化，离开材质调色页自动关闭', paletteNothing: '没有选中材质',
   paletteHint: '在左边选一个或多个材质（可以跨部位）。多选时改一次，全部生效。',
   paletteCommon: '多选时只列出所有选中材质都有的参数；数值显示的是第一个材质的。',
   paletteExport: '导出mdf2材质预设', palettePresetName: '预设名（英文）', palettePresetNameHint: '只能用英文字母、数字、空格、- 和 _', paletteExportConfirm: '导出', paletteReplace: '替换mdf', paletteReplaceConfirm: '该功能会直接替换游戏目录的原始mdf2文件，并且会将涉及的调色配置全部清空，你确定？', paletteReplacePacked: '非松散文件，无法导出', paletteReplacePlugin: '原生插件版本过旧，更新后可用', paletteReplaced: '已替换 {0}。第一次替换前的原文件保存在同目录的 .avm_bak，涉及的调色配置已清空。', confirm: '确定', paletteReload: '重新读取映射', paletteResetAll: '恢复全部',
@@ -127,8 +127,8 @@ const zh = {
   hotkeyHint: '按住 Alt 再按数字切到这一项（只对主控角色）。按住 Alt 时绑定的数字键不会换武器；先按数字再按 Alt 照常换武器。',
   hotkeyCycleHint: '按住 Alt 再按数字，切到下一项，到末尾回到开头（只对主控角色）。绑了以后，下面每一项可以单独选择参不参与轮换。',
   hotkeyInclude: '参与轮换', hotkeyIncludeHint: '{0} 轮换时包括这一项',
-  hotkeyGroup: '状态组「{0}」', hotkeyPalette: '调色', hotkeyCycle: '轮换', hotkeyTitle: '快捷键（Alt + 数字）',
-  hotkeyListHint: '在整套造型、状态组、调色页绑定；所有设定共用这十个键。按住 Alt 时绑定的数字键不会换武器。', hotkeyEmpty: '还没有绑定快捷键', hotkeySkipped: '跳过：{0}',
+  hotkeyGroup: '状态组「{0}」', hotkeyPalette: '材质调色', hotkeyCycle: '轮换', hotkeyTitle: '快捷键（Alt + 数字）',
+  hotkeyListHint: '在整套造型、状态组、材质调色页绑定；所有设定共用这十个键。按住 Alt 时绑定的数字键不会换武器。', hotkeyEmpty: '还没有绑定快捷键', hotkeySkipped: '跳过：{0}',
   paletteRef: '调色方案', paletteRefNone: '（不调色）', paletteRefBroken: '方案不存在',
 };
 const en: Record<keyof typeof zh, string> = {

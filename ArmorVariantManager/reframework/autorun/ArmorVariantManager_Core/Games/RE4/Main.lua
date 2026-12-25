@@ -3589,7 +3589,7 @@ function Main.start(ctx)
                 else target = b.option end
                 local where = b.kind == "base" and (zh() and "整套造型" or "Full outfit")
                     or b.kind == "group" and ((zh() and "状态组「" or "State group \"") .. ModelV3.group_label_of(cfg, b.group, lang()) .. (zh() and "」" or "\""))
-                    or (zh() and "调色" or "Colours")
+                    or (zh() and "材质调色" or "Colours")
                 local suffix = "  (Alt+" .. digit .. ")"
                 if target == nil then
                     Hotkeys.toast({ where .. (zh() and "：没有可轮换的项" or ": nothing to cycle through") .. suffix })
