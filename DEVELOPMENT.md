@@ -106,6 +106,8 @@ Copy-Item release/build/native/Release/ArmorVariantManager_Native.dll ArmorVaria
 
 过场优先使用经原生回查的场景 GUID，缺失时可用已验证的名称或同帧组件索引。按索引重取时核对数组长度、对象名、重复实例和 Motion 资源，结果不一致时整批退回 Lua。日志中的 `guidRoots`、`indexedRoots` 分别记录经 GUID 和索引成功解析的根对象数。
 
+战斗中，DLL 每帧核对玩家部件、所属对象和资源路径。稳定时每 30 帧分别检查额外子节点和菜单预览，两项错开 15 帧。日志中的 `treeChecks` 和 `menuChecks` 记录稳定复核时两项检查各自的次数。新部件、对象变化或复核失败会触发重绑。依赖材质或贴图识别身体的模型仍定期重查资源。
+
 ### 原生预览
 
 以下以 Visual Studio 多配置生成器为例，在 x64 开发环境执行：

@@ -43,6 +43,26 @@ local function body_id(path)
     return path:match("(ch001_%d+_%d+)%.mesh") or path:match("(ch001_%d+_%d+)_event%.mesh")
 end
 
+local function children(parent, role, visit, nested)
+    local tr = parent:call("get_Child")
+    while tr do
+        local go = tr:call("get_GameObject")
+        local name = go and go:call("get_Valid") and go:call("get_Name")
+        local slot = slots[name]
+        if not slot and role == "event" and name then slot = event_slot(name) end
+        if not slot and name and role ~= "event" then
+            local id = Loose.node(name)
+            if id then slot = event_slot(id) end
+        end
+        if slot then
+            if visit(slot, go:call("getComponent(System.Type)", mesh_type), go) == false then return false end
+            if not nested and not children(tr, role, visit, true) then return false end
+        end
+        tr = tr:call("get_Next")
+    end
+    return true
+end
+
 local function build(root, context, role, seen, result, owner, route)
     mesh_type = mesh_type or assert(sdk.typeof("via.render.Mesh"))
     local sets, pending, count = {}, {}, 0
@@ -79,24 +99,6 @@ local function build(root, context, role, seen, result, owner, route)
         pending[address], count = true, count + 1
         return true
     end
-    local function children(parent, nested)
-        local tr = parent:call("get_Child")
-        while tr do
-            local go = tr:call("get_GameObject")
-            local name = go and go:call("get_Valid") and go:call("get_Name")
-            local slot = slots[name]
-            if not slot and role == "event" and name then slot = event_slot(name) end
-            if not slot and name and role ~= "event" then
-                local id = Loose.node(name)
-                if id then slot = event_slot(id) end
-            end
-            if slot then
-                put(slot, go:call("getComponent(System.Type)", mesh_type), go)
-                if not nested then children(tr, true) end
-            end
-            tr = tr:call("get_Next")
-        end
-    end
     local complete = owner and Direct.try(role, role == "event" and Direct.settings or Direct.parts, owner, put)
     local first = sets[1] and sets[1].source
     local walk = not complete or not first or not first.body or not first.head or not first.hair
@@ -114,7 +116,7 @@ local function build(root, context, role, seen, result, owner, route)
     end
     if walk then
         local before = count
-        children(root, false)
+        children(root, role, put)
         if check then check.left, check.extra = 6, count > before end
         if before == 0 then route = "tree"
         elseif count > before then route = route .. "+tree" end
@@ -139,7 +141,9 @@ local function build(root, context, role, seen, result, owner, route)
                     objects=set.objects, result=result, body=paths.body}
                 if check and route == "parts" and not sets[2]
                     and Native.player(Direct.ids, Targets.order, paths) then
-                    stable.native, stable.left = true, 29
+                    stable.native, stable.seen = true, seen
+                    -- 自定义身体可能只靠材质或贴图识别，路径不变时也要重新确认。
+                    stable.check_material = not body_id(paths.body) and not Loose.mesh(paths.body)
                     check.left = 0
                     route = "parts+native"
                 end
@@ -186,12 +190,17 @@ local function copy(scene, name)
     if go and go:call("get_Valid") then return go:call("get_Transform") end
 end
 
+local function named_preview()
+    return copy(current_scene(), "Player_UI")
+end
+
 -- 稳定单玩家由 DLL 每帧核对全部枚举部件，30 帧补查额外节点。
 -- 缺少 DLL 或部件覆盖不完整时保持原有五帧复查。
 local function reusable(root, context)
-    if not stable or stable.left <= 0 or not root or root:get_address() ~= stable.root
+    if not stable or not root or root:get_address() ~= stable.root
         or context:get_address() ~= stable.context then return false end
     if stable.native then return Native.player(Direct.ids, Targets.order) end
+    if stable.left <= 0 then return false end
     for mesh, go in pairs(stable.objects) do
         if not go:call("get_Valid") or not mesh:call("get_MeshReady") then return false end
     end
@@ -199,6 +208,11 @@ local function reusable(root, context)
     local res = body:call("getMesh")
     local path = res and res:call("get_ResourcePath")
     return path and path:lower():gsub("\\", "/") == stable.body
+end
+
+-- 常规部件已由 DLL 验证。只检查树上是否出现枚举以外的新网格。
+local function known(_, mesh)
+    return not mesh or stable.seen[mesh:get_address()] ~= nil or not mesh:call("get_MeshReady")
 end
 
 local function scan(add, result)
@@ -214,20 +228,39 @@ local function scan(add, result)
     local root, context, info = player(manager)
     if not root then checks.player = nil end
     retry = retry - 1
-    if stable and not menu and retry > 0 then
+    local probe = menu or retry <= 0
+    local preview, owner
+    if probe then
+        retry = 30
+        if sdk.get_native_singleton then
+            preview, owner = Direct.try("preview", Direct.menu, manager)
+            if not preview then preview, owner = Direct.try("Player_UI", named_preview), nil end
+        end
+    end
+    if stable and not menu and not preview and (stable.native or not probe) then
         local ok, valid = pcall(reusable, root, context)
         if ok and valid then
-            stable.left = stable.left - 1
-            return stable.result
+            if not stable.native then
+                stable.left = stable.left - 1
+                return stable.result
+            end
+            -- 与菜单探测错开半个周期。检查失败或有新部件时当帧完整重绑。
+            local audit = retry == 15
+            local reuse = not audit or (not stable.check_material
+                and Direct.try("player tree", children, root, "player", known))
+            Native.player_probe(probe, audit, reuse)
+            if reuse then return stable.result end
         end
     end
     stable = nil
     add(root, context, "player", info and Direct.try("supporter", Direct.player, info), "parts")
-    if sdk.get_native_singleton and (menu or retry <= 0) then
-        retry = 30
-        local preview, owner = Direct.try("preview", Direct.menu, manager)
-        if not preview or not add(preview, context, "menu", owner, "ui") then
-            preview = copy(current_scene(), "Player_UI")
+    if probe then
+        if owner then
+            if not add(preview, context, "menu", owner, "ui") then
+                preview = Direct.try("Player_UI", named_preview)
+                add(preview, context, "menu")
+            end
+        elseif preview then
             add(preview, context, "menu")
         end
         menu = preview ~= nil

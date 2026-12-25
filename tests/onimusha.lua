@@ -479,6 +479,55 @@ local fast = collect()
 assert(fast[1].route=="parts+native" and forceCalls==1)
 for i=1,8 do assert(collect()==fast) end
 assert(checks==8)
+do
+    local step, audits, probes, previous = 0, 0, 0, nil
+    local function checked()
+        if previous then assert(step-previous==15, "tree and preview should alternate every 15 frames") end
+        previous=step
+    end
+    local find=scene["findGameObject(System.String)"]
+    scene["findGameObject(System.String)"]=function(name)
+        assert(name=="Player_UI")
+        checked()
+        probes=probes+1
+        return find(name)
+    end
+    root.get_Child=function()
+        checked()
+        audits=audits+1
+        return body
+    end
+    for i=1,600 do
+        step=i
+        assert(collect()==fast, "unchanged native player should not be rebuilt")
+    end
+    assert(audits==20 and probes==20 and checks==608 and forceCalls==1)
+    root.get_Child, scene["findGameObject(System.String)"]=body, find
+
+    local late, cloak=part("Cloak","ch001_00_01.mesh")
+    body.get_Child=late
+    local changed
+    for i=1,30 do
+        changed=collect()[1]
+        if changed.source.cloak then break end
+    end
+    assert(changed.source.cloak==cloak and changed.route=="parts+tree","late nested mesh missed")
+    body.get_Child=nil
+    for i=1,5 do changed=collect()[1] end
+    assert(not changed.source.cloak and changed.route=="parts+native")
+
+    roots.Player_UI=actor(preview)
+    local opened
+    for i=1,30 do
+        opened=collect()
+        if #opened==2 then break end
+    end
+    assert(opened[2] and opened[2].source.body==pm, "detect preview even without onCreateModel")
+    roots.Player_UI=nil
+    hooks["onDestroy()"]()
+    assert(collect()[1].route=="parts+native")
+end
+print("PASS: 600 steady frames, 20 alternating tree and menu checks each, late cloak and unhooked menu")
 mode="changed"
 local _,replacement=part("Hair","ch001_00_20.mesh")
 data[2]=replacement

@@ -2,6 +2,7 @@
 local Native = {}
 local api, diagnostic
 local guidHits, indexHits = 0, 0
+local treeChecks, menuChecks = 0, 0
 local warned, retry = {}, {}
 local frame, playerHits, actorScans, motionScans, eventHits, failures = 0, 0, 0, 0, 0, 0
 
@@ -13,7 +14,7 @@ function Native.init(settings)
     api = enabled and valid and candidate or nil
     diagnostic = type(settings) == "table" and settings.enabled == true
     warned, retry = {}, {}
-    guidHits, indexHits = 0, 0
+    guidHits, indexHits, treeChecks, menuChecks = 0, 0, 0, 0
     frame, playerHits, actorScans, motionScans, eventHits, failures = 0, 0, 0, 0, 0, 0
     if diagnostic then
         log.info("[AVM Onimusha] native=" .. (api and "v1" or (enabled and "unavailable" or "disabled")))
@@ -36,9 +37,9 @@ end
 function Native.tick()
     frame = frame + 1
     if diagnostic and api and frame % 600 == 1 and frame > 1 then
-        log.info(("[AVM Onimusha] native playerReuse=%d actorScans=%d motionScans=%d eventReuse=%d fallbacks=%d guidRoots=%d indexedRoots=%d")
-            :format(playerHits, actorScans, motionScans, eventHits, failures, guidHits, indexHits))
-        guidHits, indexHits = 0, 0
+        log.info(("[AVM Onimusha] native playerReuse=%d actorScans=%d motionScans=%d eventReuse=%d fallbacks=%d guidRoots=%d indexedRoots=%d treeChecks=%d menuChecks=%d")
+            :format(playerHits, actorScans, motionScans, eventHits, failures, guidHits, indexHits, treeChecks, menuChecks))
+        guidHits, indexHits, treeChecks, menuChecks = 0, 0, 0, 0
         playerHits, actorScans, motionScans, eventHits, failures = 0, 0, 0, 0, 0
     end
 end
@@ -51,10 +52,7 @@ function Native.player(ids, order, paths)
         failed("player", ok and err or result)
         return false
     end
-    if not paths then
-        if result == true then playerHits = playerHits + 1; return true end
-        return false
-    end
+    if not paths then return result == true end
     if type(result) ~= "table" then failed("player", "invalid snapshot"); return false end
     for i, slot in ipairs(order) do
         if paths[slot] ~= result[i] then
@@ -63,6 +61,12 @@ function Native.player(ids, order, paths)
         end
     end
     return true
+end
+
+function Native.player_probe(menu, tree, reuse)
+    if reuse then playerHits = playerHits + 1 end
+    if menu then menuChecks = menuChecks + 1 end
+    if tree then treeChecks = treeChecks + 1 end
 end
 
 local function by_guid(scene, bytes)
