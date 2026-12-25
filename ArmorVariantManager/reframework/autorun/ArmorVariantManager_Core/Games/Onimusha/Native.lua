@@ -63,6 +63,18 @@ function Native.player(ids, order, paths)
     return true
 end
 
+-- The DLL shares the most recent player snapshot within this Lua state.
+-- A new candidate (false) still needs Lua's loose-file rules before rebinding.
+function Native.tree(slots)
+    if not api or type(api.tree) ~= "function" or frame < (retry.tree or 0) then return end
+    local ok, result, reason = pcall(api.tree, slots)
+    if not ok or type(result) ~= "boolean" then
+        failed("tree", ok and reason or result)
+        return
+    end
+    return result
+end
+
 function Native.player_probe(menu, tree, reuse)
     if reuse then playerHits = playerHits + 1 end
     if menu then menuChecks = menuChecks + 1 end

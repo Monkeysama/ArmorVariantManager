@@ -52,6 +52,7 @@ function Main.start(ctx)
         ctx.frame_sample = diagnostics(ctx.targets)
         ctx.perf = require("ArmorVariantManager_Core.Games.RE4.Perf").new(profile.name, clock)
     end
+    ctx.targets.perf = ctx.perf
     require("ArmorVariantManager_Core.Games.Onimusha.Morph").install(ctx.frame_sample ~= nil, ctx.perf)
     ctx.targets.sync_dissolve = require("ArmorVariantManager_Core.Games.RE4.Dissolve").sync_targets
     require("ArmorVariantManager_Core.Games.RE4.Main").start(ctx)

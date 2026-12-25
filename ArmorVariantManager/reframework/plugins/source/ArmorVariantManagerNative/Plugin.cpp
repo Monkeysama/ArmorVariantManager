@@ -171,6 +171,73 @@ int player(lua_State* L) {
     return 1;
 }
 
+// Walk the same two levels as Targets.children. A possible loose-file node is
+// deliberately over-inclusive. Lua decides whether an unfamiliar mesh is relevant.
+struct Tree : Common {
+    Method info = method("app.PlayerManager", "getControllingPlayer");
+    Method object = method("app.cPlayerManageInfo", "get_Object");
+    Method transform = method("via.GameObject", "get_Transform");
+    Method child = method("via.Transform", "get_Child");
+    Method next = method("via.Transform", "get_Next");
+    Method name = method("via.GameObject", "get_Name");
+    Method component = method("via.GameObject", "getComponent(System.Type)");
+};
+
+bool candidate(lua_State* L, std::wstring_view name) {
+    if (name.size() >= 6 && (name[0] == L'c' || name[0] == L'C') &&
+        (name[1] == L'h' || name[1] == L'H') && name.substr(2, 4) == L"001_") return true;
+    // The slot keys passed by Targets.lua are short ASCII strings.
+    char key[32];
+    if (name.empty() || name.size() > sizeof(key)) return false;
+    for (size_t i = 0; i < name.size(); ++i) {
+        if (name[i] > 127) return false;
+        key[i] = static_cast<char>(name[i]);
+    }
+    lua_pushlstring(L, key, name.size());
+    bool found = lua_rawget(L, 1) != LUA_TNIL;
+    lua_pop(L, 1);
+    return found;
+}
+
+int tree(lua_State* L) {
+    const auto& slots = *static_cast<const Snapshot*>(lua_touserdata(L, lua_upvalueindex(1)));
+    if (!lua_istable(L, 1) || !slots[0].mesh) return failed(L, "missing player snapshot");
+    static const Tree m;
+    Reader read;
+    auto info = read.object(m.info, api->functions->get_managed_singleton("app.PlayerManager"));
+    auto go = read.object(m.object, info);
+    if (!read.call(m.valid, go).flag) return failed(L, "missing player object");
+    auto root = read.object(m.transform, go);
+    auto meshType = api->functions->typeof_("via.render.Mesh");
+    if (!root || !meshType) return failed(L, "missing player transform or mesh type");
+    unsigned visited = 0;
+    auto walk = [&](auto& self, void* parent, bool nested) -> bool {
+        for (auto tr = read.object(m.child, parent); tr; tr = read.object(m.next, tr)) {
+            if (++visited > 512) {
+                read.error = "unexpected player hierarchy";
+                return false;
+            }
+            auto node = read.object(m.owner, tr);
+            if (!node || !read.call(m.valid, node).flag) continue;
+            if (!candidate(L, read.text(read.object(m.name, node)))) continue;
+            auto mesh = read.object(m.component, node, meshType, true);
+            if (mesh) {
+                bool known = false;
+                for (const auto& slot : slots) {
+                    if (slot.mesh == reinterpret_cast<uintptr_t>(mesh)) { known = true; break; }
+                }
+                if (!known && read.call(m.ready, mesh).flag) return false;
+            }
+            if (!nested && !self(self, tr, true)) return false;
+        }
+        return !read.error;
+    };
+    bool unchanged = walk(walk, root, false);
+    if (read.error) return failed(L, read.error);
+    lua_pushboolean(L, unchanged);
+    return 1;
+}
+
 struct Scene : Common {
     Method current = method("via.SceneManager", "get_CurrentScene");
     Method find = method("via.Scene", "findComponents(System.Type)");
@@ -301,12 +368,15 @@ int now(lua_State* L) {
     return 1;
 }
 void attach(lua_State* L) {
-    lua_createtable(L, 0, 5);
+    lua_createtable(L, 0, 6);
     lua_pushinteger(L, 1);
     lua_setfield(L, -2, "version");
     lua_pushcfunction(L, now);
     lua_setfield(L, -2, "now");
     new (lua_newuserdatauv(L, sizeof(Snapshot), 0)) Snapshot{};
+    lua_pushvalue(L, -1);
+    lua_pushcclosure(L, tree, 1);
+    lua_setfield(L, -3, "tree");
     lua_pushcclosure(L, player, 1);
     lua_setfield(L, -2, "player");
     lua_pushcfunction(L, roots);

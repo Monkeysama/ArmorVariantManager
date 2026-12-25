@@ -257,7 +257,20 @@ assert(#reports == 6 and reports[1]:find("p95=1.000 max=9.000 open=1",1,true))
 assert(reports[2]:find("render/frame=2.000",1,true))
 assert(reports[3]:find("panelOpen=true targets=2",1,true) and reports[3]:find("targets=9.000",1,true))
 assert(reports[4]:find("max=1.000 open=0",1,true))
-print("PASS: bounded performance windows, peak sections, panel and render separation")
+for i=1,1200 do
+    perf.begin()
+    if i<=7 then
+        local start=now
+        now=now+0.004
+        perf.detail("treeNative", start)
+    else
+        now=now+0.001
+    end
+    perf.finish(false)
+end
+assert(#reports==13 and reports[7]:find("p99=4.000",1,true) and reports[11]:find("p99=1.000",1,true))
+assert(reports[10]:find("treeNative count=7 avg=4.000 max=4.000",1,true))
+print("PASS: bounded performance windows, peak sections, P99, nested probes and render separation")
 
 -- 保持身体组件时换资源应立即重建；附属部件最迟五帧复核。
 targets.request_scan()
@@ -480,30 +493,41 @@ assert(fast[1].route=="parts+native" and forceCalls==1)
 for i=1,8 do assert(collect()==fast) end
 assert(checks==8)
 do
-    local step, audits, probes, previous = 0, 0, 0, nil
-    local function checked()
-        if previous then assert(step-previous==15, "tree and preview should alternate every 15 frames") end
-        previous=step
-    end
+    local step, audits, probes, lastTree, lastMenu=0,0,0
     local find=scene["findGameObject(System.String)"]
     scene["findGameObject(System.String)"]=function(name)
         assert(name=="Player_UI")
-        checked()
-        probes=probes+1
+        if lastMenu then assert(step-lastMenu==120) end
+        if lastTree then assert(step-lastTree==15) end
+        probes,lastMenu=probes+1,step
         return find(name)
     end
-    root.get_Child=function()
-        checked()
-        audits=audits+1
-        return body
+    avm_native.tree=function(slots)
+        assert(slots.Body=="body" and slots.OniHair=="oni_hair")
+        if lastTree then assert(step-lastTree==30) end
+        audits,lastTree=audits+1,step
+        return true
     end
+    local details={}
+    targets.perf={clock=os.clock,detail=function(name,t)
+        assert(t<=os.clock())
+        details[name]=(details[name] or 0)+1
+    end}
+    root.get_Child=function() error("native audit must skip Lua traversal") end
     for i=1,600 do
         step=i
         assert(collect()==fast, "unchanged native player should not be rebuilt")
     end
-    assert(audits==20 and probes==20 and checks==608 and forceCalls==1)
+    assert(audits==20 and probes==5 and checks==608 and forceCalls==1)
+    assert(details.treeNative==20 and details.menuProbe==5 and not details.treeLua)
     root.get_Child, scene["findGameObject(System.String)"]=body, find
-
+    avm_native.tree=function() error("missing tree method") end
+    for i=1,60 do assert(collect()==fast) end
+    assert(details.treeLua==2, "native failure and cooldown must both run Lua audit")
+    avm_native.tree=nil
+    for i=1,120 do assert(collect()==fast) end
+    assert(details.treeLua==6, "old DLL still runs Lua audits")
+    avm_native.tree=function() return false end
     local late, cloak=part("Cloak","ch001_00_01.mesh")
     body.get_Child=late
     local changed
@@ -512,13 +536,15 @@ do
         if changed.source.cloak then break end
     end
     assert(changed.source.cloak==cloak and changed.route=="parts+tree","late nested mesh missed")
+    assert(details.treeNative==21 and details.treeLua==7)
+    targets.perf, avm_native.tree=nil,nil
     body.get_Child=nil
     for i=1,5 do changed=collect()[1] end
     assert(not changed.source.cloak and changed.route=="parts+native")
 
     roots.Player_UI=actor(preview)
     local opened
-    for i=1,30 do
+    for i=1,120 do
         opened=collect()
         if #opened==2 then break end
     end
@@ -527,7 +553,7 @@ do
     hooks["onDestroy()"]()
     assert(collect()[1].route=="parts+native")
 end
-print("PASS: 600 steady frames, 20 alternating tree and menu checks each, late cloak and unhooked menu")
+print("PASS: 600 steady frames, 20 native tree checks, 5 menu probes, Lua fallback, late cloak and unhooked menu")
 mode="changed"
 local _,replacement=part("Hair","ch001_00_20.mesh")
 data[2]=replacement

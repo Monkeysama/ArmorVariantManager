@@ -25,7 +25,9 @@ struct String {
 };
 String path(L"ART\\ch001_00_00.mesh"), rootName(L"Pl000_00"), node(L"Body");
 int player, mesh, other, root, go, list, second;
-bool pairMode, reference;
+bool pairMode, reference, late, treeFailure, loading;
+int child, nested, accessory;
+String looseNode(L"CH001_00_01");
 bool replace, duplicate, invalid, fail, missing, warn;
 REFLuaStateCreatedCb attach;
 int reads;
@@ -36,7 +38,16 @@ int invoke(REFrameworkMethodHandle m, void* self, void** args, unsigned bytes, v
     auto ptr = [out](void* v) { memcpy(out, &v, sizeof(v)); };
     auto number = [out](int n) { memcpy(out, &n, sizeof(n)); };
     if (name == "get_Valid" || name == "get_CharacterValid") number(!invalid);
-    else if (name == "get_MeshReady") number(1);
+    else if (name == "get_MeshReady") number(!loading || self != &accessory);
+    else if (name == "get_Child") {
+        if (treeFailure) return REFRAMEWORK_ERROR_EXCEPTION;
+        ptr(self == &child ? &nested : &child);
+    }
+    else if (name == "get_Next") ptr(nullptr);
+    else if (name == "get_GameObject" && (self == &child || self == &nested)) ptr(self);
+    else if (name == "get_Name" && self == &nested) ptr(&looseNode);
+    else if (name == "getComponent(System.Type)" && (self == &child || self == &nested))
+        ptr(late && self == &nested ? &accessory : replace ? &other : &mesh);
     else if (name.starts_with("getGameObjectData")) {
         ++reads;
         assert(bytes == 8);
@@ -122,6 +133,7 @@ int main(int argc, char** argv) {
         run(L, R"lua(
             a=avm_native
             assert(a.version==1 and a.now()<=a.now())
+            assert(a.tree({Body="body"})==nil)
             ids={0,1,2,3,4,5,6,7,8}
             assert(a.player(ids)[1]=="art/ch001_00_00.mesh")
             assert(a.player(ids)==true and not a.player({}))
@@ -130,6 +142,15 @@ int main(int argc, char** argv) {
             assert(#roots==1 and roots[1]=="Pl000_00")
         )lua");
         assert(reads == 18);
+        run(L, "assert(a.tree({Body='body'})==true)");
+        late = true;
+        run(L, "assert(a.tree({Body='body'})==false and a.tree({})==true)");
+        loading = true;
+        run(L, "assert(a.tree({Body='body'})==true)");
+        loading = late = false;
+        treeFailure = true;
+        run(L, "assert(a.tree({Body='body'})==nil)");
+        treeFailure = false;
         replace = !replace;
         run(L, "assert(type(a.player(ids))=='table')");
         path.data[11] = L'1';
@@ -153,6 +174,7 @@ int main(int argc, char** argv) {
             local order={"body","head","hair","cloak","gauntlet","amulet","oni_body","oni_head","oni_hair"}
             assert(adapter.player(ids,order,{body="art/ch001_00_00.mesh"}))
             assert(adapter.player(ids,order))
+            assert(adapter.tree({Body="body"})==true)
             assert(not adapter.player(ids,order,{body="another.mesh"}))
             local fake={call=function(_,key) return key=="get_Name" and "Pl000_00" or true end,
                 get_address=function() return 1 end}

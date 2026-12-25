@@ -164,20 +164,23 @@ local function build(root, context, role, seen, result, owner, route)
 end
 
 -- The periodic check also covers script reloads in an open menu.
-local menu, retry = false, 0
+local menu, retry, menu_interval = false, 0, 30
 local ui = sdk.find_type_definition("app.PlayerUICharacter")
 if ui and sdk.hook then
     local create, destroy = ui:get_method("onCreateModel()"), ui:get_method("onDestroy()")
-    if create then sdk.hook(create, nil, function(ret) invalidate(); menu = true; return ret end) end
+    if create then
+        sdk.hook(create, nil, function(ret) invalidate(); menu = true; return ret end)
+        menu_interval = 120
+    end
     for _, name in ipairs({"requestChangeModel(System.Collections.Generic.List`1<app.PlayerPartsDef.cChangeArgument>)",
         "requestChangeModel(app.PlayerPartsDef.PARTS_TYPE, System.Int32)"}) do
         local ok, err = pcall(function()
             local method = ui:get_method(name)
-            if method then sdk.hook(method, invalidate, nil) end
+            if method then sdk.hook(method, function() invalidate(); retry = 0 end, nil) end
         end)
         if not ok then log.warn("[AVM Onimusha] " .. name .. ": " .. tostring(err)) end
     end
-    if destroy then sdk.hook(destroy, function() invalidate(); menu, retry = false, 30 end, nil) end
+    if destroy then sdk.hook(destroy, function() invalidate(); menu, retry = false, menu_interval end, nil) end
 end
 
 local function current_scene()
@@ -215,6 +218,18 @@ local function known(_, mesh)
     return not mesh or stable.seen[mesh:get_address()] ~= nil or not mesh:call("get_MeshReady")
 end
 
+local function audit_tree(root)
+    local perf = Targets.perf
+    local start = perf and perf.clock()
+    local unchanged = Native.tree(slots)
+    if perf and unchanged ~= nil then perf.detail("treeNative", start) end
+    if unchanged then return true end
+    start = perf and perf.clock()
+    local matched = Direct.try("player tree", children, root, "player", known)
+    if perf then perf.detail("treeLua", start) end
+    return matched
+end
+
 local function scan(add, result)
     local demo = sdk.get_managed_singleton("app.DemoMediator")
     if demo and demo:call("get_IsBusyLoad") then invalidate(); EventScene.release(); return end
@@ -231,11 +246,14 @@ local function scan(add, result)
     local probe = menu or retry <= 0
     local preview, owner
     if probe then
-        retry = 30
+        retry = menu_interval
+        local perf = not menu and Targets.perf
+        local start = perf and perf.clock()
         if sdk.get_native_singleton then
             preview, owner = Direct.try("preview", Direct.menu, manager)
             if not preview then preview, owner = Direct.try("Player_UI", named_preview), nil end
         end
+        if perf then perf.detail("menuProbe", start) end
     end
     if stable and not menu and not preview and (stable.native or not probe) then
         local ok, valid = pcall(reusable, root, context)
@@ -245,9 +263,8 @@ local function scan(add, result)
                 return stable.result
             end
             -- 与菜单探测错开半个周期。检查失败或有新部件时当帧完整重绑。
-            local audit = retry == 15
-            local reuse = not audit or (not stable.check_material
-                and Direct.try("player tree", children, root, "player", known))
+            local audit = retry % 30 == 15
+            local reuse = not audit or (not stable.check_material and audit_tree(root))
             Native.player_probe(probe, audit, reuse)
             if reuse then return stable.result end
         end
