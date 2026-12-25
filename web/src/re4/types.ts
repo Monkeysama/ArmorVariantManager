@@ -75,7 +75,7 @@ export interface Re4Group { name: string; label?: string; active: string; effect
 
 export interface Re4Material { name: string; note?: string }
 export interface Re4Slot { id: string; label: string; mirrored: boolean; materials: Re4Material[] }
-export interface Re4Look { slot: string; material: string; on: boolean }
+export interface Re4Look { kind?: "group"; slot: string; material: string; on: boolean }
 
 export type Re4Fit = 'full' | 'partial' | 'none';
 // override:覆盖某个模组预设的自己的副本(归在模组自带一类,可恢复原版)
@@ -172,6 +172,7 @@ export interface Re4Snapshot {
 export type Re4ConditionInput = { type: string; op?: Re4Op; value: number | string | boolean };
 type C = { character: string };
 export type Re4Action =
+  | C & { kind: 'dissolve-preview'; owner: 'web'; keys: string[]; percent: number; preset: string }
   | { kind: 'character'; id: string }
   | { kind: 'effect-select'; provider: string; effect: string }
   | { kind: 'dissolve-edge'; preset: string; key: string; on?: boolean; value?: number | number[] }

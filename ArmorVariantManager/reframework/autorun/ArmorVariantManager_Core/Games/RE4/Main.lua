@@ -1068,6 +1068,9 @@ function Main.start(ctx)
         presets = function() return global_config.dissolve_presets end,
         vec4 = function(x, y, z, w) return Vector4f.new(x, y, z, w) end,
     })
+    if profile.name ~= "Onimusha" then
+        Dissolve.preview = require("ArmorVariantManager_Core.Games.RE4.DissolvePreview").new(Utils, Dissolve, dissolve_styles.provider)
+    end
     local styles_preloaded = profile.name == "Onimusha"
     if not styles_preloaded then
         local ok_styles, err_styles = pcall(Dissolve.register_effect_provider, dissolve_styles.provider)
@@ -1860,6 +1863,7 @@ function Main.start(ctx)
         if ctx.perf then ctx.perf.mark("other") end
         local targets = Targets.collect()
         if ctx.perf then ctx.perf.mark("targets", #targets) end
+        if Dissolve.preview then Dissolve.preview.tick(targets, Main.nf and not preview) end
         if profile.name ~= "RE4" then Main.release_missing_re9_targets(targets) end
         if #targets == 0 then
             if profile.re9 then Main.weapon_visibility.apply(nil) end
@@ -1948,6 +1952,7 @@ function Main.start(ctx)
 
     -- 脚本重置时把改过的可见性组还原(材质开关没有原值记录,不还原)
     re.on_script_reset(function()
+        if Dissolve.preview then Dissolve.preview.stop() end
         if profile.re9 then
             local ok, err = pcall(Main.weapon_visibility.apply, nil)
             if not ok then note_error("weapon_hide_storage", err) end

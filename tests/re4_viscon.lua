@@ -235,6 +235,31 @@ hair9.enabled = true
 
 -- 溶解在 RE9 也改材质位图(RE9 没有 setMaterialsEnable):没有 Dissolve_Rate 的材质直接切
 local Dissolve = require("ArmorVariantManager_Core.Games.RE4.Dissolve")
+-- 手动预览不改材质位图，100% 也不重建。离场恢复原有的非零参数。
+do
+    local mesh9 = re9_mesh({ "Jacket", "Skin", "Hidden" }, { 0 })
+    mesh9.mem[PARTS + 32] = 0xFB
+    local original = { x = 0.1, y = 0.2, z = 0.3, w = 1 }
+    local rate, base = original, mesh9.call
+    function mesh9:call(method, j, k, v)
+        if method == "getMaterialVariableNum" then return 1 end
+        if method == "getMaterialVariableName" then return "Dissolve_Rate" end
+        if method == "getMaterialFloat4" then return rate end
+        if method == "setMaterialFloat4" then assert(j == 0); rate = v; return end
+        return base(self, method, j, k)
+    end
+    Vector4f = { new = function(x, y, z, w) return { x = x, y = y, z = z, w = w } end }
+    local preview = require("ArmorVariantManager_Core.Games.RE4.DissolvePreview").new(Utils, Dissolve,
+        { supports = function() return false end, end_transaction = function() end })
+    local target = { id = "Leon", source = { mesh_40 = mesh9 } }
+    preview.set(target, { owner = "panel", percent = 100, keys = { "mesh_40/Jacket", "mesh_40/Hidden" } },
+        function() return { "mesh_40" } end)
+    assert(rate.x == 1 and mesh9.mem[PARTS + 32] == 0xFB)
+    preview.tick({}, true)
+    Viscon.flush()
+    assert(rate == original and mesh9.rebuilds == 0 and mesh9.mem[PARTS + 32] == 0xFB)
+end
+
 Dissolve.set_material(hair9, 2, true, false)
 assert(Utils.visibility_get(hair9, 2) == true)
 

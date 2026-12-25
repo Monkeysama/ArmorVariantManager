@@ -822,6 +822,27 @@ do
     local function step(n) for _ = 1, n do now = now + 0.1; t() end end
     step(1)
 
+    local before = S.copy(files[CONFIG_PATH])
+    local function manual(percent, keys)
+        assert(a({kind = "dissolve-preview", owner = "web", character = "Leon",
+            keys = keys or {"body/Skin", "body/Jacket", "hair/Hair"}, percent = percent}).live)
+    end
+    manual(60)
+    step(2)
+    assert(meshes.body.rate("Skin") == 0.6 and meshes.body.rate("Jacket") == 0)
+    manual(100)
+    assert(meshes.body.rate("Skin") == 1 and meshes.body.state().Skin and not meshes.body.state().Jacket)
+    manual(75, {"hair/Skin"})
+    assert(meshes.body.rate("Skin") == 0, "same name in another slot does not match")
+    manual(33)
+    manual(0)
+    assert(meshes.body.rate("Skin") == 0)
+    manual(50)
+    step(32)
+    assert(meshes.body.rate("Skin") == 0, "disconnect restores preview")
+    S.equal(files[CONFIG_PATH], before, "manual preview never saves")
+    manual(90)
+
     a({kind = "base-material", character = "Leon", preset = "Default", slot = "body", material = "Skin", value = false})
     step(5)
     local r = meshes.body.rate("Skin")

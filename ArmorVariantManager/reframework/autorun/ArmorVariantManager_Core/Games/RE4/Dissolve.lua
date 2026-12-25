@@ -89,6 +89,8 @@ local function find_var(mesh, j)
     return v or nil
 end
 
+Dissolve.preview_vars = find_var
+
 -- u = 动画进度 0..1;消失方溶掉 u,出现方溶掉 1 - u。forward 只决定溶解图的走向
 local function write(mesh, j, v, phase, forward, u)
     local rate = phase == "hide" and u or (1 - u)
@@ -137,6 +139,7 @@ end
 
 -- 材质开关(enable,见文件头)。cur = 调用前的开关状态
 function Dissolve.set_material(mesh, j, want, cur)
+    if Dissolve.preview then Dissolve.preview.interrupt(mesh, j) end
     local key = tostring(mesh) .. "_" .. tostring(j)
     if driven[key] then
         -- 血量驱动放手了:先恢复 mdf2 的值,再按常规开关
@@ -172,6 +175,7 @@ end
 -- 停掉这个 mesh 上所有溶解(定时过渡和血量驱动),变量恢复成 mdf2 的值。
 -- 定位预览用:预览要的是"只显示这一个材质"的瞬间结果,不能被溶解动画拉扯。
 function Dissolve.reset_mesh(mesh)
+    if Dissolve.preview then Dissolve.preview.interrupt(mesh) end
     Effects.reset_mesh(mesh)
     local prefix = tostring(mesh) .. "_"
     for key, a in pairs(mat_anims) do
@@ -239,6 +243,7 @@ end
 -- 血量驱动一个在两种外观里开关不同的材质。with_on = 在"终点外观"里的开关,p = 平滑后的进度。
 -- 正在跑的定时过渡由它接管。
 function Dissolve.drive_material(mesh, j, with_on, p, cur)
+    if Dissolve.preview then Dissolve.preview.interrupt(mesh, j) end
     local key = tostring(mesh) .. "_" .. tostring(j)
     local a = mat_anims[key]
     mat_anims[key] = nil

@@ -1,5 +1,5 @@
 -- 溶解页(对应 web/src/re4/Re4Dissolve.vue):手动切换时的过渡、溶解预设库(默认预设、编辑 / 新建 / 改名 / 删除、
--- 形状与光边)、其他 mod 的效果。全是全局设置,不需要当前角色。光边颜色在这里用 R / G / B 三个数值框(不做取色器)。
+-- 形状与光边)、其他 mod 的效果。手动预览只影响当前角色。光边颜色在这里用 R / G / B 三个数值框(不做取色器)。
 -- 条件状态 / 整套造型 / 状态组里引用溶解预设只在 REFF 页面里做(同调色方案,独立面板不做引用)。
 local T = require("ArmorVariantManager_Core.Games.RE4.Panel.Theme")
 local D = require("ArmorVariantManager_Core.Games.RE4.Panel.Draw")
@@ -21,6 +21,64 @@ local EDGE_TEXT = { color = { "edgeColor", "edgeColorHint" }, width = { "edgeWid
     intensity = { "edgeIntensity", "edgeIntensityHint" }, border = { "edgeBorder", "edgeBorderHint" },
     noise_weight = { "edgeNoiseWeight", "edgeNoiseWeightHint" }, cell_size = { "edgeCellSize", "edgeCellSizeHint" },
     flow = { "edgeFlow", "edgeFlowHint" } }
+
+function Page.leave(ctx, st)
+    if st.manual and st.manual.sent then
+        ctx.act({ kind = "dissolve-preview", owner = "panel", percent = 0 })
+    end
+    st.manual = nil
+end
+
+local function manual_preview(ctx, st, x, y, w)
+    local snap, t = ctx.snap, ctx.t
+    if st.manual and st.manual.character ~= snap.character then Page.leave(ctx, st) end
+    if snap.configVersion ~= 3 or not snap.character then return y end
+    local m = st.manual or { character = snap.character, selected = {}, percent = 0 }
+    st.manual = m
+    W.h2(t("disPreview"), x, y)
+    y = y + 26
+    y = y + W.note(t("disPreviewHint"), x, y, w) + 6
+    local visible, keys = {}, {}
+    for _, row in ipairs(snap.look or {}) do
+        if row.on and row.kind ~= "group" then visible[row.slot .. "/" .. row.material] = true end
+    end
+    local clicked = W.button((m.open and "− " or "+ ") .. t("disPick"), x, y, nil, 26)
+    if clicked then m.open = not m.open end
+    y = y + 32
+    for _, slot in ipairs(snap.slots or {}) do
+        local flow
+        for _, mat in ipairs(slot.materials or {}) do
+            local key = slot.id .. "/" .. mat.name
+            if visible[key] then
+                if m.open then
+                    if not flow then
+                        flow = W.flow(x, y, w, 14, 24)
+                        flow:text(slot.label, C.muted, W.small())
+                    end
+                    local label = mat.name .. (mat.note and (" " .. mat.note) or "")
+                    local changed, on = flow:checkbox(label, m.selected[key] == true, { font = W.small() })
+                    if changed then m.selected[key] = on end
+                end
+                if m.selected[key] then keys[#keys + 1] = key end
+            else m.selected[key] = nil end
+        end
+        if flow then y = y + flow:height() + 6 end
+    end
+    local sx = x + D.text_mid(t("disProgress") .. " (" .. #keys .. ")", x, y, 26, C.text, W.body()) + 14
+    local reset = W.button(t("disRestore"), x + w - 105, y, 105, 26, { disabled = m.percent == 0 })
+    local _, v = W.slider("dis_progress", sx, y, x + w - sx - 120, 26, m.percent, 0, 100,
+        { disabled = #keys == 0, step = 1, fmt = "%.0f%%" })
+    m.percent = (reset or #keys == 0) and 0 or v
+    local sig = table.concat(keys, "\0")
+    if (m.sent or m.percent > 0) and (m.sent ~= m.percent or sig ~= m.sig or m.preset ~= st.dis_edit
+        or os.clock() >= m.next_send) then
+        local ok = ctx.act({ kind = "dissolve-preview", owner = "panel", keys = keys, percent = m.percent, preset = st.dis_edit })
+        if not ok then m.percent = 0 end
+        m.sent = m.percent > 0 and m.percent or nil
+        m.sig, m.preset, m.next_send = sig, st.dis_edit, os.clock() + 0.8
+    end
+    return y + 44
+end
 
 function Page.draw(ctx, x, y, w)
     local snap, t, st = ctx.snap, ctx.t, ctx.state
@@ -70,6 +128,7 @@ function Page.draw(ctx, x, y, w)
             st.dis_edit = current and current.name or nil
         end
 
+        cy = manual_preview(ctx, st, x, cy, w)
         W.h2(t("dissolvePresets"), x, cy)
         cy = cy + 26
         cy = cy + W.note(t("dissolvePresetsLead"), x, cy, w) + 6

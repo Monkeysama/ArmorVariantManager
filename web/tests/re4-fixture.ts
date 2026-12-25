@@ -342,6 +342,7 @@ export function installRe4Fixture() {
       effectMode = a.effect; return;
     }
     // 溶解预设库(全局,不需要当前角色)
+    if (a.kind === 'dissolve-preview') return;
     if (a.kind === 'dissolve-preset-new') {
       const name = a.name.trim();
       if (!name || name === 'random' || disList.some(p => p.name === name)) fail('已有同名预设');

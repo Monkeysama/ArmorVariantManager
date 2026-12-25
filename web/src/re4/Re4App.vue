@@ -157,7 +157,7 @@ watch(() => snapshot.value?.notice, value => { if (value) notice.value = value; 
                 <Re4States v-else-if="tab === 'states'" :key="'states-' + snapshot.character" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
                 <Re4Palette v-else-if="tab === 'palette'" :key="'palette-' + snapshot.character" :snapshot="snapshot" :busy="busy" :perform="perform" :live-write="liveWrite" :t="t" />
                 <Re4Presets v-else-if="tab === 'presets'" :key="'presets-' + snapshot.character" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
-                <Re4Dissolve v-else-if="tab === 'dissolve'" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
+                <Re4Dissolve v-else-if="tab === 'dissolve'" :key="'dissolve-' + snapshot.character" :live-write="liveWrite" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
                 <Re4Misc v-else :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" :documentation="documentation"
                   :documentation-loading="documentationLoading" :documentation-error="documentationError" @retry-documentation="retryDocumentation" />
               </KeepAlive>

@@ -105,10 +105,11 @@ function Reff.new(deps)
     end
 
     -- 全身预览拍谁:网页选中的那一组的代表模型;没选过或已离场时退回主控(同 current,但不读配置)
-    function controller.preview_target()
+    function controller.preview_target(expected)
         local groups, order = deps.groups(deps.targets())
         if #order == 0 then return nil end
         local group = deps.pick_group(groups, order, selected)
+        if expected and (not group or group.gid ~= expected) then return nil end
         return group and group.rep or nil
     end
 
@@ -842,7 +843,28 @@ function Reff.new(deps)
 
     function controller.action(p)
         p = type(p) == "table" and p or {}
+        if p.kind == "dissolve-preview" then
+            local preview = Dissolve.preview
+            if not preview or (p.owner ~= "web" and p.owner ~= "panel") then error(T("reff_action_rejected")) end
+            if not (tonumber(p.percent) and tonumber(p.percent) > 0) then
+                preview.stop(p.owner)
+            else
+                local target = p.character and controller.preview_target(p.character)
+                if not target then error(T("reff_character_changed")) end
+                if not deps.features_on() or deps.get_preview() or type(p.keys) ~= "table" then error(T("reff_action_rejected")) end
+                local keys = {}
+                for _, key in ipairs(p.keys) do
+                    if type(key) ~= "string" then error(T("reff_action_rejected")) end
+                    keys[#keys + 1] = #key .. ":" .. key
+                end
+                p.selection = table.concat(keys)
+                local ok, err = pcall(preview.set, target, p, deps.visible_slots)
+                if not ok then preview.stop(p.owner); error(err) end
+            end
+            return { live = true }
+        end
         if p.kind == "character" then
+            if Dissolve.preview then Dissolve.preview.stop() end
             selected = p.id
             deps.set_solo(nil)
             palette_sel = {}    -- 选中的材质键是按角色的
@@ -876,6 +898,7 @@ function Reff.new(deps)
             if type(g.dissolve_presets) ~= "table" then g.dissolve_presets = DissolveStyles.clean_presets({}, nil) end
             if not dissolve_ops[p.kind](g.dissolve_presets) then error(T("reff_action_rejected")) end
             deps.save_global_settings()
+            if Dissolve.preview then Dissolve.preview.refresh() end
             return controller.snapshot()
         end
         if p.kind == "effect-select" then

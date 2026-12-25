@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import Re4Num from './Re4Num.vue';
-import { computed, reactive, shallowRef, watch } from 'vue';
+import { computed, reactive, shallowRef, watch, ref, onBeforeUnmount, onDeactivated, onMounted } from 'vue';
 import { ElButton, ElColorPicker, ElDialog, ElInput, ElOption, ElSelect, ElSwitch } from '@reff/ui';
 import type { Re4Key, Re4Translate } from './i18n';
-import type { Re4DissolveEdge, Re4DissolvePreset, Re4EffectLabel, Re4EffectProvider, Re4Perform, Re4Snapshot } from './types';
+import type { Re4DissolveEdge, Re4DissolvePreset, Re4EffectLabel, Re4EffectProvider, Re4Perform, Re4LiveWrite, Re4Snapshot } from './types';
 
 // 溶解:手动切换时的过渡(全局)、溶解预设库(全局:形状 + 光边覆盖;条件状态 / 整套造型预设 / 状态组选项按名字引用)、
 // 其他 mod 注册的效果提供者。和调色页一样:上面选要编辑的预设、新建 / 改名 / 删除,下面编辑它。
-const props = defineProps<{ snapshot: Re4Snapshot; busy: boolean; perform: Re4Perform; t: Re4Translate }>();
+const props = defineProps<{ snapshot: Re4Snapshot; busy: boolean; perform: Re4Perform; liveWrite: Re4LiveWrite; t: Re4Translate }>();
 const nfOff = computed(() => props.snapshot.settings.newFeatures === false);   // 新版特性关闭:相关界面灰掉、不可改
 
 const BUILTIN = 'avm.builtin';
@@ -108,6 +108,55 @@ function setColor(key: string, value: string | null, live = false) {
   if (live) timers.set(ck, setTimeout(() => void commitColor(ck, preset, key, rgb), 250));
   else void commitColor(ck, preset, key, rgb);
 }
+// 只发送当前角色勾选的槽位/材质。拖动时合并尚未发出的值，确保恢复指令最后执行。
+const selected = ref<string[]>([]);
+const percent = ref(0);
+const failed = ref(false);
+const choices = computed(() => {
+  const visible = new Set((props.snapshot.look ?? []).filter(m => m.on && m.kind !== 'group').map(m => m.slot + '/' + m.material));
+  return (props.snapshot.slots ?? []).map(slot => ({
+    slot, materials: slot.materials.filter(m => visible.has(slot.id + '/' + m.name)),
+  })).filter(g => g.materials.length);
+});
+let sending = false, pending = false, active = false;
+async function syncPreview() {
+  pending = true;
+  if (sending) return;
+  sending = true;
+  while (pending) {
+    pending = false;
+    const value = selected.value.length && !nfOff.value ? percent.value : 0;
+    if (!value && !active) continue;
+    active = value > 0;
+    failed.value = !await props.liveWrite({ kind: 'dissolve-preview', character: props.snapshot.character,
+      owner: 'web', keys: [...selected.value], percent: value, preset: editing.value });
+  }
+  sending = false;
+}
+function restore() { percent.value = 0; void syncPreview(); }
+function leave() { selected.value = []; restore(); }
+function hidden() { if (document.hidden) leave(); }
+watch(choices, groups => {
+  const valid = new Set(groups.flatMap(g => g.materials.map(m => g.slot.id + '/' + m.name)));
+  if (selected.value.some(k => !valid.has(k))) selected.value = selected.value.filter(k => valid.has(k));
+});
+watch([selected, percent, editing, nfOff], () => {
+  if (!selected.value.length || nfOff.value) percent.value = 0;
+  void syncPreview();
+});
+let timer: number;
+onMounted(() => {
+  timer = window.setInterval(() => { if (active) void syncPreview(); }, 800);
+  document.addEventListener('visibilitychange', hidden);
+  window.addEventListener('pagehide', leave);
+});
+onDeactivated(leave);
+onBeforeUnmount(() => {
+  window.clearInterval(timer);
+  document.removeEventListener('visibilitychange', hidden);
+  window.removeEventListener('pagehide', leave);
+  leave();
+});
 </script>
 
 <template>
@@ -123,6 +172,32 @@ function setColor(key: string, value: string | null, live = false) {
           @change="v => v !== undefined && setting('ui_dissolve_time', v)" />
         <span class="re4-muted re4-small">{{ t('seconds') }}</span>
       </div>
+    </section>
+
+    <section v-if="lib && snapshot.character && snapshot.configVersion === 3" class="re4-panel re4-panel-body">
+      <div class="re4-panel-title">{{ t('disPreview') }} <span class="re4-muted re4-small">{{ editing }}</span></div>
+      <p class="re4-lead">{{ t('disPreviewHint') }}</p>
+      <details class="dis-pick">
+        <summary>{{ t('disPick') }} ({{ selected.length }})</summary>
+        <div class="dis-list">
+          <div v-for="{ slot, materials } in choices" :key="slot.id">
+            <strong>{{ slot.label }}</strong>
+            <div class="dis-options">
+              <label v-for="m in materials" :key="m.name">
+                <input v-model="selected" type="checkbox" :value="slot.id + '/' + m.name" />
+                {{ m.name }} {{ m.note }}
+              </label>
+            </div>
+          </div>
+        </div>
+      </details>
+      <div class="re4-row dis-progress">
+        <label for="dis-progress">{{ t('disProgress') }}</label>
+        <input id="dis-progress" v-model.number="percent" type="range" min="0" max="100" :disabled="!selected.length" />
+        <output>{{ percent }}%</output>
+        <ElButton size="small" :disabled="!percent" @click="restore">{{ t('disRestore') }}</ElButton>
+      </div>
+      <div v-if="failed" role="alert">{{ t('disFailed') }}</div>
     </section>
 
     <section v-if="lib" class="re4-panel re4-panel-body re4-dis-presets">
@@ -221,6 +296,13 @@ function setColor(key: string, value: string | null, live = false) {
 </template>
 
 <style scoped>
+.dis-pick { margin: 8px 0 12px; }
+.dis-pick summary, .dis-options label { cursor: pointer; }
+.dis-list { max-height: 14em; overflow: auto; padding-top: 8px; }
+.dis-options { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0 10px; overflow-wrap: anywhere; }
+.dis-options input, .dis-progress input { accent-color: var(--el-color-primary); }
+.dis-progress input { flex: 1; min-width: 50px; }
+.dis-progress output { min-width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
 .re4-dis-presets .re4-row { flex-wrap: wrap; gap: 6px; align-items: center; }
 .re4-dis-presets .el-button + .el-button { margin-left: 0; }
 .re4-dis-opttag { margin-left: 6px; }
