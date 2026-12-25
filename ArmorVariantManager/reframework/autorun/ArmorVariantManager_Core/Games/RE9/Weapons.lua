@@ -24,7 +24,7 @@ function Weapons.apply(items, mode, global)
             local stored = ok and type(joint) == "string" and
                 (joint:find("HipWep", 1, true) or joint:find("_Prop_Hip", 1, true)
                     or joint:find("BackWep", 1, true))
-            if all or stored then
+            if all or item.always_stowed or stored then
                 for _, part in ipairs(item.parts) do
                     local success, changed = pcall(toggle, part, false)
                     if not success then failure = changed

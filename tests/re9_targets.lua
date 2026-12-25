@@ -106,6 +106,23 @@ assert(#out == 2 and out[1].label == "Grace" and out[2].is_partner)
 assert(out[2].config_key == "Leon_ch0100_40_00" and not out[2].context)
 local items = out[1].weapons
 assert(#items == 3 and not out[2].weapons)
+-- 里昂腋下的安魂是背带上的独立模型，手持实体留在右手挂点。
+local grip, stored = gear("arm0400Grip", "", true)
+local harness, vest = gear("43", "", true, grip)
+local requiem, held = gear("arm0400", "R_Wep", true)
+local leonPlayer = go("cp_A000", (part("40", "ch0100_40_00")), harness, requiem)
+cm.getPlayerContextRefFast.get_GameObject = leonPlayer
+local leonWeapons = step()[1].weapons
+weapons.apply(leonWeapons, nil, true)
+assert(not stored.get_Enabled and held.get_Enabled and vest.get_Enabled)
+weapons.apply(leonWeapons, nil, false)
+assert(stored.get_Enabled)
+weapons.apply(leonWeapons, "stowed", false)
+assert(not stored.get_Enabled and held.get_Enabled)
+weapons.apply(nil)
+assert(stored.get_Enabled)
+cm.getPlayerContextRefFast.get_GameObject = player
+out = step()
 weapons.apply(items, nil, true)
 assert(not long.get_Enabled and not optic.get_Enabled and not cmsh.get_Enabled)
 assert(not melee.get_Enabled and pistol.get_Enabled)

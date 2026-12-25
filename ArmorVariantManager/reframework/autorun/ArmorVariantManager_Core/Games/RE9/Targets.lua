@@ -34,14 +34,17 @@ local function scan(root, seen, registrations, weapons)
     local source, by_slot, shadow_by_parent = {}, {}, {}
     local visits = 0
     mesh_type = mesh_type or sdk.typeof("via.render.Mesh")
-    local function visit(transform, parent, depth, weapon)
+    local function visit(transform, parent, depth, weapon, on_harness)
         if not transform or depth > 12 or visits >= 1800 then return end
         visits = visits + 1
         local go = transform:call("get_GameObject")
         if not go or not go:call("get_Valid") then return end
         local mesh = go:call("getComponent(System.Type)", mesh_type)
-        if depth == 1 and weapons and go:call("get_Name"):match("^arm%d%d%d%d$") then
-            weapon = {transform = transform, parts = {}}
+        local name = weapons and (depth == 1 or on_harness) and go:call("get_Name")
+        -- 里昂背带 43 下的安魂是独立收纳模型，没有挂点，也不随手持 arm0400 移动。
+        local grip = on_harness and name == "arm0400Grip"
+        if grip or (depth == 1 and name and name:match("^arm%d%d%d%d$")) then
+            weapon = {transform = transform, parts = {}, always_stowed = grip}
             weapons[#weapons + 1] = weapon
         end
         if weapon and mesh then
@@ -63,7 +66,7 @@ local function scan(root, seen, registrations, weapons)
         end
         local child = transform:call("get_Child")
         while child and visits < 1800 and depth < 12 do
-            visit(child, go:get_address(), depth + 1, weapon)
+            visit(child, go:get_address(), depth + 1, weapon, depth == 1 and name == "43")
             child = child:call("get_Next")
         end
     end
