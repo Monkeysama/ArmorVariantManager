@@ -223,6 +223,31 @@ local function fake_mesh(mats)
     return m
 end
 local function var(mesh, j, name) for _, x in ipairs(mesh.mats[j + 1].vars) do if x.name == name then return x.v end end end
+-- REFramework 的旧 Lua 绑定按数值子类型传参。破损开关来自 JSON 整数，而调色值一般已经是浮点数。
+do
+    local Effects = require("ArmorVariantManager_Core.Games.RE4.EffectSettings")
+    local g = { hit_record_enabled = true }
+    Effects.load(g)
+    local coat = fake_mesh({
+        { name = "Jacket", vars = { { name = "Cloth_ON", t = F, v = 0.0 } } },
+        { name = "Belt", vars = { { name = "Cloth_ON", t = F, v = 0.0 } } },
+    })
+    local utils = { slots = function() return {"body"} end, get_mesh = function() return coat end,
+        get_material_names = function() return {"Jacket", "Belt"} end }
+    local scope, st = { ["body/Jacket"] = true }, {}
+    local pal = { body = { Belt = { Cloth_ON = 1.0 } } }
+    for _, n in ipairs({1, 0, 1}) do
+        assert(Effects.edit(g, {op="field", key="Cloth_ON", value=n}))
+        local merged = Effects.overlay(g, scope, {}, utils, pal)
+        Palette.apply_mesh(coat, merged.body, st)
+        local v = var(coat, 0, "Cloth_ON")
+        assert(v == n and math.type(v) == "float", "setMaterialFloat needs a Lua float for Cloth_ON")
+        assert(var(coat, 1, "Cloth_ON") == 1.0)
+    end
+    Palette.apply_mesh(coat, pal.body, st)
+    assert(var(coat, 0, "Cloth_ON") == 0.0)
+end
+
 local mesh = fake_mesh({
     { name = "Skin", vars = { { name = "BaseColor", t = F4, v = { 1, 1, 1, 1 } }, { name = "Metallic", t = F, v = 0.2 },
                               { name = "Dissolve_Flag", t = F4, v = { 1, 0, 0, 0 } } } },

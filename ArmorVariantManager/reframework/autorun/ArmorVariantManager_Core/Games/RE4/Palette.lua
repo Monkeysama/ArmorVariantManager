@@ -518,7 +518,8 @@ end
 local function write_value(mesh, j, var, value)
     revision = revision + 1
     if var.t == Palette.TYPE_FLOAT then
-        mesh:call("setMaterialFloat", j, var.k, value)
+        -- 旧版 REFramework 按 Lua 数值子类型传参，JSON 开关的整数 1 必须作为 1.0 传给 Single。
+        mesh:call("setMaterialFloat", j, var.k, value + 0.0)
     else
         mesh:call("setMaterialFloat4", j, var.k, Vector4f.new(value[1], value[2], value[3], value[4]))
     end
