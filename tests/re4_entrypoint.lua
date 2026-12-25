@@ -305,6 +305,8 @@ assert(act({kind = "setting", id = "hit_record_size", value = 90}).settings.hitD
 assert(act({kind = "setting", id = "hit_record_strength", value = 2.5}).settings.hitDamage.strength == 2.5)
 assert(act({kind = "setting", id = "hit_record_recovery", value = 0}).settings.hitDamage.recovery == 0)
 assert(files[GLOBAL_PATH].hit_record_recovery == 0 and files[GLOBAL_PATH].hit_record_strength == 2.5)
+assert(not pcall(act, {kind = "hit-record-clear", character = "Leon"}), "clear requires a bound mesh")
+assert(not pcall(act, {kind = "hit-record-clear", character = "Ada"}), "clear rejects a stale target")
 assert(not pcall(act, {kind = "hit-record-test", character = "Leon", part = "chest"}), "no bound mesh")
 assert(act({kind = "setting", id = "hit_record_enabled", value = false}).settings.hitRecordEnabled == false)
 assert(files[GLOBAL_PATH].hit_record_enabled == false)

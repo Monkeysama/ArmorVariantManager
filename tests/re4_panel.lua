@@ -166,7 +166,7 @@ for _, k in ipairs({ "character", "setting", "migrate", "manual", "auto", "armor
     "state-base", "state-target", "state-target-group", "state-target-remove", "condition-add", "condition-set", "condition-delete",
     "preset-apply", "preset-save", "preset-update", "preset-blank", "preset-rename", "preset-delete", "preset-dismiss", "autosave-restore",
     "autosave-promote", "restore", "effect-select", "dissolve-edge", "dissolve-default", "dissolve-preset-new", "dissolve-preset-rename",
-    "hit-record-test", "dissolve-preview", "dissolve-motion", "dissolve-preset-delete", "dissolve-scan", "dissolve-preset-shape" }) do KNOWN[k] = true end
+    "hit-record-test", "hit-record-clear", "dissolve-preview", "dissolve-motion", "dissolve-preset-delete", "dissolve-scan", "dissolve-preset-shape" }) do KNOWN[k] = true end
 -- 全局设置类的操作:不带当前角色
 local GLOBAL = { ["dissolve-scan"] = true, character = true, setting = true, ["effect-select"] = true, ["dissolve-edge"] = true, ["dissolve-default"] = true,
     ["dissolve-preset-new"] = true, ["dissolve-preset-rename"] = true, ["dissolve-preset-delete"] = true, ["dissolve-preset-shape"] = true }

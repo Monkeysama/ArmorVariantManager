@@ -196,7 +196,14 @@ function Damage.new(utils, settings, report)
             local go = mesh:call("get_GameObject")
             if settings.hit_record_recovery ~= 1 then
                 local op = component(go, "via.render.RenderTargetOperator")
-                if op then live_ops[op] = true end
+                -- recoverScar 临时将 G 运算改为 2，操作数为 0。正常更新时 IsOperatorSaved 也可为真。
+                if state.clearing and (not valid(state.clearing) or not state.clearing:get_field("IsRecovery")
+                    and (not op or op:call("getOperatorG", 0) ~= 2)) then
+                    state.clearing = nil
+                end
+                if op and not state.clearing then live_ops[op] = true end
+            else
+                state.clearing = nil
             end
             if settings.hit_record_size ~= 1 then
                 local controller = component(go, CONTROLLER)
@@ -227,13 +234,47 @@ function Damage.new(utils, settings, report)
         return { scaled = draw_count, error = hook_error }
     end
 
-    function api.test(target, key)
-        local part = parts[key]
-        if not part or not settings.hit_record_enabled or not target or not target.id:match("^player:") then return false end
+    local function active_mesh(target)
+        if not settings.hit_record_enabled or not target or not target.id:match("^player:") then return end
         local source = target.source
         local armor = type(source) ~= "table" and source:call("get_IsActiveArmorMeash")
         local mesh = utils.get_mesh(source, armor and "armor" or "body")
-        if not mesh or not meshes[mesh] or not valid(mesh) then return false end
+        if mesh and meshes[mesh] and valid(mesh) then return mesh end
+    end
+
+    function api.clear(target)
+        local mesh = active_mesh(target)
+        if not mesh then return false end
+        local go = mesh:call("get_GameObject")
+        local controller = component(go, CONTROLLER)
+        if not valid(controller) or not controller:call("get_Enabled") or controller:get_field("IsStopFromParent")
+            or controller:get_field("IsRecovery") then return false, "unavailable" end
+        -- 原生 recoverScar 用 Storages 逐一保存 Operators，随后清 G 通道。
+        -- clearStamp 会清整张记录图，连血迹一起擦掉。
+        local ops, saved = controller:get_field("Operators"), controller:get_field("Storages")
+        if not ops or not saved or ops:get_size() == 0 or saved:get_size() < ops:get_size() then
+            return false, "unavailable"
+        end
+        for i = 0, ops:get_size() - 1 do
+            if not valid(ops:get_element(i)) or not saved:get_element(i) then return false, "unavailable" end
+        end
+        -- 让游戏保存未加倍率的速度，避免在“不恢复”下清理后把 0 当成新的基准。
+        for i = 0, ops:get_size() - 1 do
+            local op = ops:get_element(i)
+            if operators[op] then
+                recovery(op, operators[op], 1)
+                operators[op] = nil
+            end
+        end
+        controller:call("recoverScar")
+        meshes[mesh].clearing = controller
+        return true
+    end
+
+    function api.test(target, key)
+        local part = parts[key]
+        local mesh = part and active_mesh(target)
+        if not mesh then return false end
         -- 测试直接按当前倍率给定尺寸，避开上次受击的随机值和重复缩放。
         local controller, pos, dir = test_projection(mesh, part)
         local scale = settings.hit_record_size

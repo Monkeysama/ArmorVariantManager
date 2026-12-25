@@ -48,10 +48,14 @@ const setDamage = async (key: DamageField, value: number) => {
 };
 const hitParts = { chest: 'hitChest', back: 'hitBack', belly: 'hitBelly', left: 'hitLeft', right: 'hitRight' } as const;
 const part = ref<keyof typeof hitParts>('chest');
-const sent = ref(false);
-watch([part, () => props.snapshot.character, damageOff], () => { sent.value = false; });
-async function testHole() {
-  sent.value = await props.perform({ kind: 'hit-record-test', character: props.snapshot.character, part: part.value });
+const hitMessage = ref<'hitSent' | 'hitCleared'>();
+watch([part, () => props.snapshot.character, damageOff], () => { hitMessage.value = undefined; });
+async function hitAction(clear: boolean) {
+  hitMessage.value = undefined;
+  const character = props.snapshot.character;
+  const ok = await props.perform(clear ? { kind: 'hit-record-clear', character }
+    : { kind: 'hit-record-test', character, part: part.value });
+  if (ok && character === props.snapshot.character) hitMessage.value = clear ? 'hitCleared' : 'hitSent';
 }
 
 // ---------------------------------------------------------------- 选要编辑的预设
@@ -270,8 +274,9 @@ onBeforeUnmount(() => {
           <ElSelect v-model="part" size="small" :aria-label="t('hitPart')" style="width: 10em">
             <ElOption v-for="(label, id) in hitParts" :key="id" :value="id" :label="t(label)" />
           </ElSelect>
-          <ElButton size="small" type="primary" :disabled="busy || !snapshot.character" @click="testHole">{{ t('hitTest') }}</ElButton>
-          <span v-if="sent" role="status" class="re4-small">{{ t('hitSent') }}</span>
+          <ElButton size="small" type="primary" :disabled="busy || !snapshot.character" @click="hitAction(false)">{{ t('hitTest') }}</ElButton>
+          <ElButton size="small" :disabled="busy || !snapshot.character" @click="hitAction(true)">{{ t('hitClear') }}</ElButton>
+          <span v-if="hitMessage" role="status" class="re4-small">{{ t(hitMessage) }}</span>
           <span v-if="damage.size !== 1" class="re4-muted re4-small">{{ t('hitCount') }} {{ damage.status.scaled }}</span>
         </div>
         <p class="re4-lead">{{ t('hitTestHint') }}</p>

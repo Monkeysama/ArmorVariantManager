@@ -183,6 +183,7 @@ export interface Re4Snapshot {
 export type Re4ConditionInput = { type: string; op?: Re4Op; value: number | string | boolean };
 type C = { character: string };
 export type Re4Action =
+  | C & { kind: 'hit-record-clear' }
   | C & { kind: 'hit-record-test'; part: 'chest' | 'back' | 'belly' | 'left' | 'right' }
   | C & { kind: 'dissolve-preview'; play?: boolean; owner: 'web'; keys: string[]; percent: number; preset: string }
   | { kind: 'character'; id: string }

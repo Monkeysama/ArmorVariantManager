@@ -860,10 +860,18 @@ function Reff.new(deps)
 
     function controller.action(p)
         p = type(p) == "table" and p or {}
-        if p.kind == "hit-record-test" then
+        if p.kind == "hit-record-test" or p.kind == "hit-record-clear" then
             local cur = current()
             if not deps.hit_record or not cur or cur.group.gid ~= p.character then error(T("reff_action_rejected")) end
-            if not deps.hit_record.damage.test(cur.target, p.part) then
+            local damage = deps.hit_record.damage
+            local ok, reason
+            if p.kind == "hit-record-clear" then ok, reason = damage.clear(cur.target)
+            else ok = damage.test(cur.target, p.part) end
+            if reason == "unavailable" then
+                error(language() == "zh" and "受击记录尚未准备好或正在恢复，请稍后重试。"
+                    or "Hit record unavailable or already recovering. Try again shortly.")
+            end
+            if not ok then
                 error(language() == "zh" and "当前玩家的衣物未接入受击记录，请检查 Cloth_ON、LIL_HitRate 和接图开关。"
                     or "No hit record on the active player mesh. Check Cloth_ON, LIL_HitRate and auto-binding.")
             end

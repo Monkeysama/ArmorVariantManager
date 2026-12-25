@@ -349,6 +349,7 @@ export function installRe4Fixture() {
       effectMode = a.effect; return;
     }
     // 溶解预设库(全局,不需要当前角色)
+    if (a.kind === 'hit-record-clear' && settings.hitDamage && settings.hitRecordEnabled) return;
     if (a.kind === 'hit-record-test' && settings.hitDamage) {
       if (settings.hitDamage.size !== 1) settings.hitDamage.status.scaled++;
       return;

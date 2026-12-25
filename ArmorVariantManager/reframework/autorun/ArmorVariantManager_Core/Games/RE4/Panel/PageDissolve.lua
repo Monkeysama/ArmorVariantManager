@@ -270,14 +270,24 @@ local function hit_settings(ctx, st, x, y, w)
     y = y + W.note(t("hitInfo"), x, y, w) + 6
     local changed, i = W.select("hit_part", x, y, 138, 26,
         { t("hitChest"), t("hitBack"), t("hitBelly"), t("hitLeft"), t("hitRight") }, st.hit_part or 1)
-    if changed then st.hit_part = i end
-    if W.button(t("hitTest"), x + 146, y, 112, 26, { disabled = not snap.character or snap.character == "" }) then
+    if changed then st.hit_part, st.hit_sent = i, nil end
+    local disabled = not snap.character or snap.character == ""
+    if W.button(t("hitTest"), x + 146, y, 112, 26, { disabled = disabled }) then
         local part = ({ "chest", "back", "belly", "left", "right" })[st.hit_part or 1]
-        if ctx.act({ kind = "hit-record-test", part = part }) then st.hit_sent = os.clock() + 2 end
+        st.hit_sent = ctx.act({ kind = "hit-record-test", part = part }) and os.clock() + 2
+        st.hit_message = "hitSent"
     end
-    local msg = os.clock() < (st.hit_sent or 0) and t("hitSent") .. "   " or ""
+    if W.button(t("hitClear"), x + 266, y, 122, 26, { disabled = disabled }) then
+        st.hit_sent = ctx.act({ kind = "hit-record-clear" }) and os.clock() + 2
+        st.hit_message = "hitCleared"
+    end
+    local msg = os.clock() < (st.hit_sent or 0) and t(st.hit_message) .. "   " or ""
     if s.size ~= 1 then msg = msg .. t("hitCount") .. " " .. s.status.scaled end
-    D.text_mid(msg, x + 270, y, 26, C.muted, W.small(), w - 270)
+    if msg ~= "" then
+        local left = 398
+        if w < 680 then y, left = y + 28, 0 end
+        D.text_mid(msg, x + left, y, 26, C.muted, W.small(), w - left)
+    end
     y = y + 30
     if s.status.error and s.size ~= 1 then y = y + W.note(t("hitError") .. " · " .. s.status.error, x, y, w) + 4 end
     return y + W.note(t("hitTestHint"), x, y, w) + 14

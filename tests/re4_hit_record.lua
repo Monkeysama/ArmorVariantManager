@@ -142,19 +142,29 @@ sdk.to_valuetype = function(box, ty)
     assert(ty == "via.OBB")
     return { get_field = function(self) return self.extent or box.extent end, set_field = function(self,k,v) self[k]=v end, get_address=ref }
 end
-local dose, count = -0.003, 0
+local dose, count, operator = -0.003, 0, 1
 refs["via.render.RenderTargetOperator"] = {call=function(_,name,i,v)
     if name=="get_Valid" then return true end
     if name=="getOperandGCount" then return 1 end
+    if name=="getOperatorG" then return operator end
     if name=="getOperandG" then return dose end
     assert(name=="setOperandG" and i==0)
     dose = v
 end}
 local old = vec(0.02,0.04,0.02)
-local ctrl = {size=old, get_address=function() return 1234 end, get_field=function(self) return self.size end,
+local ctrl = {size=old, get_address=function() return 1234 end, get_field=function(self, key)
+        if key == "StampObbSize" then return self.size end
+        return self[key]
+    end,
     set_field=function(self,key,v) assert(key=="StampObbSize"); self.size=v end}
 function ctrl:call(name,kind,pos,dir,layer,angle,direct)
-    if name=="get_Enabled" then return true end
+    if name=="get_Enabled" or name=="get_Valid" then return true end
+    if name=="recoverScar" then
+        assert(dose == -0.003 and not self.IsRecovery)
+        self.IsRecovery, self.IsOperatorSaved, dose, operator = true, true, 0, 2
+        self.cleared = (self.cleared or 0) + 1
+        return
+    end
     assert(name == paint, name)
     assert(kind==1 and layer==31 and angle==0 and direct)
     -- Lua 发出的测试也可能经过 hook，倍率只能用一次。
@@ -199,6 +209,24 @@ assert(#errors==0,errors[1])
 assert(gain.y==2.25 and gain.z==0.2 and dose==0)
 live.tick(targets,true,true)
 assert(gain.y==2.25 and dose==0)
+local function array(entry)
+    return {get_size=function() return 1 end, get_element=function(_, i) assert(i==0); return entry end}
+end
+assert(not damage.clear(targets[2]) and not damage.clear(targets[1]), "puppets and unready controllers")
+ctrl.Operators = array(refs["via.render.RenderTargetOperator"])
+ctrl.Storages = array({})
+ctrl.IsStopFromParent = true
+assert(not damage.clear(targets[1]) and not ctrl.cleared)
+ctrl.IsStopFromParent = false
+assert(damage.clear(targets[1]) and ctrl.cleared==1 and not damage.clear(targets[1]))
+live.tick(targets,true,true)
+assert(dose==0 and cfg.hit_record_recovery==0 and gain.y==2.25 and coat.textures[1].path=="live.rtex")
+ctrl.IsRecovery = false
+live.tick(targets,true,true)
+assert(dose==0, "wait until recovery operation is restored")
+dose, operator = -0.003, 1
+live.tick(targets,true,true)
+assert(dose==0, "keep no recovery after manual clear")
 cfg.hit_record_recovery=0.5
 live.tick(targets,true,true)
 assert(dose==-0.0015)
@@ -253,6 +281,7 @@ gain=vec(0.7,0.5,0,1)
 damage.on_palette_write(coat,0,"Rec_RTTChannelControl",{0.7,0.5,0,1})
 assert(gain.y==1.5 and gain.x==0.7)
 live.tick(targets,false)
+assert(not damage.clear(targets[1]) and ctrl.cleared==1)
 assert(gain.y==0.5 and dose==-0.003 and not damage.test(targets[1],"left"))
 scar()
 assert(ctrl.size==latest and damage.status().scaled==9 and #errors==0,errors[1])
