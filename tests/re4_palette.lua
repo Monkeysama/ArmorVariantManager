@@ -62,6 +62,8 @@ do
     m, ad = Palette.match(profiles, depth)
     assert(#ad == 3 and m.id == "liltoon_v2")
     local damage = by_id.liltoon_v2_cloth_damage.groups[1].params
+    assert(damage[1].param == "Cloth_ON" and damage[1].label.zh == "受击破洞")
+    assert(Builtin.params.Cloth_ON[1].label.zh == "受击破洞")
     assert(#damage == 6 and damage[6].component == "y" and Palette.entry_usable(damage[6], depth))
     m = Palette.match(profiles, liltoon)
     assert(m.id == "re4_liltoon", "v1 lilToon still uses the v1 profile")
@@ -74,6 +76,38 @@ do
     end
     assert(names.LIL_RecordLit and names.LIL_MatCapZRotCancel and names.LIL_UseShadow1Tex, "v2-only parameters are mapped")
 end
+-- 受击痕迹不依赖受击破洞。颜色编辑只占 RGB，w 单独控制亮度或宽度。
+do
+    local has = { LIL_HitRate=F4, LIL_HitRange=F4, LIL_HitColor=F4, LIL_HitAnim=F4, LIL_HitEdge=F4 }
+    local _, ad = Palette.match(profiles, has)
+    assert(#ad == 1 and ad[1].id == "liltoon_v2_hit")
+    local hit, fields = ad[1], {}
+    for _, group in ipairs(hit.groups) do
+        assert(group.section == "hit")
+        for _, e in ipairs(group.params) do
+            assert(Palette.entry_usable(e, has))
+            local key = e.param .. "|" .. (e.component or e.channels)
+            assert(not fields[key], key)
+            fields[key] = e
+        end
+    end
+    for param in pairs(has) do
+        local rgb = param == "LIL_HitColor" or param == "LIL_HitEdge"
+        for _, ch in ipairs(rgb and {"rgb", "w"} or {"x","y","z","w"}) do
+            local e = assert(fields[param .. "|" .. ch])
+            if param == "LIL_HitRate" and (ch == "y" or ch == "w") then
+                local opts = hit.enums[e.enum]
+                assert(e.kind=="enum" and #opts==(ch=="y" and 4 or 2))
+                for i, opt in ipairs(opts) do assert(opt.value==i-1) end
+            else
+                assert(e.kind==(ch=="rgb" and "color" or "float"))
+            end
+        end
+    end
+    local steps = Palette.discrete_params(ad)
+    assert(steps["LIL_HitRate|y"] and steps["LIL_HitRate|w"] and not steps["LIL_HitRate|x"])
+end
+
 local gen = Palette.generic(vanilla)
 assert(#gen == 2 and gen[1] == "BaseColor" and gen[2] == "RimColor", "generic lists *Color float4 only, sorted")
 

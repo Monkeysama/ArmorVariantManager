@@ -590,7 +590,7 @@
           "param": "Cloth_ON",
           "kind": "bool",
           "label": {
-            "zh": "布料模式",
+            "zh": "受击破洞",
             "en": "Cloth_ON"
           },
           "tier": "basic"

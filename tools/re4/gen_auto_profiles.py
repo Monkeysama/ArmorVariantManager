@@ -63,6 +63,8 @@ def note_of(name, p):
 
 def label_of(name, p):
     zh, en = p.get("zh") or name, p.get("en") or name
+    if name == "Cloth_ON":
+        return "受击破洞", en
     if not low(p):
         return zh, en
     if UNCLEAR.match(name) or zh == name:
