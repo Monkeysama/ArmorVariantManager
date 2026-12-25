@@ -394,7 +394,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
     end
 
     -- 辅助函数：获取本地玩家角色 (Character)
-    local function get_local_player_character(master_only)
+    local function get_local_player_character(for_shapes)
         local char = nil
         local current_time = os.clock()
         -- 变更造型时 MasterPlayer 仍存在，但画面显示的是 CharaMake 的独立预览。
@@ -406,7 +406,8 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
                 if game_obj then
                     local ok, visible = pcall(function() return game_obj:call("get_Draw") end)
                     if ok and visible == true then
-                        if master_only then return nil end
+                        -- 形态键还要由 ShapeTarget 核对 SKS 是否已扫描这份预览网格。
+                        if for_shapes then return data.char, true end
                         return data.char
                     end
                 end
@@ -420,8 +421,8 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
                 if char and sdk.is_managed_object(char) then transform_player_characters[tostring(char)] = char end
             end
         end
-        -- SKS 的外部通道不带角色参数，不能借用菜单模型、远端玩家或上一帧的角色。
-        if master_only then
+        -- SKS 的外部通道不带角色参数，除造型预览外不能借用菜单模型、远端玩家或上一帧的角色。
+        if for_shapes then
             if char and sdk.is_managed_object(char) and char:call("get_IsSetUp") == true then
                 local object = safe_get_game_object(char, "shape_player")
                 if object and object:call("get_Draw") ~= false then return char end
@@ -472,8 +473,8 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         local_player = get_local_player_character,
         shape_player = function()
             if runtime_guard.suspended then return nil end
-            local ok, player = pcall(get_local_player_character, true)
-            if ok then return player end
+            local ok, player, editor = pcall(get_local_player_character, true)
+            if ok then return player, editor end
         end,
         cached = function() return character_cache end,
         can_transform = function(character)

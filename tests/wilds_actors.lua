@@ -108,9 +108,11 @@ assert(found[local_char] and found[remote] and found[preview] and found[cached] 
 assert(actors.can_transform(local_char) and actors.can_transform(remote))
 assert(not actors.can_transform(preview) and not actors.can_transform(cached) and not actors.can_transform(npc))
 assert(actors.local_player() == preview, "Visible editor preview takes precedence over master")
-assert(not actors.shape_player(), "CharaMake cannot write hunter shape keys")
+local target, editor = actors.shape_player()
+assert(target == preview and editor, "visible CharaMake is a candidate, not the master")
 preview.go.draw = false
-assert(actors.shape_player()==local_char)
+target, editor = actors.shape_player()
+assert(target == local_char and not editor)
 local_char.setup=false
 assert(not actors.shape_player(), "wait for hunter setup")
 local_char.setup=true
@@ -140,6 +142,7 @@ assert(not actors.shape_player(), "UI grace must not renew an external channel")
 
 -- 新场景隔离旧扫描结果，清理回调只由 guard.update 执行。
 actors.guard:begin_transition(false)
+assert(not actors.shape_player())
 assert(resets == 0 and not actors.can_transform(local_char))
 assert(actors.guard:update() and resets == 1 and clears == 2)
 assert(next(actors.cached()) == nil and actors.local_player() == nil)
@@ -170,6 +173,8 @@ assert(full_scans == prior, "Gameplay must not enumerate scene transforms")
 found = members(actors.all())
 assert(found[local_char] and found[remote] and found[preview])
 assert(actors.local_player() == preview and not actors.can_transform(preview))
+target, editor = actors.shape_player()
+assert(target == preview and editor, "the transform-only editor also needs a mesh check")
 local calls = #lookups
 assert(actors.tick() and #lookups == calls, "Respect the scan interval")
 assert(full_scans == prior + 1 and snapshots == 1, "Coalesce new players and preview into one sweep")

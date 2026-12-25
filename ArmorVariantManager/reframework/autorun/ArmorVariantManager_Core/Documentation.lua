@@ -188,7 +188,7 @@ return {
                 title = "《荒野》防具溶解与材质参数",
                 game = "Wilds",
                 paragraphs = {
-                    "使用形态键前，请在 SKS 中选中本地猎人。换装或切换场景后，请等待模型加载完成。",
+                    "使用形态键前，请在 SKS 中选中本地猎人。变更造型时请显示装备，关闭 SKS 性能模式并开启「始终搜索整个场景」。扫描完成后，本体和预览会共用同名形态键。换装或切换场景后，请等待模型加载完成。",
                     "在「防具溶解过渡」中勾选「启用通用溶解」，再选择风格和时长。此项默认关闭。关闭时，只有使用溶解模板的材质会播放过渡。",
                     "在 REFF 中打开「材质编辑模式」，点击参数旁的「i」查看含义、常用范围和分量用途。可按说明搜索，或将自定义映射 JSON 放入 reframework/data/ArmorVariantManager/material_profiles/。"
                 }
@@ -246,7 +246,7 @@ return {
                     title = "Wilds armor dissolve and material parameters",
                     game = "Wilds",
                     paragraphs = {
-                        "Select your local hunter in SKS before adjusting shape keys. After changing equipment or scenes, wait for the model to finish loading.",
+                        "Select your local hunter in SKS before adjusting shape keys. In Change Appearance, show your equipment, turn off SKS Performance Mode and enable full scene search. The hunter and scanned preview share matching keys. After changing equipment or scenes, wait for the model to finish loading.",
                         "Under Armor Dissolve, select Enable Universal Dissolve and choose a style and duration. This option starts off. When it is off, only materials with a dissolve template play a transition.",
                         "In REFF, turn on Material editing mode and click the info icon next to a parameter to see typical ranges and component meanings. Search by description or put custom JSON mappings in reframework/data/ArmorVariantManager/material_profiles/."
                     }

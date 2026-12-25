@@ -13,8 +13,10 @@ os.clock = function() return now end
 -- 1.1 的单键没有 actor 参数。角色/预览/装备不同步时只撤自己的租约。
 local module, sculpt_module = "ShapeKeySystem_Core.API", "ShapeKeySystem_Core.Sculpt"
 local body, player = "ch03_001_0002", {}
+local editor, preview_mesh = false, {}
 local runtime = {
-    actors={shape_player=function() return player end, local_player=function() return player end},
+    meshes={all=function(who) assert(editor and who==player); return {preview_mesh} end},
+    actors={shape_player=function() return player, editor end, local_player=function() return player end},
     equipment={body_id=function() return body end}, is_suspended=function() return false end,
 }
 local api, held, scan, selection, writes = {}, {}, nil, nil, 0
@@ -107,6 +109,36 @@ scene.parts={{id="ch02_001_0002"},{id=body}}; scan(); push(); assert(held.Corset
 player=nil; push(); assert(not held.Corset)
 player={}; push(); assert(not held.Corset, "same armor on a replacement character still needs a fresh scan")
 scene.last_scan={}; scan(); push(); assert(held.Corset)
+-- 变更造型：同一套防具保留在本体，SKS 全场搜索后才有预览实例。
+local master, master_mesh = player, {}
+core.state.settings={performance_mode=false,scene_search_always=true}
+sculpt.K.targets={{id=body,mesh=master_mesh},{id=body,mesh=preview_mesh,copy=true}}
+scene.last_scan={}; scan(); push(.2)
+player, editor = {}, true
+push(.4); assert(held.Corset[1]==.4, "SKS can discover the editor before the AVM scanner")
+core.state.settings.performance_mode=true
+sculpt.K.targets={{id=body,mesh=master_mesh}}
+push(); assert(not held.Corset and link.view().channelError=="sks_editor_performance")
+core.state.settings.performance_mode=false
+core.state.settings.scene_search_always=false
+push(); assert(not held.Corset and link.view().channelError=="sks_editor_search")
+core.state.settings.scene_search_always=true
+scene.last_scan={}; scan(); push()
+assert(not held.Corset and link.view().channelError=="sks_wait_editor")
+sculpt.K.targets[2]={id=body,mesh=preview_mesh,copy=true}
+scene.last_scan={}; scan(); push(.65)
+assert(held.Corset[1]==.65 and link.can_adjust("Corset") and link.view().channels)
+preview_mesh={}
+push(); assert(not held.Corset,"a replacement mesh must be scanned even on the same root")
+sculpt.K.targets[2].mesh=preview_mesh
+scene.last_scan={}; scan(); push(0); assert(held.Corset[1]==0)
+actors.selected="alma"; push(); assert(not held.Corset)
+actors.selected="hunter"; push(); assert(not held.Corset)
+scene.last_scan={preview=true}; scan(); push(); assert(not held.Corset)
+scene.last_scan={}; scan(); push(); assert(held.Corset)
+player, editor = master, false
+push(); assert(not held.Corset,"do not reuse a preview scan after leaving CharaMake")
+scene.last_scan={}; scan(); push(); assert(held.Corset)
 selection={owner="Mod",groups={Old="Keep"}}; held.Corset={.45,"Mod"}
 push(); assert(link.view().channels[1].blocked=="Mod" and link.view().blockedBy=="Mod")
 link.reset()
@@ -120,6 +152,9 @@ function api.actors() return {{id=edited,edited=true,present=true,player=edited=
 held={}
 push(); assert(not held.Corset)
 edited="hunter"
+editor=true
+link.push({}, {Corset=.8}); assert(not held.Corset, "an opaque API cannot confirm the preview mesh")
+editor=false
 link.push({}, {Corset=.8}); assert(held.Corset[1]==.8)
 link.reset(); assert(not next(held))
 
