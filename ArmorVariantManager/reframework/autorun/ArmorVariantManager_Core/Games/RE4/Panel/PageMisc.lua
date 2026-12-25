@@ -56,7 +56,8 @@ function Page.draw(ctx, x, y, w)
         function(v) ctx.act({ kind = "setting", id = "new_features", value = v }) end)
     -- RE9 没有鼠标屏蔽和模型高度
     if snap.game ~= "RE9" then
-        setting_row(t("blockGameMouse"), s.blockGameMouse ~= false, t("blockGameMouseHint"),
+        local key = snap.game == "Onimusha" and "lockCamera" or "blockGameMouse"
+        setting_row(t(key), s.blockGameMouse ~= false, t(key .. "Hint"),
             function(v) ctx.act({ kind = "setting", id = "block_game_mouse", value = v }) end)
         setting_row(t("heightEnabled"), s.heightEnabled ~= false, t("heightEnabledHint"),
             function(v) ctx.act({ kind = "setting", id = "height_enabled", value = v }) end, s.newFeatures == false)

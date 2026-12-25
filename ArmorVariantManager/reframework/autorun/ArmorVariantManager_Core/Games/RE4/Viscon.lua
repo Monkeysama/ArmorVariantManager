@@ -245,6 +245,12 @@ function Viscon.groups(mesh)
     return info(mesh).parts
 end
 
+-- 阴影网格可能单独记录过原值，保留它们原来的复查路径。
+function Viscon.may_restore(mesh, part)
+    local entry = info(mesh)
+    return entry.originals[part] ~= nil or #entry.shadows > 0
+end
+
 function Viscon.get(mesh, part)
     return mesh:call("getPartsEnable", part)
 end

@@ -33,6 +33,7 @@ sync_main_release.py
 !/tests/re4_mdf2.lua
 !/tests/re4_targets.lua
 !/tests/onimusha.lua
+!/tests/onimusha_camera.lua
 !/tests/onimusha_morph.lua
 !/tests/re9_targets.lua
 !/tests/re9_conditions.lua

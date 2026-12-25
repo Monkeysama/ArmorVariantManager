@@ -51,7 +51,7 @@ build_release.py                      发布目录、ZIP 与库存检查
 - **Lua 5.4**：运行离线回归与语法检查。
 - **Python 3.10+**：运行测试入口和发布脚本，无需额外 Python 包。
 - **Node.js 22.12+、npm**：网页开发及发布打包需要；依赖由 `web/package-lock.json` 锁定。
-- **Windows x64、MSVC C++20、Windows SDK、CMake 3.25+**：仅修改预览原生代码时需要，GPU 测试使用 D3D12 WARP。
+- **Windows x64、MSVC C++20、Windows SDK、CMake 3.25+**：编译原生插件时需要，GPU 测试使用 D3D12 WARP。
 - **REFF 源码**：网页构建需要其 `web/sdk` 与共享 UI；运行可选预览时需要原生预览 ABI v1、网页布局协议 2。REFF 的 DLL 与宿主 EXE 必须成套更新。
 
 原生依赖固定为 Lua 5.4.3、sol2 3.3.0，由 `Shared/LuaDependencies.cmake` 和 CPM 获取。已有下载缓存可继续复用。
@@ -89,6 +89,37 @@ node web/scripts/reff.mjs build --reff-root ../RE-FF
 
 生产构建直接更新 `reframework/reff/plugins/monkeysama.avm/ui/dist/` 并复制 REFF 许可。修改布局或交互后检查实际页面和关键操作；消费新 SDK 时确认可选能力失败不会阻断基础界面。
 
+### 鬼武者原生加速
+
+独立的 `ArmorVariantManager_Native.dll` 使用 Windows x64、MSVC C++20、CMake 3.25+、共享 REFramework SDK 和 Lua 5.4.3。离线构建可传 `-DAVM_LUA_SOURCE=<Lua 5.4.3 源码目录>`。测试用模拟 SDK 加载实际 DLL，覆盖游戏隔离、脚本重载、部件变化和过场候选筛选。
+
+```powershell
+cmake -S ArmorVariantManager/reframework/plugins/source/ArmorVariantManagerNative -B release/build/native -A x64 -DBUILD_TESTING=ON
+cmake --build release/build/native --config Release
+ctest --test-dir release/build/native -C Release --output-on-failure
+Copy-Item release/build/native/Release/ArmorVariantManager_Native.dll ArmorVariantManager/reframework/plugins/
+```
+
+通用包和生化版包含此 DLL。仅鬼武者注册 `avm_native`。缺少 DLL 或宿主 Lua 不兼容时继续使用 Lua 搜索。首次安装 DLL 后需重启游戏。
+
+鬼武者读取 `reframework/data/ArmorVariantManagerOnimusha/Diagnostics.json`。用 `{"enabled":true}` 开启性能采样，用 `{"enabled":true,"native":false}` 对照纯 Lua 路径，修改设置后重载脚本。日志中的 `native=v1` 表示接口已注册。每 600 帧输出玩家复用帧数、演员和 Motion 扫描成功次数、过场复用帧数和原生失败次数。失败后该入口暂停 120 帧再试，期间继续走 Lua。
+
+过场优先使用经原生回查的场景 GUID，缺失时可用已验证的名称或同帧组件索引。按索引重取时核对数组长度、对象名、重复实例和 Motion 资源，结果不一致时整批退回 Lua。日志中的 `guidRoots`、`indexedRoots` 分别记录经 GUID 和索引成功解析的根对象数。
+
+战斗中，DLL 每帧核对玩家部件、所属对象和资源路径。稳定时每 30 帧由 DLL 检查两层子节点，发现候选或接口不可用时交由 Lua 确认。菜单创建和换装钩子触发即时探测，另每 120 帧只查询角色管理器，缺少创建钩子时每 30 帧补查。脚本首次绑定、菜单创建或换装、直接定位异常和已绑定副本失效时可按名称恢复 Player_UI。创建和换装后最多补查两次，正常关闭状态不按名称搜索。补查与子节点检查错开 15 帧。日志中的 `treeChecks` 和 `menuChecks` 记录稳定复核时两项检查各自的次数。新部件、对象变化或复核失败会触发重绑。依赖材质或贴图识别身体的模型仍定期重查资源。
+
+鬼武者原生部件复核成功时，DLL 可在同一次调用里填入当前各槽的材质数。只有本帧明确返回的表可用于玩家布局，组号仍由 Viscon 维护。实例、所属对象或路径改变时重新绑定。旧 DLL、材质数读取失败、菜单和过场使用 Lua 查询，面板不使用主循环里的数量。日志中的 `layoutHits` 统计原生返回完整材质数的次数。
+
+性能日志每 600 帧报告 P95、P99 和最慢帧。`detail ms` 按调用统计 treeNative、treeLua、menuProbe（管理器查询）和 menuSearch（按名称恢复）的次数、平均值和最大值，耗时已计入 targets。
+
+鬼武者的 `steady ms` 单列面板关闭、复用单个玩家目标的帧，排除首次绑定、过场副本和面板开启帧。每 600 帧窗口内，`over1`、`over2`、`over4` 分别统计主回调超过 1、2、4 毫秒的次数，阈值累计。其后是该窗口最慢复用帧的序号和耗时分项。`tree`、`probe`、`drift` 分别表示该帧的子节点复核、菜单查询和分散显隐检查耗时，`driftFound` 表示分散检查检测到了开关变化。这些分项已计入总耗时。未复用目标的慢帧仍看原来的 `slowest ms`。
+
+鬼武者首次读取或刷新预设库时，DLL 的可选接口 `preset_files()` 只列出同一 REFramework 数据目录下 `ArmorVariantManagerOnimusha/presets` 的直属 JSON 文件。预设内容仍由 Lua 读取，已有索引一致时跳过重写。旧版 DLL、禁用原生或枚举异常时，Lua 用当前游戏的目录筛选 `fs.glob`，失败再读索引并探测编号文件。
+
+诊断中的 `panelOpenSnapshot` 和 `panelOpenDraw` 分别记录独立面板每次打开时的快照和第一次绘制，后续刷新记为 `panelSnapshot` 和 `panelDraw`。`presetScan` 包含列目录、读取预设和维护索引，`presetNative` 表示原生列目录成功，`presetGlob` 表示调用了 Lua 的全目录遍历。分项存在包含关系，不能相加计算总耗时。
+
+鬼武者调色按需读取 MDF2 原值，按文件路径缓存字节和已查询的参数位置。遇到非常规分量数或解析异常时尝试完整解析。变量先按名称哈希定位，并核对索引范围、名称和类型，失败时只对该材质改用完整枚举。调色界面和导出仍能获取完整参数列表。性能日志的 paletteOriginal 记录原值查询耗时，paletteDirect 和 paletteFallback 分别记录首次直接定位与回退枚举，已缓存的变量不重复计数。
+
 ### 原生预览
 
 以下以 Visual Studio 多配置生成器为例，在 x64 开发环境执行：
@@ -125,11 +156,11 @@ release/release-notes.md
 
 tag 的版本会写入产物中的 Lua 入口和 REFF 清单，源码不改。省略 `--tag` 时沿用 Lua 入口版本，也可用 `--version` 指定本地候选版本；`--release-notes` 提取该版本日志到包外。
 
-生化版从 `resident-evil` 的固定源码标签构建。安装 web 依赖并设置 `REFF_ROOT` 后运行 `python build_release.py --game re --tag re-v4.4.15 --release-notes release/notes.md`。对应更新日志标题为 `## 4.4.15-re`，插件版本为 `4.4.15-re`，压缩包为 `ArmorVariantManager-RE-v4.4.15.zip`。更新版本时同步维护 `tools/re_entry.lua` 的默认版本。生化版独立构建 REFF 入口，仅带 RE4、RE9、Onimusha 适配器及所需共享模块、RE4 预览 DLL、portrait.rtex.5 和溶解资源。
+生化版从 `resident-evil` 的固定源码标签构建。安装 web 依赖并设置 `REFF_ROOT` 后运行 `python build_release.py --game re --tag re-v4.4.15 --release-notes release/notes.md`。对应更新日志标题为 `## 4.4.15-re`，插件版本为 `4.4.15-re`，压缩包为 `ArmorVariantManager-RE-v4.4.15.zip`。更新版本时同步维护 `tools/re_entry.lua` 的默认版本。生化版独立构建 REFF 入口，仅带 RE4、RE9、Onimusha 适配器及所需共享模块、RE4 预览 DLL、鬼武者加速 DLL、portrait.rtex.5 和溶解资源。
 
 将审核过的提交标记为 `re-vX.Y.Z`，推送该标签后，在[生化版发行仓库](https://github.com/Dimcirui/ArmorVariantManager-RE)运行发布工作流。上游仅保存源码标签。怪猎版的 `v*` 发布流程保持不变。
 
-通用包同时供 RE4、RE9、Onimusha 使用，入口按 REFramework 报告的游戏选择适配。REFF 清单声明 `MHWILDS`、`MHRISE`、`RE4`、`RE9` 和 `ONIMUSHA_WOTS`（`build_release.py` 的 `UNIVERSAL_GAMES`；旧的 `--game` 单游戏参数不含 RE4、RE9、Onimusha）；RE9 与 RE4 共用 RE4 页面，快照的 `supports` 标出 RE9 没有的功能，网页据此隐藏。预览 DLL 支持荒野和 RE4。包里 RE4 内置溶解样式的噪声图是 RE4 的贴图版本（`.tex.143221013`），RE9 读不到。`tools/re4/`、`tools/re9/` 的脚本不进包。包内只有 Lua、独立预览 DLL、预览资产和 REFF 插件页面；不包含独立许可证、说明、更新日志、源码、测试、用户数据或 REFramework/REFF 本体。必要许可合并到页面的 `avm-notices` 元数据，源码许可文件继续保留。Lua、JavaScript、CSS 和 HTML 注释在打包副本中移除，字符串与游戏内帮助内容不变。
+通用包同时供 RE4、RE9、Onimusha 使用，入口按 REFramework 报告的游戏选择适配。REFF 清单声明 `MHWILDS`、`MHRISE`、`RE4`、`RE9` 和 `ONIMUSHA_WOTS`（`build_release.py` 的 `UNIVERSAL_GAMES`；旧的 `--game` 单游戏参数不含 RE4、RE9、Onimusha）；RE9 与 RE4 共用 RE4 页面，快照的 `supports` 标出 RE9 没有的功能，网页据此隐藏。预览 DLL 支持荒野和 RE4。包里 RE4 内置溶解样式的噪声图是 RE4 的贴图版本（`.tex.143221013`），RE9 读不到。`tools/re4/`、`tools/re9/` 的脚本不进包。包内只有 Lua、预览与加速 DLL、预览资产和 REFF 插件页面；不包含独立许可证、说明、更新日志、源码、测试、用户数据或 REFramework/REFF 本体。必要许可合并到页面的 `avm-notices` 元数据，源码许可文件继续保留。Lua、JavaScript、CSS 和 HTML 注释在打包副本中移除，字符串与游戏内帮助内容不变。
 
 同名产物已存在时默认拒绝覆盖，确认目标后才能用 `--overwrite`。旧自动化显式使用的 `--game wilds`、`--game rise`、`--game all` 仍保留原输出含义，日常构建不需要这些参数。
 
@@ -150,10 +181,14 @@ lua tests/entrypoint.lua path/to/unpacked/reframework/autorun
 实机检查针对改动记录游戏、版本、场景及结果，例如预设切换/回滚、换装与切场、REFF 开关和预览缩放。失败时先恢复可用程序，再根据日志修复，不在用户会话中自动按键或重置脚本。
 
 
+RE4、RE9 和 Onimusha 的 v3 主循环在无条件状态或关闭自动切换时复用手动选择和调色来源。对象及材质开关按实例跟踪。修改配置须经过 commit 或调用 TransformManager.invalidate()。面板快照和动态条件仍实时解算。RE4 和鬼武者的 Lua 兜底路径按部位错开材质漂移检查。鬼武者取得本帧原生材质数时，按所有部位的开关总数分摊查询，稳定布局下每个开关每 30 帧轮到一次。游戏自行隐藏、AVM 没有记录原值的网格组不会因配置为开而触发反复重写。
+
 ### Onimusha 开发适配
 
-REFramework 标识为 `onimusha_wots`。游戏内武藏由 `PlayerManager.getControllingPlayer` 定位，按普通 Body 资源名区分套装，人形和鬼形分别记录材质。配置位于 `reframework/data/ArmorVariantManagerOnimusha/`。脚本通过 Mesh 的材质和分组接口控制显隐，保留游戏对整件部件的显示控制。装备菜单按 Player_UI 查找预览副本，过场播放期间按 Pl000_00 查找武藏，加载期间暂停。副本只使用对应普通身体已有的配置，单独记录运行状态。只有鬼化身体或名字不匹配时跳过。
+REFramework 标识为 `onimusha_wots`。武藏由 `PlayerManager.getControllingPlayer` 定位，玩家、装备预览和过场共用 `reframework/data/ArmorVariantManagerOnimusha/Musashi.json`。首次缺少角色文件时按 `Musashi_ch001_00_00`、`Musashi_ch001_01_00`、当前身体编号、其他已知套装的顺序复制第一份可用旧配置，保留所有旧文件，不合并同名预设。无配置时只有玩家本体能采集初始造型。
+
+不同服装用整套造型预设管理，沿用 RE4 的逐部位材质匹配阈值与全启用基线。人形和鬼形分槽记录，游戏仍控制整件部件的显示。装备菜单查找 `Player_UI`，过场播放时查找 `Pl000_00` 并从场景 Motion 组件补查武藏副本，加载期间暂停。实例按角色用途、模型、对象和过场分段独立记录运行状态。稳定单玩家每帧检查根节点、身体路径、部件有效性与就绪状态，最多五帧重建一次部件列表。预览事件主动失效缓存。过场每批最多检查 32 个 Motion，每 8 项检查 0.5 ms 软预算，完成后隔 30 帧补查，切段和退出丢弃未完成快照。
 
 离线入口为 `tests/onimusha.lua`、`tests/onimusha_morph.lua` 和 `tests/re4_mdf2.lua`。原生溶解在 BeginRendering 前按材质写入临时进度，EndRendering 后只恢复仍等于本次写入值的参数。实机需验证换装、鬼化与还原、切场景、显隐回滚和面板操作，REFF 宿主的游戏标识为 `ONIMUSHA_WOTS`。
 
-在游戏的 `reframework/data/ArmorVariantManagerOnimusha/Diagnostics.json` 中写入 `{"enabled":true}` 后重载脚本可开启诊断。每 15 帧抽样记录目标、身体首个材质和鬼化、战斗、首领战条件的变化，溶解期间抽样记录 BodyRate 写入前后的读数，每 600 帧记录一次 AVM 的 on_frame 平均耗时（os.clock，含独立面板，排除诊断抽样和单独的绘制回调）。默认关闭，改为 false 后重载生效。
+在游戏的 `reframework/data/ArmorVariantManagerOnimusha/Diagnostics.json` 中写入 `{"enabled":true}` 后重载脚本可开启诊断。每 15 帧抽样记录目标、身体首个材质和鬼化、战斗、首领战条件的变化，溶解期间抽样记录 BodyRate 写入前后的读数，每 600 帧报告一次主回调平均、P95、最大耗时、独立面板开关分组均值及最慢帧分项（毫秒）。targets 为目标收集，conditions 为条件维护，resolve 为状态解算，visibility 包含显隐与过渡准备，palette 为调色，panel 为独立面板。鬼化渲染回调另计，不重复加入主回调。计时优先用可用的 sks_native.now，回退到 os.clock 时短分项会受毫秒精度限制。RE4 和 RE9 也可在各自配置目录用相同的 Diagnostics.json 开启主回调统计。默认关闭，改为 false 后重载生效。

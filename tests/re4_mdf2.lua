@@ -89,6 +89,7 @@ local MAT = {
 }
 local bytes = build(MAT)
 local parsed = Mdf2.parse(bytes)
+assert(Mdf2.texture_paths(bytes)[2] == MAT.textures[2][2])
 local m = assert(Mdf2.find(parsed, "身体_Body"), "UTF-16 material name")
 assert(m.mmtr == MAT.mmtr and m.flags == MAT.flags and m.flags_b == 7 and m.shader_lod == 2 and m.prop_block_size == 80)
 assert(#m.props == 6 and m.props[3].name == "BaseColor" and m.props[3].offset == 16 and m.props[3].count == 4)
@@ -255,6 +256,8 @@ local Oni = require("ArmorVariantManager_Core.Games.RE4.Mdf2")
 MAT.props[6][1] = "VFX_OniMorph_BodyRate"
 local file = build(MAT, true):sub(1, -13)
 local material = Oni.parse(file).materials[1]
+assert(Oni.texture_paths(file)[1] == material.textures[1].path)
+assert(not pcall(Oni.texture_paths, file:sub(1,119)))
 assert(material.flags == MAT.flags and material.shader_lod == MAT.lod and material.mmtr == MAT.mmtr)
 assert(#material.textures == 2 and #material.gpbf == 1 and material.props[6].padding == 12)
 assert(not pcall(Oni.parse, file:sub(1,-2)))
@@ -264,3 +267,57 @@ end)
 assert(export.MDFVersion == "ONIWOTS" and export["Property List"][2].Value == 0.75)
 assert(export["Property List"][6].Value == 0)
 print("PASS: Onimusha .51 layout, tail padding, live palette and original morph progress")
+
+-- 原值查询只索引需要的材质和参数；验证旧的完整读取、无文件及重载行为。
+do
+    local old_open, old_parse = io.open, Oni.parse
+    local data, reads, full = file, 0, 0
+    local mesh = {call=function(self, method)
+        if method == "get_Material" then return self end
+        assert(method == "get_ResourcePath")
+        return "art/test_avmr17.mdf2"
+    end}
+    io.open = function(path, mode)
+        assert(path == "$natives/STM/art/test.mdf2.51" and mode == "rb")
+        reads = reads + 1
+        if not data then return nil end
+        return {read=function() return data end, close=function() end}
+    end
+    Oni.parse = function(bytes) full = full + 1; return old_parse(bytes) end
+    local cache = {}
+    local function get(name, mat)
+        return Oni.file_value(mesh, mat or MAT.name, name, cache)
+    end
+    assert(get("Roughness") == 0.5 and get("VFX_OniMorph_BodyRate") == 0)
+    local value = get("BaseColor")
+    value[1] = 99
+    local again = get("BaseColor")
+    assert(again[1] == 0.25 and again[2] == 0.5 and again[3] == 0.75 and again[4] == 1)
+    local v, err = get("Base")
+    assert(v == nil and err == "parameter not in file")
+    v, err = get("BaseColor", "none")
+    assert(v == nil and err == "material not in file")
+    assert(reads == 1 and full == 0)
+    MAT.props[2][1], MAT.props[2][2] = "粗糙度", {0.25}
+    MAT.props[3][2] = {0.5, 0.75}
+    data = build(MAT, true)
+    assert(get("Roughness") == 0.5)
+    cache = {}
+    assert(get("粗糙度") == 0.25 and full == 0)
+    local pair = get("BaseColor")
+    assert(pair[1] == 0.5 and pair[2] == 0.75 and pair[3] == nil and full == 1)
+    assert(get("粗糙度") == 0.25 and full == 1)
+    data, cache = file:sub(1, -2), {}
+    v, err = get("BaseColor")
+    assert(v == nil and err:find("bounds") and full == 2)
+    data, cache = file:sub(1,136) .. string.pack("<i4", -1) .. file:sub(141), {}
+    v, err = get("UseDetail")
+    assert(v == nil and err:find("parameter range") and full == 3)
+    data, cache = nil, {}
+    v, err = get("BaseColor")
+    assert(v == nil and err:find("not readable"))
+    local before = reads
+    assert(get("Roughness") == nil and reads == before)
+    io.open, Oni.parse = old_open, old_parse
+end
+print("PASS: Onimusha selective palette values, cache, invalidation, bounds and full fallback")

@@ -231,6 +231,25 @@ local function assert_clean(where)
     assert(#warnings == 0, where .. ": " .. tostring(warnings[1]))
 end
 
+do
+    local calls = {}
+    local perf = {clock=os.clock, detail=function(name, start)
+        assert(type(start) == "number")
+        calls[name] = (calls[name] or 0) + 1
+    end}
+    local p = Panel.new({controller=fake_controller(), global_config={}, perf=perf, version="test"})
+    frame(p)
+    assert(not next(calls))
+    for pass = 1, 2 do
+        p.set_open(true)
+        for _ = 1, 6 do frame(p) end
+        p.set_open(false)
+        assert(calls.panelOpenSnapshot == pass and calls.panelOpenDraw == pass)
+        assert(calls.panelSnapshot == pass and calls.panelDraw == pass * 5)
+    end
+    assert_clean("open and periodic panel timings")
+end
+
 -- 仅网格组有关闭项时也先显示材质，手动选择只影响当前选项。
 do
     local c = fake_controller()

@@ -21,6 +21,7 @@ PROJECT = ROOT / "ArmorVariantManager"
 SOURCE_REFRAMEWORK = PROJECT / "reframework"
 RELEASE_ROOT = ROOT / "release"
 AUTORUN_SOURCE = SOURCE_REFRAMEWORK / "autorun"
+NATIVE_DLL = SOURCE_REFRAMEWORK / "plugins" / "ArmorVariantManager_Native.dll"
 PORTRAIT_DLL = SOURCE_REFRAMEWORK / "plugins" / "ArmorVariantManager_Portrait.dll"
 PORTRAIT_ASSETS = PROJECT / "natives" / "STM" / "ArmorVariantManager" / "Portrait"
 # portrait.rtex.6 给荒野,portrait.rtex.5 给 RE4(同一路径,各游戏读自己的版本)
@@ -223,6 +224,7 @@ def ensure_inputs(game: str = "universal") -> None:
         required.extend([PORTRAIT_DLL, NATIVE_LICENSES,
                          *(PORTRAIT_ASSETS / name for name in portrait_files(game))])
     if game in ("universal", "re"):
+        required.append(NATIVE_DLL)
         required.extend(DISSOLVE_ASSETS / name for name in DISSOLVE_FILES)
     if game == "re":
         core = AUTORUN_SOURCE / "ArmorVariantManager_Core"
@@ -278,6 +280,8 @@ def copy_native_plugins(destination: Path, game: str = "universal") -> None:
     target = destination / "reframework" / "plugins"
     target.mkdir(parents=True, exist_ok=True)
     shutil.copy2(PORTRAIT_DLL, target / PORTRAIT_DLL.name)
+    if game in ("universal", "re"):
+        shutil.copy2(NATIVE_DLL, target / NATIVE_DLL.name)
 
 
 def verify_reff_plugin(release_directory: Path, game: str = "universal") -> None:
@@ -322,6 +326,9 @@ def verify_release(release_directory: Path, game: str = "universal") -> None:
             if not asset.is_file() or asset.read_bytes() != (PORTRAIT_ASSETS / name).read_bytes():
                 raise RuntimeError(f"Release verification failed: missing or changed portrait asset: {name}")
     if game in ("universal", "re"):
+        native = release_directory / "reframework" / "plugins" / NATIVE_DLL.name
+        if not native.is_file() or native.read_bytes() != NATIVE_DLL.read_bytes():
+            raise RuntimeError(f"Release verification failed: missing or changed DLL: {NATIVE_DLL.name}")
         for name in DISSOLVE_FILES:
             asset = release_directory / "natives" / "STM" / "ArmorVariantManager" / "Dissolve" / name
             if not asset.is_file() or asset.read_bytes() != (DISSOLVE_ASSETS / name).read_bytes():
@@ -347,6 +354,7 @@ def verify_release(release_directory: Path, game: str = "universal") -> None:
         expected.add("reframework/plugins/" + PORTRAIT_DLL.name)
         expected.update("natives/STM/ArmorVariantManager/Portrait/" + name for name in portrait_files(game))
     if game in ("universal", "re"):
+        expected.add("reframework/plugins/" + NATIVE_DLL.name)
         expected.update("natives/STM/ArmorVariantManager/Dissolve/" + name for name in DISSOLVE_FILES)
     actual = {path.relative_to(release_directory).as_posix() for path in release_directory.rglob("*") if path.is_file()}
     if actual != expected:

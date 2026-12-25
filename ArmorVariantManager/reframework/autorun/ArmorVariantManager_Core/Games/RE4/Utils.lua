@@ -23,21 +23,50 @@ end
 
 -- 帧内缓存:Main 的应用循环里(begin_frame 到 end_frame)同一个来源的同一个槛位只取一次网格,同一个网格
 -- 只读一次布局 —— 解算、网格身份、调色、高度在同一帧里各自都要取。循环外(界面、网页)照旧每次现读
-local frame_memo = nil
-function Utils.begin_frame()
-    frame_memo = { meshes = setmetatable({}, { __mode = "k" }), layouts = {} }
+-- 只复用容器，帧末清掉所有对象引用。布局本身可被调用方保留，不能原地覆写。
+local frame_memo
+local storage = {meshes={}, layouts={}}
+local names_cache = {}
+local spare = {}
+function Utils.begin_frame(source, counts)
+    if frame_memo then Utils.end_frame() end
+    frame_memo = storage
+    -- 同帧已核验的部件按固定槽序提供材质数，布局首次访问时再补组号。
+    if counts then
+        for i, slot in ipairs(Utils.MESH_SLOTS) do
+            local count = counts[i]
+            if type(count) == "number" and count >= 0 then
+                local mesh = Utils.get_mesh(source, slot)
+                if mesh then storage.layouts[mesh:get_address()] = count end
+            end
+        end
+    end
 end
-function Utils.end_frame() frame_memo = nil end
+function Utils.end_frame()
+    if not frame_memo then return end
+    frame_memo = nil
+    for source, per in pairs(storage.meshes) do
+        storage.meshes[source] = nil
+        for slot in pairs(per) do per[slot] = nil end
+        if #spare < 8 then spare[#spare+1] = per end
+    end
+    for key in pairs(storage.layouts) do storage.layouts[key] = nil end
+end
 
 -- 一个网格的开关布局:{ m = 材质数, ids = 组号列表或 nil, count = 总数 }。遍历全部开关的循环先取一次
 -- 布局再把它传给 visibility_*,不用每个下标都重读一遍材质数
 function Utils.visibility_layout(mesh)
     local memo = frame_memo and frame_memo.layouts
     local key = memo and mesh:get_address()
-    if memo and memo[key] then return memo[key] end
-    local m = material_count(mesh)
+    local saved = memo and memo[key]
+    if type(saved) == "table" then return saved end
+    local m = saved or material_count(mesh)
     local ids = group_ids(mesh)
-    local lay = { m = m, ids = ids, count = m + (ids and #ids or 0) }
+    local cached = saved and names_cache[key]
+    local lay = cached and cached.layout
+    if not lay or lay.m ~= m or lay.ids ~= ids then
+        lay = { m = m, ids = ids, count = m + (ids and #ids or 0) }
+    end
     if memo then memo[key] = lay end
     return lay
 end
@@ -215,7 +244,11 @@ function Utils.get_mesh(source, slot)
     local memo = frame_memo and frame_memo.meshes
     if not memo then return read_mesh(source, slot) end
     local per = memo[source]
-    if not per then per = {}; memo[source] = per end
+    if not per then
+        local n = #spare
+        per = spare[n] or {}
+        spare[n], memo[source] = nil, per
+    end
     local mesh = per[slot]
     if mesh == nil then
         mesh = read_mesh(source, slot) or false
@@ -281,24 +314,23 @@ function Utils.get_material_names(mesh)
     return names
 end
 
--- 每帧解算要的材质名列表,按网格缓存:{ [网格地址] = { count = 开关数, names = 名字列表, path = 网格资源路径 } }。
--- 命中要求开关数没变;名字读全了才缓存。返回的列表是共用的,调用方不能改它。
+-- 每帧解算要的材质名列表,按网格缓存:{ [网格地址] = { layout = 开关布局, names = 名字列表, path = 网格资源路径 } }。
+-- 命中要求材质数和组号表没变;名字读全了才缓存。返回的列表是共用的,调用方不能改它。
 -- 失效:MdfReplace 换了 mdf2、界面要求重写、目标的事件(读档、换装、过场)时整个清空;
 -- 每 30 帧按这一轮仍是目标的网格核对一次(Utils.prune_material_names),地址不在或网格资源换了的丢掉
-local names_cache = {}
 function Utils.material_names(mesh)
     if not mesh then return {} end
     local ok, lay = pcall(Utils.visibility_layout, mesh)
     if not ok or not lay or lay.count <= 0 then return {} end
     local key = mesh:get_address()
     local hit = names_cache[key]
-    if hit and hit.count == lay.count then return hit.names end
+    if hit and hit.layout.m == lay.m and hit.layout.ids == lay.ids then return hit.names end
     local names, complete = {}, true
     for i = 0, lay.count - 1 do
         local ok_n, name = pcall(Utils.visibility_name, mesh, i, lay)
         if ok_n and name then names[#names + 1] = name else complete = false end
     end
-    if complete then names_cache[key] = { count = lay.count, names = names } end
+    if complete then names_cache[key] = { layout = lay, names = names } end
     return names
 end
 
@@ -540,15 +572,40 @@ end
 
 -- mesh 实例没换,但游戏在我们背后把开关重置回去了(过场动画、动作结束时会发生)。
 -- 只核对预设里点名过的材质,没点名的本来就该保持原状。
+local function drifted(mesh, slot_data, lay, first, step)
+    for i = first, lay.count - 1, step do
+        local ok_n, name = pcall(Utils.visibility_name, mesh, i, lay)
+        if ok_n and name and slot_data.materials[name] ~= nil then
+            local want = slot_data.materials[name]
+            -- 网格组的“开”只撤销自己做过的隐藏，游戏自行隐藏的组不应反复触发全身重写。
+            if i < lay.m or not want or GameProfile.name ~= "Onimusha"
+                or Viscon.may_restore(mesh, lay.ids[i - lay.m + 1]) then
+                local ok_c, cur = pcall(Utils.visibility_get, mesh, i, lay)
+                if ok_c and cur ~= want then return true end
+            end
+        end
+    end
+    return false
+end
+
 function Utils.slot_state_drifted(mesh, slot_data)
     if not mesh or not slot_data or not slot_data.materials then return false end
     local ok, lay = pcall(Utils.visibility_layout, mesh)
-    if not ok or not lay or lay.count <= 0 then return false end
-    for i = 0, lay.count - 1 do
-        local ok_n, name = pcall(Utils.visibility_name, mesh, i, lay)
-        if ok_n and name and slot_data.materials[name] ~= nil then
-            local ok_c, cur = pcall(Utils.visibility_get, mesh, i, lay)
-            if ok_c and cur ~= slot_data.materials[name] then return true end
+    return ok and lay and lay.count > 0 and drifted(mesh, slot_data, lay, 0, 1) or false
+end
+
+-- 主循环已校验布局时，把所有槽的开关依次编号，每帧只核对一个余数类。
+-- 不跨帧保留下标或网格引用，布局改变后按本帧的实际开关数重新排列。
+function Utils.spread_state_drifted(source, resolved, phase, interval)
+    for _, slot in ipairs(Utils.MESH_SLOTS) do
+        local data = resolved and resolved[slot]
+        local mesh = data and data.materials and Utils.get_mesh(source, slot)
+        if mesh then
+            local ok, lay = pcall(Utils.visibility_layout, mesh)
+            if ok and lay and lay.count > 0 then
+                if phase < lay.count and drifted(mesh, data, lay, phase, interval) then return true end
+                phase = (phase - lay.count) % interval
+            end
         end
     end
     return false

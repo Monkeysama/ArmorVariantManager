@@ -12,6 +12,7 @@
 --   写入:应用循环在材质开关重写的同一时机调用 apply。第一次写某个参数前记下它的原值
 --   (按 mesh 实例),取消覆盖时把原值写回。mesh 换实例(换装、读档)后原值重新记。
 local Palette = {}
+local profile = require("ArmorVariantManager_Core.Games.RE4.GameProfile")
 
 Palette.FORMAT = 1
 Palette.COMPONENTS = { "x", "y", "z", "w" }
@@ -465,6 +466,49 @@ function Palette.read_vars(mesh, j)
     return vars
 end
 
+-- 鬼武者调色只查将要读写的变量。索引返回值可能是无效哨兵，也可能
+-- 遇到哈希碰撞，必须回查实际名称和类型再写入。
+local function by_name(mesh, j, param)
+    local k = mesh:call("getMaterialVariableIndex", j, Palette.name_hash(param))
+    if type(k) ~= "number" or k < 0 or k % 1 ~= 0 then return end
+    local count = mesh:call("getMaterialVariableNum", j)
+    if type(count) ~= "number" or k >= count then return end
+    if mesh:call("getMaterialVariableName", j, k) ~= param then return end
+    local t = mesh:call("getMaterialVariableType", j, k)
+    if t == Palette.TYPE_FLOAT or t == Palette.TYPE_FLOAT4 then return { k=k, t=t } end
+end
+
+local function variable(mesh, j, param, st)
+    local all = st and st.vars[j]
+    if all then return all[param] end
+    if profile.name == "Onimusha" then
+        -- 局部命中不能视作完整参数表。渐变和血量叠加可能在之后请求其他参数。
+        local known = st and st.direct and st.direct[j]
+        if known and known[param] then return known[param] end
+        local perf = Palette.perf
+        local start = perf and perf.clock()
+        local ok, var = pcall(by_name, mesh, j, param)
+        if ok and var then
+            if st then
+                st.direct = st.direct or {}
+                known = known or {}
+                known[param] = var
+                st.direct[j] = known
+            end
+            if perf then perf.detail("paletteDirect", start) end
+            return var
+        end
+        -- 本材质退回原有全量枚举；其余材质仍可直接定位。
+        all = Palette.read_vars(mesh, j)
+        if st and st.direct then st.direct[j] = nil end
+        if perf then perf.detail("paletteFallback", start) end
+    else
+        all = Palette.read_vars(mesh, j)
+    end
+    if st then st.vars[j] = all end
+    return all[param]
+end
+
 function Palette.read_value(mesh, j, var)
     if var.t == Palette.TYPE_FLOAT then return try(function() return mesh:call("getMaterialFloat", j, var.k) end) end
     local v = try(function() return mesh:call("getMaterialFloat4", j, var.k) end)
@@ -497,8 +541,6 @@ function Palette.apply_mesh(mesh, slot_overrides, state, on_write, original)
         local any_touched = false
         for tk in pairs(st.touched) do if tk:sub(1, #prefix) == prefix then any_touched = true; break end end
         if ov or any_touched then
-            st.vars[j] = st.vars[j] or Palette.read_vars(mesh, j)
-            local vars = st.vars[j]
             -- 这次要写的参数:覆盖里有的 + 上次写过的(要还原的)
             local params = {}
             for p in pairs(ov or {}) do params[p] = true end
@@ -506,7 +548,7 @@ function Palette.apply_mesh(mesh, slot_overrides, state, on_write, original)
                 if tk:sub(1, #prefix) == prefix then params[tk:sub(#prefix + 1)] = true end
             end
             for p in pairs(params) do
-                local var = vars[p]
+                local var = variable(mesh, j, p, st)
                 local tk = prefix .. p
                 if var then
                     local want = ov and ov[p]
@@ -573,10 +615,8 @@ function Palette.fade_begin(mesh, slot_overrides, state, discrete, original)
             if tk:sub(1, #prefix) == prefix then params[tk:sub(#prefix + 1)] = true end
         end
         if next(params) then
-            st.vars[j] = st.vars[j] or Palette.read_vars(mesh, j)
-            local vars = st.vars[j]
             for p in pairs(params) do
-                local var = vars[p]
+                local var = variable(mesh, j, p, st)
                 local tk = prefix .. p
                 if var then
                     local want = ov and ov[p]
@@ -630,7 +670,7 @@ function Palette.fade_begin(mesh, slot_overrides, state, discrete, original)
             local le = by_param[tk]
             if not le then
                 -- 这一层的颜色两边都没改:也要把强度降下去再升回来,不然中点切模式时会跳
-                local var = (st.vars[e.j] or {})[layer]
+                local var = variable(mesh, e.j, layer, st)
                 local cur = var and var.t ~= Palette.TYPE_FLOAT and Palette.read_value(mesh, e.j, var)
                 if not is_tbl(cur) or not finite(cur[4]) then return end
                 if st.orig[tk] == nil then st.orig[tk] = cur end
@@ -717,8 +757,7 @@ function Palette.original(state, mesh, j, param)
     local st = state and state[tostring(mesh)]
     local o = st and st.orig[j .. "|" .. param]
     if o ~= nil then return o end
-    local vars = (st and st.vars[j]) or Palette.read_vars(mesh, j)
-    local var = vars[param]
+    local var = variable(mesh, j, param, st)
     return var and Palette.read_value(mesh, j, var) or nil
 end
 

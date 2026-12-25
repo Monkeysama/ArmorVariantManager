@@ -160,27 +160,54 @@ function Presets.library(io)
     end
 
     -- 目录索引:glob 成功时写一份,glob 用不了时靠它(加上顺序探测 pNNNN)找回预设
-    local function write_index()
+    local function write_index(existing)
         local ids = {}
         for id in pairs(cache) do ids[#ids + 1] = id end
         table.sort(ids)
+        if is_tbl(existing) and is_tbl(existing.ids) and #existing.ids == #ids then
+            local same = true
+            for i, id in ipairs(ids) do
+                if existing.ids[i] ~= id then same = false; break end
+            end
+            if same then return end
+        end
         pcall(io.dump, Presets.INDEX, { ids = ids })
     end
 
-    local function scan()
+    local function files()
+        local perf = io.perf
+        if io.preset_files then
+            local start = perf and perf.clock()
+            local ok, result, reason = pcall(io.preset_files)
+            if ok and type(result) == "table" then
+                if perf then perf.detail("presetNative", start) end
+                return result
+            end
+            if (not ok or reason) and log and log.warn then
+                log.warn("[AVM] preset enumeration failed, using Lua: " .. tostring(ok and reason or result))
+            end
+        end
+        -- fs.glob 会遍历整个 data，遇到系统代码页无法表示的文件名会抛错。
+        -- 这时仍用索引和顺序探测恢复，不能把失败当成空目录。
+        if io.glob then
+            local start = perf and perf.clock()
+            local ok, result = pcall(io.glob, config_dir .. "[/\\\\]presets[/\\\\].*\\.json")
+            if perf then perf.detail("presetGlob", start) end
+            if ok and type(result) == "table" then return result end
+        end
+    end
+
+    local function load_files()
         cache = {}
-        -- REFramework 的 fs.glob 会遍历整个 reframework/data(含别的 mod 和 WebView2 缓存),
-        -- 任何一个文件名转不成系统代码页(中文系统是 GBK,比如韩文、部分日文)就整体抛错:
-        -- "No mapping for the Unicode character exists in the target multi-byte code page."
-        -- 所以 glob 必须包 pcall,失败时退回索引 + 探测,不能让一次扫描把整个请求打断。
-        local ok, found = false, nil
-        if io.glob then ok, found = pcall(io.glob, "ArmorVariantManager[/\\\\]presets[/\\\\].*\\.json") end
-        if ok and type(found) == "table" then
+        local found = files()
+        if found then
+            local existing
             for _, raw in ipairs(found) do
                 local id = tostring(raw):match("([^/\\]+)%.json$")
-                if id and cache[id] == nil and id ~= Presets.INDEX_ID then read(id) end
+                if id == Presets.INDEX_ID then existing = io.load(Presets.INDEX)
+                elseif id and cache[id] == nil then read(id) end
             end
-            write_index()
+            write_index(existing)
             return
         end
         local index = io.load(Presets.INDEX)
@@ -194,6 +221,12 @@ function Presets.library(io)
             local id = string.format("p%04d", n)
             if cache[id] ~= nil or read(id) then misses = 0 else misses = misses + 1 end
         end
+    end
+
+    local function scan()
+        local start = io.perf and io.perf.clock()
+        load_files()
+        if io.perf then io.perf.detail("presetScan", start) end
     end
 
     function lib.refresh() cache = nil end

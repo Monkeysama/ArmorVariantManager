@@ -59,8 +59,11 @@ function Panel.new(deps)
         if #ui.toasts > 4 then table.remove(ui.toasts, 1) end
     end
 
-    local function refresh()
+    local perf, first_draw = deps.perf, false
+    local function refresh(opening)
+        local start = perf and perf.clock()
         local ok, s = pcall(deps.controller.snapshot)
+        if perf then perf.detail(opening and "panelOpenSnapshot" or "panelSnapshot", start) end
         if ok and type(s) == "table" then snap, snap_err = s, nil else snap_err = tostring(s) end
         snap_age = 0
     end
@@ -294,7 +297,8 @@ function Panel.new(deps)
         W.open_select = nil
         if on then
             docs = nil
-            refresh()
+            first_draw = true
+            refresh(true)
         else
             leave_page(ui.page)
             TextInput.clear()
@@ -452,7 +456,10 @@ function Panel.new(deps)
 
     function self.draw()
         if not self.open then TextInput.begin_layout(); return end
+        local start = perf and perf.clock()
         local ok, err = pcall(draw)
+        if perf then perf.detail(first_draw and "panelOpenDraw" or "panelDraw", start) end
+        first_draw = false
         if not ok then
             if log and log.warn then log.warn("[AVM] panel draw: " .. tostring(err)) end
         end

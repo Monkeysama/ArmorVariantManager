@@ -1,4 +1,4 @@
-Native components used by ArmorVariantManager_Portrait.dll
+Native components used by ArmorVariantManager_Portrait.dll and ArmorVariantManager_Native.dll
 
 REFramework plugin SDK (API 1.7.0)
 https://github.com/praydog/REFramework

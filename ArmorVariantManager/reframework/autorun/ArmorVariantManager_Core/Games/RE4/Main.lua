@@ -11,6 +11,12 @@ function Main.start(ctx)
     -- 不另开 GameProfile 局部变量:Main.start 的局部变量已在 Lua 的 200 个上限边上
     local profile = require("ArmorVariantManager_Core.Games.RE4.GameProfile")
     local config_dir = profile.config_dir
+    if profile.name ~= "Onimusha" then
+        local settings = json.load_file(config_dir .. "/Diagnostics.json")
+        if type(settings) == "table" and settings.enabled == true then
+            ctx.perf = require("ArmorVariantManager_Core.Games.RE4.Perf").new(profile.name)
+        end
+    end
     local mod_name = "ArmorVariantManager"
     local version = ctx.version
     -- 移植自 MHRise/MHWorld 差分管理器(v2.4.5 崛起版 / v3.3.0),按 RE4(chainsaw.*)的
@@ -656,15 +662,17 @@ function Main.start(ctx)
     -- 返回这个目标该用哪个配置键;nil = 没有可用配置(不受管)。
     -- 第二个返回值说明是怎么定下来的,给面板显示用。
     local function resolve_config_key(target)
-        if profile.name == "Onimusha" and target.borrowed then
-            -- A preview must not initialize a partial default or shadow a later gameplay capture.
+        if ctx.migrate_character then
             local key = target.config_key
-            if not loaded_configs[cfg_key(key)] then
-                if resolved_key_cache[key] == nil then
-                    resolved_key_cache[key] = json.load_file(get_config_path(key)) ~= nil
-                end
-                if not resolved_key_cache[key] then return nil, "none" end
+            if not loaded_configs[key] and resolved_key_cache[key] == nil then
+                resolved_key_cache[key] = ctx.migrate_character(config_dir, global_config.known,
+                    target.kind_id, get_config_path)
             end
+            -- 没有旧配置时只允许玩家本体采集初始造型，不能用过场的局部模型建档。
+            if target.borrowed and not loaded_configs[key] and not resolved_key_cache[key] then
+                return nil, "none"
+            end
+            return key, "character"
         end
         if profile.name ~= "RE4" then return target.config_key, "character" end
         local char = target.ident and target.ident.character
@@ -1073,7 +1081,15 @@ function Main.start(ctx)
     -- pal:叠好的覆盖表(v3 = 生效的方案,v2 = config.palette)。还原的目标优先取 mdf2 文件里的原值
     -- (mdf2_cache:{ [相对路径] = 解析结果 | false },换 mdf / 重读映射时清空)
     local mdf2_cache = {}
-    local function file_original(mesh, _, material, param) return Mdf2.file_value(mesh, material, param, mdf2_cache) end
+    Palette.perf = profile.name == "Onimusha" and ctx.perf or nil
+    local function file_original(mesh, _, material, param)
+        local perf = Palette.perf
+        if not perf then return Mdf2.file_value(mesh, material, param, mdf2_cache) end
+        local start = perf.clock()
+        local value, reason = Mdf2.file_value(mesh, material, param, mdf2_cache)
+        perf.detail("paletteOriginal", start)
+        return value, reason
+    end
     local function apply_palette(target, source, pal)
         local state = palette_state[target.id]
         if pal and next(pal) == nil then pal = nil end
@@ -1144,6 +1160,7 @@ function Main.start(ctx)
     -- 套用 = 当前配置先进自动保存,再整份换成预设的内容。从不自动切换。
     -- ============================================================
     local preset_lib = Presets.library({
+        preset_files = ctx.preset_files, perf = ctx.perf,
         load = function(path) return json.load_file(path) end,
         dump = function(path, t) return json.dump_file(path, t) end,
         glob = (fs and fs.glob) and function(pattern) return fs.glob(pattern) end or nil,
@@ -1502,7 +1519,7 @@ function Main.start(ctx)
 
     -- 一个目标一帧的活。玩家和 CG 傀儡走的是**同一条**路径 —— 区别只在 target.source
     -- 是 BodyUpdater 还是一张 mesh 表,而那个区别整个封在 Utils.get_mesh 里。
-    local function apply_target(target, preview_active)
+    local function apply_target(target, preview_active, target_index)
         local source = target.source
         local kind_id, how = resolve_config_key(target)
 
@@ -1528,7 +1545,9 @@ function Main.start(ctx)
         -- resolve 的第一个参数只是变化检测的缓存键,必须**按目标**唯一:
         -- 同一个 kind 的两具傀儡同时在场时,用 kind_id 当键会让它俩互相顶掉签名,
         -- 表现成 changed 乱跳。
-        local resolved, changed, info = TransformManager.resolve(target.id, config, target.context, source)
+        if ctx.perf then ctx.perf.mark("other") end
+        local resolved, changed, info = TransformManager.resolve(target.id, config, target.context, source, true)
+        if ctx.perf then ctx.perf.mark("resolve") end
         if info.v3 and not target.borrowed and type(target.id) == "string" and target.id:sub(1, 7) == "player:" then
             hotkey_ctx = { kind_id = kind_id, config = config, v3 = info.v3, layers = info.layers }
             -- 条件状态的武器显示属于新版特性;关掉时只按全局「隐藏收纳武器」
@@ -1543,12 +1562,19 @@ function Main.start(ctx)
 
         -- SKS 键组:整套造型 → 状态组按叠加顺序合并;按 head 网格认人,循环结束统一发送
         if Main.nf and info.v3 and target.ident and target.ident.head_mesh then
-            frame_sks[#frame_sks + 1] = { head = target.ident.head_mesh, want = ModelV3.sks_of(config, info.v3.picks),
+            local want
+            if info.manual then want = info.manual.sks else want = ModelV3.sks_of(config, info.v3.picks) end
+            frame_sks[#frame_sks + 1] = { head = target.ident.head_mesh, want = want,
                 player = type(target.id) == "string" and target.id:sub(1, 7) == "player:" }
         end
 
         -- 一:mesh 实例被换掉 —— 之前写的开关必然全丢,无条件重新应用。每帧四次指针比较,很便宜。
-        local identity = Utils.get_mesh_identity(source)
+        -- 原生核对过整套实例、所属对象和路径的目标在换件时会重建，身份串随该目标一起失效。
+        local identity = target.material_counts and target.verified_identity
+        if not identity then
+            identity = Utils.get_mesh_identity(source)
+            if target.material_counts then target.verified_identity = identity end
+        end
         local mesh_swapped = (last_mesh_identity[target.id] ~= identity)
         if mesh_swapped and last_mesh_identity[target.id] ~= nil and Targets.on_mesh_swapped then Targets.on_mesh_swapped(target) end
         last_mesh_identity[target.id] = identity
@@ -1561,7 +1587,7 @@ function Main.start(ctx)
             ds = { picks = {}, trans = {}, owner = {}, drives = {} }
             dissolve_state[target.id] = ds
         end
-        local switched = {}
+        local switched = force_reapply and {}
         for key, cur in pairs(info.layers) do
             local old = ds.picks[key]
             if not fresh and old and old.name ~= cur.name then
@@ -1569,14 +1595,14 @@ function Main.start(ctx)
                 trans_seq = trans_seq + 1
                 tr.seq = trans_seq
                 ds.trans[key] = tr
-                switched[key] = true
+                if switched then switched[key] = true end
             end
             ds.picks[key] = cur
         end
 
         -- 血量驱动:起点外观(各驱动层取本段起点)照常应用,和本段终点不同的材质按进度溶解
         local drive_map, drive_stopped = nil, false
-        local now_drives = {}
+        local now_drives = next(ds.drives) and {} or ds.drives
         if next(info.drives) and not Main.nf then
             -- 新版特性关闭:不做逐渐溶解,每段走过一半就直接切到这一段的终点外观;只在外观变化时重写
             local snap_picks, parts = copy_picks(info.picks), {}
@@ -1644,21 +1670,25 @@ function Main.start(ctx)
             end
             trans = edit or trans
         end
-        local function owner_of(slot, mat)
-            return Dissolve.transition_layer(owner[slot] and owner[slot][mat],
-                prev_owner[slot] and prev_owner[slot][mat], trans)
-        end
-
         -- 二:mesh 没换但开关被游戏重置了 —— 每帧全量核对太浪费,隔几十帧抽一次。
         -- 预览期间要跳过:那时 mesh 上的状态是故意和 resolved 不一致的,不是漂移。
         local drifted = false
         if (not changed) and (not mesh_swapped) and (not force_reapply) and (not preview_active)
-            and not profile.re9 and (frame_counter % DRIFT_CHECK_INTERVAL == 0) then
-            for _, slot in ipairs(Utils.slots(source)) do
-                local slot_data = resolved and resolved[slot]
-                if slot_data then
-                    local mesh = Utils.get_mesh(source, slot)
-                    if Utils.slot_state_drifted(mesh, slot_data) then drifted = true; break end
+            and not profile.re9 then
+            local phase = (frame_counter + (target_index - 1) * 7) % DRIFT_CHECK_INTERVAL
+            if target.material_counts then
+                local start = ctx.perf and ctx.perf.clock()
+                drifted = Utils.spread_state_drifted(source, resolved, phase, DRIFT_CHECK_INTERVAL)
+                if ctx.perf then ctx.perf.detail(drifted and "driftFound" or "driftCheck", start) end
+            else
+                local slots = Utils.slots(source)
+                for i = 1 + phase, #slots, DRIFT_CHECK_INTERVAL do
+                    local slot = slots[i]
+                    local slot_data = resolved and resolved[slot]
+                    if slot_data and Utils.slot_state_drifted(Utils.get_mesh(source, slot), slot_data) then
+                        drifted = true
+                        break
+                    end
                 end
             end
         end
@@ -1670,6 +1700,10 @@ function Main.start(ctx)
             restore_preview_snapshot(source, preview_ending.saved)
         end
         if changed or mesh_swapped or drifted or force_reapply or use_preview or drive_map or drive_stopped then
+            local function owner_of(slot, mat)
+                return Dissolve.transition_layer(owner[slot] and owner[slot][mat],
+                    prev_owner[slot] and prev_owner[slot][mat], trans)
+            end
             apply_resolved(source, resolved, use_preview, owner_of, trans, drive_map, config.armor_mirrors_body == true)
             -- 记住这次谁写了哪个材质;没写到的沿用旧的,好让"放手"那一帧还找得到是哪一层
             for slot, mats in pairs(owner) do
@@ -1677,6 +1711,7 @@ function Main.start(ctx)
                 for m, k in pairs(mats) do prev_owner[slot][m] = k end
             end
         end
+        if ctx.perf then ctx.perf.mark("visibility") end
         -- 调色盘:和材质开关同一套时机(换实例 / 配置变了 / 被重置 / 强制重写);预览和血量驱动的
         -- 每帧重写不带它,调色值不会被那些路径改掉。v3 另外看生效的调色方案组合变了没有
         -- (条件状态只带调色方案时,材质开关的 changed 不会变)
@@ -1694,7 +1729,15 @@ function Main.start(ctx)
             return
         end
         local names, src, hpw, pmasks = nil, nil, nil, nil
-        if info.v3 then names, src, hpw, pmasks = ModelV3.palette_sources(config, info.v3) end
+        if info.manual then
+            local plan = info.manual
+            if not plan.names then
+                plan.names, plan.src, plan.hp, plan.masks = ModelV3.palette_sources(config, info.v3)
+            end
+            names, src, hpw, pmasks = plan.names, plan.src, plan.hp, plan.masks
+        elseif info.v3 then
+            names, src, hpw, pmasks = ModelV3.palette_sources(config, info.v3)
+        end
         -- 血量状态带来的方案:按血量进度加权叠加,权重平滑追向目标(同血量溶解,掉血时颜色渐变过去)。
         -- 这些方案不参与「组合变了就按时间渐变」:签名和渐变时长只看完全生效的方案;权重一变就直接重写
         local fixed, fixed_src, weights, wsig = names, src, nil, ""
@@ -1802,16 +1845,21 @@ function Main.start(ctx)
             if not ok then note_error("dissolve styles preload", err) end
         end
         -- 推进正在跑的溶解过渡(和有没有目标无关:目标消失时动画自己会清掉)
+        if ctx.perf then ctx.perf.mark("setup") end
         if Dissolve.sync_targets then Targets.collect() end
+        if ctx.perf then ctx.perf.mark("targets") end
         Dissolve.update()
+        if ctx.perf then ctx.perf.mark("dissolve") end
         frame_heights = {}
-        frame_sks = {}
+        for i = #frame_sks, 1, -1 do frame_sks[i] = nil end
         hotkey_ctx = nil
         Main.hotkey_bound = nil
         if Registry.end_frame then Registry.end_frame() end   -- 上一帧中途出错时没关掉的条件缓存
         if Utils.end_frame then Utils.end_frame() end
         frame_weapons = nil
+        if ctx.perf then ctx.perf.mark("other") end
         local targets = Targets.collect()
+        if ctx.perf then ctx.perf.mark("targets", #targets) end
         if profile.name ~= "RE4" then Main.release_missing_re9_targets(targets) end
         if #targets == 0 then
             if profile.re9 then Main.weapon_visibility.apply(nil) end
@@ -1827,7 +1875,7 @@ function Main.start(ctx)
         -- 同一帧里各目标共用玩家的 context,条件取值按 context 记一份(Registry.begin_frame)
         if Registry.begin_frame then Registry.begin_frame() end
         -- 网格与开关布局同理(Utils.begin_frame),帧内只取一次
-        if Utils.begin_frame then Utils.begin_frame() end
+        if Utils.begin_frame then Utils.begin_frame(targets[1].source, targets[1].material_counts) end
 
         -- 定位预览:过期就清掉并强制恢复一次
         local preview_active = false
@@ -1855,8 +1903,10 @@ function Main.start(ctx)
             Utils.prune_material_names(seen)
         end
 
-        for _, target in ipairs(targets) do
-            local ok, err = pcall(apply_target, target, preview_active)
+        for index, target in ipairs(targets) do
+            if ctx.perf then ctx.perf.mark("conditions") end
+            local ok, err = pcall(apply_target, target, preview_active, index)
+            if ctx.perf then ctx.perf.mark("palette") end
             Dissolve.effect_scope(nil)   -- apply_target 中途抛错时 apply_resolved 来不及清
             -- 一个目标炸掉(傀儡正好这一帧被销毁之类)不该让其它目标也停掉
             if not ok then
@@ -1906,9 +1956,14 @@ function Main.start(ctx)
     end)
 
     re.on_frame(function()
-        local started = ctx.frame_sample and os.clock()
+        if ctx.perf then ctx.perf.begin() end
         local ok, err = pcall(frame_logic)
-        if not ok then note_error("on_frame", err) end
+        if not ok then
+            -- 不能把失败帧的托管对象留给后面的 UI 或下一帧。
+            Registry.end_frame()
+            Utils.end_frame()
+            note_error("on_frame", err)
+        end
         -- 整套造型快捷键:看这一帧新按下的 Alt + 数字;切换提示画在左上角
         if hotkey_logic and Main.nf then
             local ok_h, err_h = pcall(hotkey_logic.tick)
@@ -1918,6 +1973,7 @@ function Main.start(ctx)
         -- 调色页「替换 mdf」:等新 mdf2 加载完再换上(见 MdfReplace.lua)
         local ok_r, err_r = pcall(MdfReplace.tick)
         if not ok_r then note_error("mdf_replace", err_r) end
+        if ctx.perf then ctx.perf.mark("other") end
         -- 独立面板(没有 REFF 时的兜底界面):采样输入 → 布局并绘制 → 原位输入框。各自保护,出错不影响应用
         local panel = Main.panel
         if panel then
@@ -1926,7 +1982,8 @@ function Main.start(ctx)
             panel.draw()
             panel.draw_inputs()
         end
-        if started then ctx.frame_sample(os.clock() - started) end
+        if ctx.perf then ctx.perf.finish(panel ~= nil and panel.is_open(), ok and Targets.reused_player) end
+        if ctx.frame_sample then ctx.frame_sample() end
     end)
 
     -- ============================================================
@@ -3471,16 +3528,22 @@ function Main.start(ctx)
         end
     end)
 
-    -- REFF 面板显示时屏蔽游戏的鼠标并接管光标模式(键盘不拦)。装不上(类型变了)只记日志,不影响其他功能。
-    pcall(function()
-        local InputGuard = require("ArmorVariantManager_Core.Games.RE4.InputGuard")
-        if profile.name ~= "RE4" then return end
-        InputGuard.install(function()
-            return global_config.block_game_mouse ~= false
-                and (InputGuard.reff_visible() or (Main.panel ~= nil and Main.panel.is_open()))
-        end,
-            function(msg) log.warn(msg) end)
-    end)
+    -- RE4 接管鼠标，鬼武者只固定镜头旋转。两者共用面板开关。
+    do
+        local ok, err = pcall(function()
+            local InputGuard = require("ArmorVariantManager_Core.Games.RE4.InputGuard")
+            local function active()
+                return global_config.block_game_mouse ~= false
+                    and ((Main.panel ~= nil and Main.panel.is_open()) or InputGuard.reff_visible())
+            end
+            if profile.name == "RE4" then
+                InputGuard.install(active, log.warn or log.info)
+            elseif profile.name == "Onimusha" then
+                require("ArmorVariantManager_Core.Games.Onimusha.CameraGuard").install(active)
+            end
+        end)
+        if not ok then (log.warn or log.info)("[AVM] InputGuard: " .. tostring(err)) end
+    end
 
     -- 整套造型快捷键:Alt + 数字切到绑定的整套造型(手动选择),按住 Alt 时不让游戏读到绑定的数字键(换武器)。
     -- 只作用于主控角色;一个都没绑时不碰键盘
@@ -3731,7 +3794,7 @@ function Main.start(ctx)
     if Main.reff then
         local ok_p, err_p = pcall(function()
             Main.panel = require("ArmorVariantManager_Core.Games.RE4.Panel.Panel").new({
-                controller = Main.reff, global_config = global_config, save_global_settings = save_global_settings,
+                controller = Main.reff, perf = ctx.perf, global_config = global_config, save_global_settings = save_global_settings,
                 version = version, hotkeys = Ops.PANEL_KEYS,
                 set_language = function(lang)
                     if Ops.set_global(global_config, "language", lang) then save_global_settings() end

@@ -106,15 +106,23 @@ local function finish()
     end
 end
 
-function Morph.install(diagnostics)
+function Morph.install(diagnostics, perf)
     debug_enabled = diagnostics
     re.on_pre_application_entry("BeginRendering", function()
+        if not next(pending) then return end
+        local started = perf and perf.clock()
         for v, mesh in pairs(pending) do
             local ok, err = pcall(apply, mesh, v)
             if not ok then report(err) end
         end
+        if perf then perf.render(perf.clock() - started) end
     end)
-    re.on_application_entry("EndRendering", finish)
+    re.on_application_entry("EndRendering", function()
+        if #undo == 0 then return end
+        local started = perf and perf.clock()
+        finish()
+        if perf then perf.render(perf.clock() - started) end
+    end)
     re.on_script_reset(finish)
 end
 
