@@ -186,10 +186,15 @@ end}
 local coat = mesh()
 source.body = coat
 local gain = vec(1,0.75,0.2,1)
+local mark_gain = vec(0.1, 0.4, 0.3, 0.7)
 local original_call = coat.call
 function coat:call(name,j,k,v)
     if name=="getMaterialVariableName" and k==0 then return "Rec_RTTChannelControl" end
-    if name=="getMaterialFloat4" then assert(j==0 and k==0);return gain end
+    if name=="getMaterialFloat4" and k==0 then
+        assert(j~=2, "unrelated material on an opted-in mesh")
+        return j==0 and gain or mark_gain
+    end
+    if name=="setMaterialFloat4" and j==1 then assert(k==0);mark_gain=v;return end
     if name=="setMaterialFloat4" then assert(j==0 and k==0);gain=v;return end
     return original_call(self,name,j,k,v)
 end
@@ -209,6 +214,22 @@ assert(#errors==0,errors[1])
 assert(gain.y==2.25 and gain.z==0.2 and dose==0)
 live.tick(targets,true,true)
 assert(gain.y==2.25 and dose==0)
+-- 不破洞的仿生人也能调强度，包含同一网格其他材质维持绑定时的逐材质回滚。
+local function check_mark(x, y, expected)
+    coat.rate = vec(x,y,1,1)
+    live.tick(targets,true,true)
+    assert(#errors==0,errors[1])
+    assert(math.abs(mark_gain.y-expected)<1e-5 and mark_gain.x==0.1 and mark_gain.z==0.3 and mark_gain.w==0.7)
+end
+check_mark(1,0,1.2)
+coat.cloth=0
+check_mark(0,3,1.2)
+assert(gain.y==0.75 and coat.textures[1].path=="live.rtex")
+damage.on_palette_write(coat,1,"Rec_RTTChannelControl",{0.1,0.6,0.3,0.7})
+check_mark(0.5,0,1.8)
+coat.cloth=1
+check_mark(0,-1,0.6)
+assert(gain.y==2.25 and coat.textures[1].path=="live.rtex")
 local function array(entry)
     return {get_size=function() return 1 end, get_element=function(_, i) assert(i==0); return entry end}
 end
@@ -285,4 +306,4 @@ assert(not damage.clear(targets[1]) and ctrl.cleared==1)
 assert(gain.y==0.5 and dose==-0.003 and not damage.test(targets[1],"left"))
 scar()
 assert(ctrl.size==latest and damage.status().scaled==9 and #errors==0,errors[1])
-print("PASS: RE4 stamp scaling, cloth-only intensity, recovery, test positions and reset")
+print("PASS: RE4 stamp scaling, cloth and hit-effect intensity, recovery, test positions and reset")

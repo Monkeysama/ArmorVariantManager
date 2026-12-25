@@ -3,17 +3,27 @@
 local HitRecord = {}
 local SLOT = "RecordSys_rtt"
 
+-- 接图按整个网格，强度按单个材质。两者共用此判定，变量顺序不固定。
+local function scan_material(mesh, j, gain)
+    local enabled, index = false, nil
+    for k = 0, (mesh:call("getMaterialVariableNum", j) or 0) - 1 do
+        local name = mesh:call("getMaterialVariableName", j, k)
+        if gain and name == gain then
+            index = k
+        elseif not enabled and name == "Cloth_ON" then
+            enabled = (mesh:call("getMaterialFloat", j, k) or 0) > 0
+        elseif not enabled and name == "LIL_HitRate" then
+            local rate = mesh:call("getMaterialFloat4", j, k)
+            enabled = rate and (rate.x > 0 or rate.y > 0)
+        end
+        if enabled and (not gain or index) then return true, index end
+    end
+    return enabled, index
+end
+
 local function opted_in(mesh, count)
     for j = 0, count - 1 do
-        for k = 0, (mesh:call("getMaterialVariableNum", j) or 0) - 1 do
-            local name = mesh:call("getMaterialVariableName", j, k)
-            if name == "Cloth_ON" then
-                if (mesh:call("getMaterialFloat", j, k) or 0) > 0 then return true end
-            elseif name == "LIL_HitRate" then
-                local rate = mesh:call("getMaterialFloat4", j, k)
-                if rate and (rate.x > 0 or rate.y > 0) then return true end
-            end
-        end
+        if scan_material(mesh, j) then return true end
     end
     return false
 end
@@ -25,7 +35,7 @@ end
 function HitRecord.new(profile, utils, report, settings)
     if profile.name ~= "RE4" then return nil end
     local api, owned, originals = {}, {}, {}
-    if settings then api.damage = require("ArmorVariantManager_Core.Games.RE4.HitDamage").new(utils, settings, report) end
+    if settings then api.damage = require("ArmorVariantManager_Core.Games.RE4.HitDamage").new(utils, settings, report, scan_material) end
     local next_check, attacher_type = 0, nil
 
     -- 与 DissolveStyles 相同：不保留 getMaterialTexture 返回的临时 holder，

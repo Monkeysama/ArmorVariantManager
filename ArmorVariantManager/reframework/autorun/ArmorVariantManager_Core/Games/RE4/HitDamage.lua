@@ -63,17 +63,11 @@ local function recovery(op, state, multiplier)
     state.written = next_value
 end
 
-local function collect_rows(mesh, state)
+local function collect_rows(mesh, state, scan_material)
     local rows = {}
     for j = 0, (mesh:call("get_MaterialNum") or 0) - 1 do
-        local cloth, index
-        for k = 0, (mesh:call("getMaterialVariableNum", j) or 0) - 1 do
-            local name = mesh:call("getMaterialVariableName", j, k)
-            if name == GAIN then index = k
-            elseif name == "Cloth_ON" then cloth = (mesh:call("getMaterialFloat", j, k) or 0) > 0 end
-            if cloth ~= nil and (not cloth or index) then break end
-        end
-        if cloth and index then
+        local enabled, index = scan_material(mesh, j, GAIN)
+        if enabled and index then
             local name = mesh:call("getMaterialName", j)
             local old = state.rows[j]
             rows[j] = old and old.name == name and old.index == index and old or { index = index, name = name }
@@ -111,7 +105,7 @@ local function test_projection(mesh, part)
     return controller, pos, dir
 end
 
-function Damage.new(utils, settings, report)
+function Damage.new(utils, settings, report, scan_material)
     local api, meshes, operators, controllers = {}, {}, {}, {}
     local installed, hook_error, draw_count = false, nil, 0
     local testing
@@ -187,7 +181,7 @@ function Damage.new(utils, settings, report)
             local state = meshes[mesh] or { rows = {} }
             meshes[mesh] = state
             if settings.hit_record_strength ~= 1 then
-                guard("collect", collect_rows, mesh, state)
+                guard("collect", collect_rows, mesh, state, scan_material)
                 guard("strength", strength, mesh, state, settings.hit_record_strength)
             elseif next(state.rows) then
                 guard("strength", strength, mesh, state, 1)
