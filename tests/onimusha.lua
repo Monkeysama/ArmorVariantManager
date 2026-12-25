@@ -532,6 +532,52 @@ loneRoot.get_Valid=true
 lone.get_GameObject.get_Valid=true
 motions={motion(loneRoot,lone)}
 assert(collect()[1].source.head==lm, "native and actor unavailable, use Lua Motion")
+
+-- 具名查询只能找到第一个副本。应按同帧组件索引分别绑定，不能把两个演员合成一个。
+do
+    hooks["onPlayStartTimeline(System.Int32)"]()
+    local second = actor(nil)
+    local function meshFor(path)
+        local _, m = part("ignored",path)
+        return setting(m)
+    end
+    local other = fields({_MeshSettingList=list({meshFor("ch001_00_00_event.mesh"),
+        meshFor("ch001_00_10_event.mesh"),meshFor("ch001_00_20_event.mesh")})})
+    other.get_GameObject = second
+    second["getComponent(System.Type)"] = other
+    puppet.get_Valid, puppet.get_Name, second.get_Name = true, "Pl000_00", "Pl000_00"
+    local actors = {component,other}
+    local searches = 0
+    scene["findComponents(System.Type)"] = function(kind)
+        if kind=="via.motion.Motion" then return find(kind) end
+        searches=searches+1
+        return obj({get_Length=#actors,["GetValue(System.Int32)"]=function(i) return actors[i+1] end})
+    end
+    local descriptors = {{index=0,count=2,name="Pl000_00"}, {index=1,count=2,name="Pl000_00"}}
+    avm_native.locate=function(isMotion)
+        if isMotion then return {{index=0,count=1,path="ch001_03_10_event.mesh",name="copy"}} end
+        return descriptors
+    end
+    native.init({enabled=true})
+    local pair=collect()
+    assert(#pair==2 and pair[1].id~=pair[2].id and searches==1)
+    assert(pair[1].kind_id=="ch001_01_00" and pair[2].kind_id=="ch001_00_00")
+    assert(collect()==pair and searches==1, "native actor cache includes both copies")
+    loneRoot.get_Name="copy"
+    assert(native.roots(scene,true)[1]==loneRoot)
+    lm.getMesh.get_ResourcePath="ch004_03_10_event.mesh"
+    assert(not native.roots(scene,true), "reject Motion index when the resource changed")
+    lm.getMesh.get_ResourcePath="ch001_03_10_event.mesh"
+    actors={component,component}
+    assert(not native.roots(scene,false), "duplicate resolution cannot silently drop the second actor")
+    native.init({})
+    actors={component}
+    assert(not native.roots(scene,false), "reject stale array count")
+    hooks["requestSkip"]()
+    assert(#collect()==1 and collect()[1].source.body==em, "rebind via Lua on stale descriptor")
+    avm_native.locate=nil
+end
+print("PASS: same-name native actors, Motion verification, stale and duplicate descriptor fallback")
 support.ids=originalIds
 avm_native=nil
 native.init(nil)

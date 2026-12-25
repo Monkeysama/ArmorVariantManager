@@ -1,6 +1,7 @@
--- 只交换枚举、路径和名称。所有实际的游戏对象仍由 Lua 绑定。
+-- 只交换枚举、路径和可序列化的场景定位信息。所有实际的游戏对象仍由 Lua 绑定。
 local Native = {}
 local api, diagnostic
+local guidHits, indexHits = 0, 0
 local warned, retry = {}, {}
 local frame, playerHits, actorScans, motionScans, eventHits, failures = 0, 0, 0, 0, 0, 0
 
@@ -12,6 +13,7 @@ function Native.init(settings)
     api = enabled and valid and candidate or nil
     diagnostic = type(settings) == "table" and settings.enabled == true
     warned, retry = {}, {}
+    guidHits, indexHits = 0, 0
     frame, playerHits, actorScans, motionScans, eventHits, failures = 0, 0, 0, 0, 0, 0
     if diagnostic then
         log.info("[AVM Onimusha] native=" .. (api and "v1" or (enabled and "unavailable" or "disabled")))
@@ -34,8 +36,9 @@ end
 function Native.tick()
     frame = frame + 1
     if diagnostic and api and frame % 600 == 1 and frame > 1 then
-        log.info(("[AVM Onimusha] native playerReuse=%d actorScans=%d motionScans=%d eventReuse=%d fallbacks=%d")
-            :format(playerHits, actorScans, motionScans, eventHits, failures))
+        log.info(("[AVM Onimusha] native playerReuse=%d actorScans=%d motionScans=%d eventReuse=%d fallbacks=%d guidRoots=%d indexedRoots=%d")
+            :format(playerHits, actorScans, motionScans, eventHits, failures, guidHits, indexHits))
+        guidHits, indexHits = 0, 0
         playerHits, actorScans, motionScans, eventHits, failures = 0, 0, 0, 0, 0
     end
 end
@@ -62,16 +65,69 @@ function Native.player(ids, order, paths)
     return true
 end
 
-local function lookup(scene, motion)
-    local names, reason = api.roots(motion)
-    if type(names) ~= "table" then return nil, reason or "invalid root list" end
-    local result = {}
-    for i, name in ipairs(names) do
-        if type(name) ~= "string" or name == "" then return nil, "invalid name" end
-        local go = scene:call("findGameObject(System.String)", name)
-        if not go or not go:call("get_Valid") then return nil, "root disappeared" end
-        result[i] = go
+local function by_guid(scene, bytes)
+    if type(bytes) ~= "string" or #bytes ~= 16 then return end
+    local guid = ValueType.new(sdk.find_type_definition("System.Guid"))
+    for offset=0,12,4 do
+        local value = string.unpack("<I4", bytes, offset+1)
+        guid:write_dword(offset, value)
     end
+    return scene:call("findGameObject(System.Guid)", guid)
+end
+
+-- 临时演员有时没有可回查的 GUID。索引只在这一次调用内有效，重取同类组件后
+-- 核对数量、根节点名和 Motion 资源；任何冲突都把整批交给原来的 Lua 搜索。
+local function indexed(array, entry, motion)
+    if not array or array:call("get_Length") ~= entry.count or entry.index < 0
+        or entry.index >= entry.count then return end
+    local component = array:call("GetValue(System.Int32)", entry.index)
+    local go = component and component:call("get_GameObject")
+    if not go or not go:call("get_Valid") then return end
+    if not motion then return go end
+    local mesh = go:call("getComponent(System.Type)", sdk.typeof("via.render.Mesh"))
+    local res = mesh and mesh:call("get_MeshReady") and mesh:call("getMesh")
+    if not res or res:call("get_ResourcePath") ~= entry.path then return end
+    local transform = go:call("get_Transform")
+    local parent = transform and transform:call("get_Parent")
+    return parent and parent:call("get_GameObject")
+end
+
+local function lookup(scene, motion)
+    local locate = api.locate or api.roots
+    local entries, reason = locate(motion)
+    if type(entries) ~= "table" then return nil, reason or "invalid root list" end
+    local result, seen, array = {}, {}
+    local guidCount, indexCount = 0, 0
+    for i, item in ipairs(entries) do
+        local go
+        if type(item) == "string" and item ~= "" then
+            -- 旧版 DLL 已在原生侧核对名称。
+            go = scene:call("findGameObject(System.String)", item)
+        elseif type(item) == "table" and type(item.name) == "string" then
+            if item.guid then
+                local ok, obj = pcall(by_guid, scene, item.guid)
+                if ok and obj then go = obj; guidCount = guidCount + 1 end
+            elseif item.named then
+                go = scene:call("findGameObject(System.String)", item.name)
+            end
+            if not go then
+                local kind = motion and "via.motion.Motion" or "app.CharacterTimelineEventActorPlayer"
+                array = array or scene:call("findComponents(System.Type)", sdk.typeof(kind))
+                go = indexed(array, item, motion)
+                indexCount = indexCount + 1
+            end
+            if not go or not go:call("get_Valid") or go:call("get_Name") ~= item.name then
+                return nil, "root changed during lookup"
+            end
+        else
+            return nil, "invalid root descriptor"
+        end
+        if not go or not go:call("get_Valid") then return nil, "root disappeared" end
+        local key = go:get_address()
+        if seen[key] then return nil, "duplicate resolved root" end
+        seen[key], result[i] = true, go
+    end
+    guidHits, indexHits = guidHits + guidCount, indexHits + indexCount
     return result
 end
 

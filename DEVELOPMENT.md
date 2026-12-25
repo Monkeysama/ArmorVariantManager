@@ -104,6 +104,8 @@ Copy-Item release/build/native/Release/ArmorVariantManager_Native.dll ArmorVaria
 
 鬼武者读取 `reframework/data/ArmorVariantManagerOnimusha/Diagnostics.json`。用 `{"enabled":true}` 开启性能采样，用 `{"enabled":true,"native":false}` 对照纯 Lua 路径，修改设置后重载脚本。日志中的 `native=v1` 表示接口已注册。每 600 帧输出玩家复用帧数、演员和 Motion 扫描成功次数、过场复用帧数和原生失败次数。失败后该入口暂停 120 帧再试，期间继续走 Lua。
 
+过场优先使用经原生回查的场景 GUID，缺失时可用已验证的名称或同帧组件索引。按索引重取时核对数组长度、对象名、重复实例和 Motion 资源，结果不一致时整批退回 Lua。日志中的 `guidRoots`、`indexedRoots` 分别记录经 GUID 和索引成功解析的根对象数。
+
 ### 原生预览
 
 以下以 Visual Studio 多配置生成器为例，在 x64 开发环境执行：

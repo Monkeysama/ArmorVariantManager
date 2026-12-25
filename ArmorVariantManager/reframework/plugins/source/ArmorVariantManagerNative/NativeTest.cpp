@@ -24,7 +24,8 @@ struct String {
     }
 };
 String path(L"ART\\ch001_00_00.mesh"), rootName(L"Pl000_00"), node(L"Body");
-int player, mesh, other, root, go, list;
+int player, mesh, other, root, go, list, second;
+bool pairMode, reference;
 bool replace, duplicate, invalid, fail, missing, warn;
 REFLuaStateCreatedCb attach;
 int reads;
@@ -45,7 +46,19 @@ int invoke(REFrameworkMethodHandle m, void* self, void** args, unsigned bytes, v
     else if (name == "get_ResourcePath") ptr(&path);
     else if (name.starts_with("findComponents")) ptr(&list);
     else if (name == "get_Length") number(2);
-    else if (name == "get_GameObject") ptr(self == &root ? &root : &go);
+    else if (name == "GetValue(System.Int32)") ptr(pairMode && *args ? &second : &player);
+    else if (name == "get_GameObject") ptr(self == &root ? &root : self == &second ? &second : &go);
+    else if (name == "createRefId(via.GameObject)") {
+        if (reference) {
+            number(*args == &second ? 22 : 11);
+            static_cast<unsigned char*>(out)[15] = 0xff;
+        }
+    }
+    else if (name == "findGameObject(System.Guid)") {
+        auto data = static_cast<unsigned char*>(*args);
+        assert(data[15] == 0xff);
+        ptr(data[0] == 22 ? &second : &go);
+    }
     else if (name == "get_Name") ptr(self == &root ? &rootName : &node);
     else if (name == "get_Parent") ptr(&root);
     else if (name.starts_with("findGameObject")) ptr(duplicate ? nullptr : *args == &rootName ? &root : &go);
@@ -141,13 +154,52 @@ int main(int argc, char** argv) {
             assert(adapter.player(ids,order,{body="art/ch001_00_00.mesh"}))
             assert(adapter.player(ids,order))
             assert(not adapter.player(ids,order,{body="another.mesh"}))
-            local fake={call=function() return true end}
+            local fake={call=function(_,key) return key=="get_Name" and "Pl000_00" or true end,
+                get_address=function() return 1 end}
             local scene={call=function(_,method,name)
                 assert(method=="findGameObject(System.String)" and name=="Pl000_00")
                 return fake
             end}
             assert(adapter.roots(scene,true)[1]==fake)
         )lua");
+        duplicate = pairMode = reference = true;
+        run(L, R"lua(
+            local entries = a.locate(false)
+            assert(#entries==2 and entries[1].name==entries[2].name)
+            assert(#entries[1].guid==16 and entries[1].guid~=entries[2].guid)
+            sdk={find_type_definition=function(name) assert(name=="System.Guid"); return name end,
+                typeof=function(kind) return kind end}
+            ValueType={new=function() return {write_dword=function(self,offset,v) self[offset]=v end} end}
+            function makeGO(id)
+                return {get_address=function() return id end,call=function(_,key)
+                    if key=="get_Name" then return "Body" end
+                    return key=="get_Valid"
+                end}
+            end
+            objects={makeGO(11), makeGO(22)}
+            local scene={call=function(_,key,guid)
+                assert(key=="findGameObject(System.Guid)" and guid[12]==0xff000000)
+                return objects[guid[0]//11]
+            end}
+            local roots=adapter.roots(scene,false)
+            assert(#roots==2 and roots[1]==objects[1] and roots[2]==objects[2])
+        )lua");
+        reference = false;
+        run(L, R"lua(
+            local entries=a.locate(false)
+            assert(#entries==2 and not entries[1].guid and not entries[1].named and entries[2].index==1)
+            local array={call=function(_,method,i)
+                if method=="get_Length" then return 2 end
+                return {call=function() return objects[i+1] end}
+            end}
+            local scene={call=function(_,key,kind)
+                assert(key=="findComponents(System.Type)" and kind=="app.CharacterTimelineEventActorPlayer")
+                return array
+            end}
+            local roots=adapter.roots(scene,false)
+            assert(#roots==2 and roots[1]==objects[1] and roots[2]==objects[2])
+        )lua");
+        duplicate = pairMode = false;
         lua_close(L);
     }
     FreeLibrary(dll);

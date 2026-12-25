@@ -175,6 +175,8 @@ struct Scene : Common {
     Method current = method("via.SceneManager", "get_CurrentScene");
     Method find = method("via.Scene", "findComponents(System.Type)");
     Method named = method("via.Scene", "findGameObject(System.String)");
+    Method reference = method("via.Scene", "createRefId(via.GameObject)");
+    Method byId = method("via.Scene", "findGameObject(System.Guid)");
     Method count = method("System.Array", "get_Length");
     Method item = method("System.Array", "GetValue(System.Int32)");
     Method name = method("via.GameObject", "get_Name");
@@ -183,9 +185,23 @@ struct Scene : Common {
     Method component = method("via.GameObject", "getComponent(System.Type)");
 };
 
-// Return only names that resolve to the very same object in this scene. Non-unique
-// names, incomplete collections and custom mesh paths need Lua's full fallback.
-int roots(lua_State* L) {
+// The Guid is a 16-byte value type. Only expose it after a round trip to the
+// exact instance. Some transient actors have no scene reference at all.
+bool pushGuid(lua_State* L, const Scene& m, void* scene, void* go) {
+    if (!m.reference || !m.byId) return false;
+    Reader probe;
+    auto id = probe.call(m.reference, scene, go, true);
+    constexpr unsigned char empty[16]{};
+    if (probe.error || !std::memcmp(id.data, empty, sizeof(empty))) return false;
+    if (probe.object(m.byId, scene, id.data, true) != go) return false;
+    lua_pushlstring(L, reinterpret_cast<const char*>(id.data), sizeof(empty));
+    lua_setfield(L, -2, "guid");
+    return true;
+}
+
+// Keep roots() for older adapters. locate() returns frame-local descriptors.
+// No object address or SDK handle leaves this call.
+int enumerate(lua_State* L, bool descriptors) {
     static const Scene m;
     const bool motion = lua_toboolean(L, 1) != 0;
     Reader read;
@@ -209,6 +225,8 @@ int roots(lua_State* L) {
         auto go = read.object(m.owner, component);
         if (read.error) return failed(L, read.error);
         if (!go || !read.call(m.valid, go).flag) continue;
+        char resource[2048];
+        int resourceBytes = 0;
         if (motion) {
             auto name = read.text(read.object(m.name, go));
             if (read.error) return failed(L, read.error);
@@ -222,6 +240,11 @@ int roots(lua_State* L) {
             if (path.find(L"ch001_") == path.npos && path.find(L"CH001_") == path.npos) {
                 return failed(L, "custom mesh needs Lua resource matching");
             }
+            if (descriptors) {
+                resourceBytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.data(),
+                    static_cast<int>(path.size()), resource, sizeof(resource), nullptr, nullptr);
+                if (!resourceBytes) return failed(L, "invalid Motion path");
+            }
             auto parent = read.object(m.parent, read.object(m.transform, go));
             if (read.error) return failed(L, read.error);
             if (!parent) continue;
@@ -234,19 +257,41 @@ int roots(lua_State* L) {
         if (n == seen.size()) return failed(L, "too many roots");
         auto key = read.object(m.name, go);
         auto name = read.text(key);
-        if (name.empty()) return failed(L, "empty root name");
+        if (read.error) return failed(L, read.error);
         char utf8[1024];
         auto bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name.data(), static_cast<int>(name.size()),
                                         utf8, sizeof(utf8), nullptr, nullptr);
-        if (!bytes || std::memchr(utf8, 0, bytes)) return failed(L, "invalid root name");
-        if (read.object(m.named, scene, key, true) != go) return failed(L, "ambiguous root");
+        if ((!bytes && !name.empty()) || std::memchr(utf8, 0, bytes)) return failed(L, "invalid root name");
         seen[n++] = go;
-        lua_pushlstring(L, utf8, bytes);
+        if (descriptors) {
+            lua_createtable(L, 0, 5);
+            lua_pushlstring(L, utf8, bytes);
+            lua_setfield(L, -2, "name");
+            lua_pushinteger(L, i);
+            lua_setfield(L, -2, "index");
+            lua_pushinteger(L, count);
+            lua_setfield(L, -2, "count");
+            if (motion) {
+                lua_pushlstring(L, resource, resourceBytes);
+                lua_setfield(L, -2, "path");
+            }
+            if (!pushGuid(L, m, scene, go) && bytes) {
+                Reader probe;
+                lua_pushboolean(L, probe.object(m.named, scene, key, true) == go);
+                lua_setfield(L, -2, "named");
+            }
+        } else {
+            if (!bytes || read.object(m.named, scene, key, true) != go) return failed(L, "ambiguous root");
+            lua_pushlstring(L, utf8, bytes);
+        }
         lua_rawseti(L, -2, n);
     }
     if (read.error) return failed(L, read.error);
     return 1;
 }
+
+int roots(lua_State* L) { return enumerate(L, false); }
+int locate(lua_State* L) { return enumerate(L, true); }
 
 int now(lua_State* L) {
     static const double unit = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return 1.0 / f.QuadPart; }();
@@ -256,7 +301,7 @@ int now(lua_State* L) {
     return 1;
 }
 void attach(lua_State* L) {
-    lua_createtable(L, 0, 4);
+    lua_createtable(L, 0, 5);
     lua_pushinteger(L, 1);
     lua_setfield(L, -2, "version");
     lua_pushcfunction(L, now);
@@ -266,6 +311,8 @@ void attach(lua_State* L) {
     lua_setfield(L, -2, "player");
     lua_pushcfunction(L, roots);
     lua_setfield(L, -2, "roots");
+    lua_pushcfunction(L, locate);
+    lua_setfield(L, -2, "locate");
     lua_setglobal(L, "avm_native");
 }
 }
