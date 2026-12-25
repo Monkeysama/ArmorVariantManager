@@ -4,10 +4,12 @@ local GAIN = "Rec_RTTChannelControl"
 local CONTROLLER = "via.relib.effect.behavior.ReLibMarkStampController"
 -- REFramework 按完整签名匹配重载，参数间的逗号和空格都必须保留。
 local PAINT = "paintStamp(" .. CONTROLLER .. ".Type, via.vec3, via.vec3, System.Int32, System.Single, System.Boolean)"
-local DRAW = "requestDraw(via.OBB, via.render.Stamp.StampBlendMethod, System.UInt32, System.Int32, System.Boolean)"
--- marksystemdata_scar.user.2 的 TextureIndex。其他印记（如水渍）不跟随伤口尺寸。
-local scar = { [30]=true, [31]=true, [43]=true, [70]=true, [85]=true, [87]=true,
-    [89]=true, [150]=true, [151]=true, [152]=true }
+local PAINT_BOX = "paintStamp(" .. CONTROLLER .. ".Type, via.OBB, System.Int32, System.Boolean, via.render.Stamp.StampBlendMethod, via.render.Stamp.StampChannelMask)"
+local SCAR = 1
+
+local function scaled_size(v, scale)
+    return Vector3f.new(v.x*scale, v.y*scale, v.z*scale)
+end
 
 local function valid(obj)
     return obj and sdk.is_managed_object(obj) and obj:call("get_Valid")
@@ -19,6 +21,13 @@ local function component(go, name)
 end
 
 local function near(a, b) return b and math.abs(a - b) < 0.00001 end
+
+-- 读回确认后才计入已缩放盖印。测试调用与自然受击均需在失败时恢复旧尺寸。
+local function set_size(obj, field, size)
+    obj:set_field(field, size)
+    local v = obj:get_field(field)
+    assert(v and near(v.x, size.x) and near(v.y, size.y) and near(v.z, size.z), field .. " update failed")
+end
 
 -- 只改 y；每次从当前值重建向量，避免回滚时撤销调色对其他通道的修改。
 local function write_y(mesh, j, row, multiplier, base)
@@ -80,7 +89,7 @@ local parts = {
     left = { "L_Thigh", 0.06, "L_Shin" }, right = { "R_Thigh", 0.06, "R_Shin" },
 }
 
-local function paint(mesh, part)
+local function test_projection(mesh, part)
     local go = mesh:call("get_GameObject")
     local controller = assert(component(go, CONTROLLER), "Missing ReLibMarkStampController")
     assert(controller:call("get_Enabled"), "Stamp controller disabled")
@@ -99,62 +108,75 @@ local function paint(mesh, part)
     local d, sign = part[2], part[2] < 0 and 1 or -1
     local pos = Vector3f.new(p.x+d*x, p.y+d*y, p.z+d*z)
     local dir = Vector3f.new(sign*x, sign*y, sign*z)
-    -- 整数重载使用控制器的当前半尺寸。勿沿用上次攻击（可能是很小的弩箭）。
-    local old = assert(controller:get_field("StampObbSize"), "StampObbSize unavailable")
-    controller:set_field("StampObbSize", Vector3f.new(0.09, 0.14, 0.09))
-    local ok, err = pcall(controller.call, controller, PAINT, 1, pos, dir, 31, 0.0, true)
-    controller:set_field("StampObbSize", old)
-    if not ok then error(err) end
+    return controller, pos, dir
 end
 
 function Damage.new(utils, settings, report)
-    local api, meshes, operators, stamps = {}, {}, {}, {}
+    local api, meshes, operators, controllers = {}, {}, {}, {}
     local installed, hook_error, draw_count = false, nil, 0
+    local testing
     local function guard(tag, fn, ...)
         local ok, err = pcall(fn, ...)
         if not ok then report("hit_record." .. tag, err) end
     end
 
-    -- 在最终绘制请求上放大投影盒，保留原始朝向、位置、随机样式和印记编号。
-    -- sdk.to_valuetype 返回副本。只替换当前调用的参数，保留副本到原函数返回。
-    local function scale_draw(args)
+    -- RE4 的控制器直接调用底层绘制，绕过 via.render.Stamp.requestDraw。
+    -- StampOrder 各重载先写入本次随机尺寸，再进入整数重载。仅在该调用期间缩放。
+    local function scale_paint(args, boxed)
         local scale = settings.hit_record_size
         if hook_error or not settings.hit_record_enabled or scale == 1 then return end
-        local stamp = stamps[sdk.to_int64(args[2])]
-        if not stamp or not scar[sdk.to_int64(args[6]) & 0xffffffff] then return end
-        -- 只接受这个重载按引用传入的、对齐的 OBB，拒绝无效参数。
-        local address = sdk.to_int64(args[3])
-        assert(address > 0xffff and address % 4 == 0, "Invalid stamp OBB")
-        local box = assert(sdk.to_valuetype(args[3], "via.OBB"))
-        local e = assert(box:get_field("extent"))
-        box:set_field("extent", Vector3f.new(e.x*scale, e.y*scale, e.z*scale))
-        local scaled = box:get_field("extent")
-        assert(near(scaled.x, e.x*scale) and near(scaled.y, e.y*scale) and near(scaled.z, e.z*scale),
-            "Stamp extent update failed")
-        thread.get_hook_storage().avm_hit_box = box
-        args[3] = sdk.to_ptr(box:get_address())
+        local address = sdk.to_int64(args[2])
+        local controller = controllers[address]
+        if not controller or address == testing or (sdk.to_int64(args[3]) & 0xffffffff) ~= SCAR then return end
+        local storage = thread.get_hook_storage()
+        if boxed then
+            -- 直接传投影盒的重载不读控制器尺寸。保留副本到调用结束，不改调用方的盒子。
+            local ptr = sdk.to_int64(args[4])
+            assert(ptr > 0xffff and ptr % 4 == 0, "Invalid stamp OBB")
+            local box = assert(sdk.to_valuetype(args[4], "via.OBB"))
+            set_size(box, "extent", scaled_size(assert(box:get_field("extent")), scale))
+            storage.avm_hit_box = box
+            args[4] = sdk.to_ptr(box:get_address())
+        else
+            local old = assert(controller:get_field("StampObbSize"), "StampObbSize unavailable")
+            storage.avm_hit_controller, storage.avm_hit_size = controller, old
+            set_size(controller, "StampObbSize", scaled_size(old, scale))
+        end
         draw_count = draw_count + 1
+    end
+
+    local function finish_paint(retval)
+        local storage = thread.get_hook_storage()
+        local controller = storage.avm_hit_controller
+        if controller then
+            local ok, err = pcall(controller.set_field, controller, "StampObbSize", storage.avm_hit_size)
+            if not ok then hook_error = tostring(err); report("hit_record.restore_size", err) end
+        end
+        storage.avm_hit_controller, storage.avm_hit_size, storage.avm_hit_box = nil, nil, nil
+        return retval
     end
 
     local function install()
         if installed or hook_error then return end
         local ok, err = pcall(function()
-            local method = assert(sdk.find_type_definition("via.render.Stamp"):get_method(DRAW), DRAW)
-            local result = sdk.hook(method, function(args)
-                local success, reason = pcall(scale_draw, args)
-                if not success then hook_error = tostring(reason) end
-            end, function(retval)
-                thread.get_hook_storage().avm_hit_box = nil
-                return retval
-            end)
-            assert(result ~= false, "Stamp hook rejected")
+            local td = assert(sdk.find_type_definition(CONTROLLER), CONTROLLER)
+            local function hook(signature, boxed)
+                local method = assert(td:get_method(signature), signature)
+                local result = sdk.hook(method, function(args)
+                    local success, reason = pcall(scale_paint, args, boxed)
+                    if not success then hook_error = tostring(reason); report("hit_record.size", reason) end
+                end, finish_paint)
+                assert(result ~= false, "Stamp hook rejected")
+            end
+            hook(PAINT, false)
+            hook(PAINT_BOX, true)
         end)
         if ok then installed = true else hook_error = tostring(err); report("hit_record.size", err) end
     end
 
     function api.sync(active)
-        if not next(active) and not next(meshes) and not next(operators) and not next(stamps) then return end
-        local live_ops, live_stamps = {}, {}
+        if not next(active) and not next(meshes) and not next(operators) and not next(controllers) then return end
+        local live_ops, live_controllers = {}, {}
         for mesh, state in pairs(meshes) do
             if not active[mesh] then
                 if valid(mesh) then guard("restore_strength", strength, mesh, state, 1) end
@@ -177,12 +199,12 @@ function Damage.new(utils, settings, report)
                 if op then live_ops[op] = true end
             end
             if settings.hit_record_size ~= 1 then
-                local stamp = component(go, "via.render.Stamp")
-                if stamp then live_stamps[stamp:get_address()] = stamp end
+                local controller = component(go, CONTROLLER)
+                if controller then live_controllers[controller:get_address()] = controller end
             end
         end
-        stamps = live_stamps
-        if next(stamps) then install() end
+        controllers = live_controllers
+        if next(controllers) then install() end
         for op, state in pairs(operators) do
             if not live_ops[op] then
                 guard("restore_recovery", recovery, op, state, 1)
@@ -212,7 +234,20 @@ function Damage.new(utils, settings, report)
         local armor = type(source) ~= "table" and source:call("get_IsActiveArmorMeash")
         local mesh = utils.get_mesh(source, armor and "armor" or "body")
         if not mesh or not meshes[mesh] or not valid(mesh) then return false end
-        paint(mesh, part)
+        -- 测试直接按当前倍率给定尺寸，避开上次受击的随机值和重复缩放。
+        local controller, pos, dir = test_projection(mesh, part)
+        local scale = settings.hit_record_size
+        local old = assert(controller:get_field("StampObbSize"), "StampObbSize unavailable")
+        local address = controller:get_address()
+        testing = address
+        local ok, err = pcall(function()
+            set_size(controller, "StampObbSize", Vector3f.new(0.09*scale, 0.14*scale, 0.09*scale))
+            controller:call(PAINT, SCAR, pos, dir, 31, 0.0, true)
+        end)
+        testing = nil
+        controller:set_field("StampObbSize", old)
+        if not ok then error(err) end
+        if scale ~= 1 then draw_count = draw_count + 1 end
         return true
     end
     return api

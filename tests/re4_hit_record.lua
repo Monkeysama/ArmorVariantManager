@@ -113,14 +113,19 @@ local refs, hooks, storage = {}, {}, {}
 sdk.typeof = function(t) return t end
 sdk.to_int64 = function(v) return type(v) == "table" and 0x10000 or v end
 sdk.to_ptr = ref
+local paint = "paintStamp(via.relib.effect.behavior.ReLibMarkStampController.Type, via.vec3, via.vec3, System.Int32, System.Single, System.Boolean)"
+local paint_box = "paintStamp(via.relib.effect.behavior.ReLibMarkStampController.Type, via.OBB, System.Int32, System.Boolean, via.render.Stamp.StampBlendMethod, via.render.Stamp.StampChannelMask)"
 sdk.find_type_definition = function(t)
-    assert(t == "via.render.Stamp")
-    -- REFramework compares the full TDB signature, including spaces after commas.
+    assert(t == "via.relib.effect.behavior.ReLibMarkStampController")
+    -- REFramework 按包含空格的完整签名匹配，两个重载都必须命中。
     return { get_method = function(_, name)
-        if name == "requestDraw(via.OBB, via.render.Stamp.StampBlendMethod, System.UInt32, System.Int32, System.Boolean)" then return name end
+        if name == paint or name == paint_box then return name end
     end }
 end
-sdk.hook = function(_, pre, post) hooks.pre, hooks.post = pre, post end
+sdk.hook = function(method, pre, post)
+    assert(not hooks[method])
+    hooks[method] = { pre=pre, post=post }
+end
 thread = {get_hook_storage = function() return storage end}
 sdk.to_valuetype = function(box, ty)
     assert(ty == "via.OBB")
@@ -134,15 +139,18 @@ refs["via.render.RenderTargetOperator"] = {call=function(_,name,i,v)
     assert(name=="setOperandG" and i==0)
     dose = v
 end}
-refs["via.render.Stamp"] = {get_address=function() return 1234 end}
 local old = vec(0.02,0.04,0.02)
-local ctrl = {size=old, get_field=function(self) return self.size end,
+local ctrl = {size=old, get_address=function() return 1234 end, get_field=function(self) return self.size end,
     set_field=function(self,key,v) assert(key=="StampObbSize"); self.size=v end}
 function ctrl:call(name,kind,pos,dir,layer,angle,direct)
     if name=="get_Enabled" then return true end
-    assert(name == "paintStamp(via.relib.effect.behavior.ReLibMarkStampController.Type, via.vec3, via.vec3, System.Int32, System.Single, System.Boolean)", name)
+    assert(name == paint, name)
     assert(kind==1 and layer==31 and angle==0 and direct)
-    assert(self.size.x==0.09 and math.abs(dir.z)==1 and pos.z*dir.z<0)
+    -- Lua 发出的测试也可能经过 hook，倍率只能用一次。
+    hooks[paint].pre({[2]=1234,[3]=kind,[6]=layer})
+    assert(self.size.x==0.09*cfg.hit_record_size and self.size.y==0.14*cfg.hit_record_size)
+    assert(math.abs(dir.z)==1 and pos.z*dir.z<0)
+    hooks[paint].post(nil)
     count=count+1
     if self.fail then error("paint failed") end
 end
@@ -184,26 +192,57 @@ cfg.hit_record_recovery=0.5
 live.tick(targets,true,true)
 assert(dose==-0.0015)
 local box={extent=vec(1,2,3)}
-local args={[2]=1234,[3]=box,[6]=31}
-hooks.pre(args)
-assert(args[3]~=box and args[3].extent.y==4 and box.extent.y==2 and storage.avm_hit_box)
-hooks.post(true)
+local pos_hook, box_hook = hooks[paint], hooks[paint_box]
+local args={[2]=1234,[3]=1,[4]=box,[5]=31}
+box_hook.pre(args)
+assert(args[4]~=box and args[4].extent.y==4 and box.extent.y==2 and storage.avm_hit_box)
+box_hook.post(nil)
 assert(not storage.avm_hit_box and damage.status().scaled==1)
-hooks.pre({[2]=1235,[3]=box,[6]=31})
-hooks.pre({[2]=1234,[3]=box,[6]=2})
-assert(damage.status().scaled==1 and not damage.status().error)
+local function scar()
+    pos_hook.pre({[2]=1234,[3]=1,[6]=31})
+end
+scar()
+assert(ctrl.size.x==0.04 and ctrl.size.y==0.08)
+pos_hook.post(nil)
+assert(ctrl.size==old and damage.status().scaled==2)
+for _,hook in pairs(hooks) do
+    hook.pre({[2]=1235,[3]=1,[4]=box})
+    hook.post(nil)
+    hook.pre({[2]=1234,[3]=0,[4]=box})
+    hook.post(nil)
+end
+assert(ctrl.size==old and damage.status().scaled==2 and not damage.status().error)
 assert(not damage.test(targets[2],"chest") and not damage.test(targets[1],"other"))
 for _,part in ipairs({"chest","back","belly","left","right"}) do
     assert(damage.test(targets[1],part) and ctrl.size==old)
 end
-assert(count==5)
+assert(count==5 and damage.status().scaled==7)
+cfg.hit_record_size=1
+scar()
+assert(ctrl.size==old)
+pos_hook.post(nil)
+assert(damage.test(targets[1],"back") and ctrl.size==old and damage.status().scaled==7)
+cfg.hit_record_size=4.45
+assert(damage.test(targets[1],"back") and ctrl.size==old and damage.status().scaled==8)
+local write_size = ctrl.set_field
+ctrl.set_field = function() end
+local wrote, msg = pcall(damage.test,targets[1],"back")
+assert(not wrote and msg:find("StampObbSize update failed") and damage.status().scaled==8)
+ctrl.set_field = write_size
 ctrl.fail=true
 assert(not pcall(damage.test,targets[1],"back") and ctrl.size==old)
+-- 失败后仍应能缩放下一次自然受击，保留该次攻击独立的尺寸。
+ctrl.size=vec(0.03,0.05,0.02)
+local latest=ctrl.size
+scar()
+assert(ctrl.size.y==0.05*4.45)
+pos_hook.post(nil)
+assert(ctrl.size==latest and damage.status().scaled==9)
 gain=vec(0.7,0.5,0,1)
 damage.on_palette_write(coat,0,"Rec_RTTChannelControl",{0.7,0.5,0,1})
 assert(gain.y==1.5 and gain.x==0.7)
 live.tick(targets,false)
 assert(gain.y==0.5 and dose==-0.003 and not damage.test(targets[1],"left"))
-hooks.pre({[2]=1234,[3]=box,[6]=31})
-assert(damage.status().scaled==1 and #errors==0,errors[1])
+scar()
+assert(ctrl.size==latest and damage.status().scaled==9 and #errors==0,errors[1])
 print("PASS: RE4 stamp scaling, cloth-only intensity, recovery, test positions and reset")
