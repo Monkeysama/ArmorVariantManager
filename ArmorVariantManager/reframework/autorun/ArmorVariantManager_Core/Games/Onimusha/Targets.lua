@@ -10,10 +10,10 @@ local slots = { Body="body", Head="head", Hair="hair", Cloak="cloak", Gauntlet="
 Targets.order = {"body", "head", "hair", "cloak", "gauntlet", "amulet", "oni_body", "oni_head", "oni_hair"}
 
 local mesh_type, cached, last_error
-local stable
+local stable, menu_copy
 local checks = {}
 local function invalidate()
-    stable, cached, checks = nil, nil, {}
+    stable, cached, checks, menu_copy = nil, nil, {}, nil
     Loose.reset_cache()
     EventScene.invalidate()
 end
@@ -163,24 +163,33 @@ local function build(root, context, role, seen, result, owner, route)
     return full
 end
 
--- The periodic check also covers script reloads in an open menu.
+-- 定期只查角色管理器。脚本重载、模型事件及定位异常才允许按名称恢复。
 local menu, retry, menu_interval = false, 0, 30
+local startup, pending, failed = true, 0, false
+local function menu_changed()
+    invalidate()
+    retry, pending, failed = 0, 30, false
+end
+local function menu_closed()
+    invalidate()
+    menu, retry, pending, failed = false, menu_interval, 0, false
+end
 local ui = sdk.find_type_definition("app.PlayerUICharacter")
 if ui and sdk.hook then
     local create, destroy = ui:get_method("onCreateModel()"), ui:get_method("onDestroy()")
     if create then
-        sdk.hook(create, nil, function(ret) invalidate(); menu = true; return ret end)
+        sdk.hook(create, nil, function(ret) menu_changed(); return ret end)
         menu_interval = 120
     end
     for _, name in ipairs({"requestChangeModel(System.Collections.Generic.List`1<app.PlayerPartsDef.cChangeArgument>)",
         "requestChangeModel(app.PlayerPartsDef.PARTS_TYPE, System.Int32)"}) do
         local ok, err = pcall(function()
             local method = ui:get_method(name)
-            if method then sdk.hook(method, function() invalidate(); retry = 0 end, nil) end
+            if method then sdk.hook(method, menu_changed, nil) end
         end)
         if not ok then log.warn("[AVM Onimusha] " .. name .. ": " .. tostring(err)) end
     end
-    if destroy then sdk.hook(destroy, function() invalidate(); menu, retry = false, menu_interval end, nil) end
+    if destroy then sdk.hook(destroy, menu_closed, nil) end
 end
 
 local function current_scene()
@@ -194,7 +203,28 @@ local function copy(scene, name)
 end
 
 local function named_preview()
-    return copy(current_scene(), "Player_UI")
+    local scene = current_scene()
+    return scene and scene:call("findGameObject(System.String)", "Player_UI")
+end
+
+local function copy_transform(go)
+    if go:call("get_Valid") then return go:call("get_Transform") end
+end
+
+local function recover_preview(allow_search)
+    if menu_copy then
+        local root = Direct.try("cached Player_UI", copy_transform, menu_copy)
+        if root then return root end
+        menu_copy, allow_search = nil, true
+    end
+    if not allow_search or not sdk.get_native_singleton then return end
+    local perf = Targets.perf
+    local start = perf and perf.clock()
+    local go = Direct.try("Player_UI", named_preview)
+    if perf then perf.detail("menuSearch", start) end
+    local root = go and Direct.try("Player_UI transform", copy_transform, go)
+    if root then menu_copy = go end
+    return root
 end
 
 -- 稳定单玩家由 DLL 每帧核对全部枚举部件，30 帧补查额外节点。
@@ -232,9 +262,9 @@ end
 
 local function scan(add, result)
     local demo = sdk.get_managed_singleton("app.DemoMediator")
-    if demo and demo:call("get_IsBusyLoad") then invalidate(); EventScene.release(); return end
+    if demo and demo:call("get_IsBusyLoad") then menu_closed(); EventScene.release(); return end
     if demo and demo:call("get_IsBusy") then
-        if stable or next(checks) then invalidate() end
+        if stable or next(checks) or menu or pending > 0 then menu_closed() end
         local scene = current_scene()
         return EventScene.collect(scene, add, demo, copy, result)
     end
@@ -243,17 +273,24 @@ local function scan(add, result)
     local root, context, info = player(manager)
     if not root then checks.player = nil end
     retry = retry - 1
-    local probe = menu or retry <= 0
+    local initial = startup and root ~= nil
+    if initial then startup = false end
+    -- 创建钩子偶尔早于模型可用。最多补查两次，不把失败变成常驻的场景扫描。
+    local recover = initial or pending == 30 or pending == 15 or pending == 1
+    if pending > 0 then pending = pending - 1 end
+    local probe = menu or retry <= 0 or recover
     local preview, owner
     if probe then
-        retry = menu_interval
+        if retry <= 0 or menu then retry = menu_interval end
         local perf = not menu and Targets.perf
         local start = perf and perf.clock()
-        if sdk.get_native_singleton then
-            preview, owner = Direct.try("preview", Direct.menu, manager)
-            if not preview then preview, owner = Direct.try("Player_UI", named_preview), nil end
-        end
+        preview, owner = Direct.try("preview", Direct.menu, manager)
         if perf then perf.detail("menuProbe", start) end
+        if not preview then
+            local fault = preview == nil
+            preview, owner = recover_preview(recover or menu or (fault and not failed)), nil
+            failed = fault
+        end
     end
     if stable and not menu and not preview and (stable.native or not probe) then
         local ok, valid = pcall(reusable, root, context)
@@ -273,15 +310,18 @@ local function scan(add, result)
     add(root, context, "player", info and Direct.try("supporter", Direct.player, info), "parts")
     if probe then
         if owner then
-            if not add(preview, context, "menu", owner, "ui") then
-                preview = Direct.try("Player_UI", named_preview)
+            if add(preview, context, "menu", owner, "ui") then
+                failed, menu_copy = false, nil
+            else
+                preview = recover_preview(recover or not failed)
+                failed = true
                 add(preview, context, "menu")
             end
         elseif preview then
             add(preview, context, "menu")
         end
         menu = preview ~= nil
-        if not menu then checks.menu = nil end
+        if menu then pending = 0 else checks.menu = nil end
     end
     if menu then stable = nil end
 end

@@ -495,12 +495,16 @@ assert(checks==8)
 do
     local step, audits, probes, lastTree, lastMenu=0,0,0
     local find=scene["findGameObject(System.String)"]
+    local searches=0
     scene["findGameObject(System.String)"]=function(name)
         assert(name=="Player_UI")
+        searches=searches+1
+        return find(name)
+    end
+    manager.getControllingPlayerCharacterUI=function()
         if lastMenu then assert(step-lastMenu==120) end
         if lastTree then assert(step-lastTree==15) end
         probes,lastMenu=probes+1,step
-        return find(name)
     end
     avm_native.tree=function(slots)
         assert(slots.Body=="body" and slots.OniHair=="oni_hair")
@@ -520,7 +524,8 @@ do
     end
     assert(audits==20 and probes==5 and checks==608 and forceCalls==1)
     assert(details.treeNative==20 and details.menuProbe==5 and not details.treeLua)
-    root.get_Child, scene["findGameObject(System.String)"]=body, find
+    assert(searches==0 and not details.menuSearch, "closed menus must not scan the scene")
+    root.get_Child, manager.getControllingPlayerCharacterUI=body, nil
     avm_native.tree=function() error("missing tree method") end
     for i=1,60 do assert(collect()==fast) end
     assert(details.treeLua==2, "native failure and cooldown must both run Lua audit")
@@ -542,18 +547,52 @@ do
     for i=1,5 do changed=collect()[1] end
     assert(not changed.source.cloak and changed.route=="parts+native")
 
-    roots.Player_UI=actor(preview)
+    manager.getControllingPlayerCharacterUI=uiOwner
     local opened
     for i=1,120 do
         opened=collect()
         if #opened==2 then break end
     end
     assert(opened[2] and opened[2].source.body==pm, "detect preview even without onCreateModel")
-    roots.Player_UI=nil
+    assert(searches==0)
+    manager.getControllingPlayerCharacterUI=nil
     hooks["onDestroy()"]()
     assert(collect()[1].route=="parts+native")
+    hooks["onCreateModel()"]()
+    assert(#collect()==1 and searches==1)
+    roots.Player_UI=actor(preview)
+    for i=1,15 do opened=collect() end
+    assert(opened[2] and opened[2].source.body==pm and searches==2, "late named preview")
+    for i=1,40 do assert(collect()[2].source.body==pm) end
+    assert(searches==2, "retain named preview while valid")
+    local other,om=part("Body","ch001_01_00.mesh")
+    roots.Player_UI=actor(other)
+    hooks["requestChangeModel(app.PlayerPartsDef.PARTS_TYPE, System.Int32)"]()
+    assert(collect()[2].source.body==om and searches==3, "drop cached copy on change")
+    roots.Player_UI.get_Valid=false
+    roots.Player_UI=nil
+    assert(#collect()==1 and searches==4, "discard invalid copy even without destroy hook")
+    hooks["onDestroy()"]()
+    manager.getControllingPlayerCharacterUI=function() error("UI method unavailable") end
+    for i=1,480 do assert(#collect()==1) end
+    assert(searches==5, "persistent lookup exception only recovers once")
+    manager.getControllingPlayerCharacterUI=nil
+    for i=1,120 do collect() end
+    roots.Player_UI=actor(preview)
+    manager.getControllingPlayerCharacterUI=obj({get_GameObject=obj({get_Valid=false})})
+    for i=1,120 do opened=collect() end
+    assert(opened[2].source.body==pm and searches==6, "recover from stale UI root")
+    hooks["onDestroy()"]()
+    roots.Player_UI=nil
+    manager.getControllingPlayerCharacterUI=nil
+    hooks["onCreateModel()"]()
+    for i=1,480 do assert(#collect()==1) end
+    assert(searches==9, "failed creation stops after bounded retries")
+    scene["findGameObject(System.String)"]=find
+    targets.request_scan()
+    assert(collect()[1].route=="parts+native")
 end
-print("PASS: 600 steady frames, 20 native tree checks, 5 menu probes, Lua fallback, late cloak and unhooked menu")
+print("PASS: 600 steady frames, 20 native tree checks, 5 direct menu probes, no scene search, bounded preview recovery")
 mode="changed"
 local _,replacement=part("Hair","ch001_00_20.mesh")
 data[2]=replacement
@@ -658,3 +697,25 @@ avm_native=nil
 native.init(nil)
 assert(#errors==0, table.concat(errors, "\n"))
 print("PASS: native player validation, actor and Motion roots, cache, script and SDK fallback")
+
+-- 脚本重载时可能已经错过了创建事件，首次绑定仍允许按名称找到菜单。
+do
+    demo.get_IsBusy=false
+    roots.Player_UI=actor(preview)
+    local searches=0
+    scene["findGameObject(System.String)"]=function(name)
+        assert(name=="Player_UI")
+        searches=searches+1
+        return roots[name]
+    end
+    package.loaded[base.."Onimusha.Targets"]=nil
+    local fresh=require(base.."Onimusha.Targets")
+    fresh.sync_dissolve, fresh.prune_material_names=noop,noop
+    for i=1,10 do fresh.tick(); assert(fresh.collect()[2].source.body==pm) end
+    assert(searches==1)
+    hooks["onDestroy()"]()
+    roots.Player_UI=nil
+    for i=1,360 do fresh.tick(); assert(#fresh.collect()==1) end
+    assert(searches==1 and #errors==0, "no periodic search without DLL")
+end
+print("PASS: reload in open preview, destroy and pure Lua gameplay without scene scans")

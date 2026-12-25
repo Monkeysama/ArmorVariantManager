@@ -34,10 +34,12 @@ function Direct.player(info)
     return entity and entity:call("get_GameObjectSupporter")
 end
 
+-- false 表示菜单未打开；nil 表示已有角色但定位失败，或 Direct.try 捕获了异常。
 function Direct.menu(manager)
-    if not manager or #parts == 0 then return end
+    if not manager then return false end
     local ui = manager:call("getControllingPlayerCharacterUI")
-    local go = ui and ui:call("get_GameObject")
+    if not ui then return false end
+    local go = ui:call("get_GameObject")
     if go and go:call("get_Valid") then return go:call("get_Transform"), ui end
 end
 
