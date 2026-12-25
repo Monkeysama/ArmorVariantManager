@@ -37,6 +37,7 @@ function Main.start(ctx)
     local Hotkeys = require("ArmorVariantManager_Core.Games.RE4.Hotkeys")
     local SksLink = require("ArmorVariantManager_Core.Games.RE4.SksLink")   -- SKS 键组联动
 
+    Main.effects = require("ArmorVariantManager_Core.Games.RE4.EffectSettings")
     local global_config_path = config_dir .. "/GlobalSettings.json"
     -- 默认英文(面板顶部有「中文」勾选框,勾了才切中文)。语言是全局的,不跟角色配置走。
     -- ui_dissolve_*:在面板上手动切状态 / 预设时的溶解过渡(只作用于溶解模板的材质)
@@ -51,6 +52,7 @@ function Main.start(ctx)
     end
     local function load_global_settings()
         local loaded = json.load_file(global_config_path)
+        if profile.name ~= "Onimusha" then Main.effects.load(global_config, loaded and loaded.effects) end
         if not loaded then return end
         if loaded.language then global_config.language = loaded.language end
         -- 上次跟随过的 REFF 语言(见 Ops.follow_reff_language):REFF 改语言时才跟着改,手动切换不会被冲掉
@@ -877,7 +879,7 @@ function Main.start(ctx)
     --   owner_of(slot, mat) -> 决定这个材质的层键;trans[层键] = 这一层当前的过渡设置(nil = 瞬间)
     --   drive[mat] = { on = 终点外观里的开关, p = 进度 }:血量驱动中、两种外观里开关不同的材质
     -- 只处理传进来的材质名,没提到的材质保持原状(同 Utils.apply_preset_to_slot)。
-    local function apply_slot(mesh, slot, slot_data, owner_of, trans, drive)
+    local function apply_slot(mesh, slot, slot_data, owner_of, trans, drive, scope, mirror)
         local ok, lay = pcall(Utils.visibility_layout, mesh)
         if not ok or not lay or lay.count <= 0 then return end
         for i = 0, lay.count - 1 do
@@ -894,7 +896,14 @@ function Main.start(ctx)
                         if not d then enabled = want end
                         if cur ~= enabled then pcall(Utils.visibility_set, mesh, i, enabled, lay) end
                     elseif ok_c then
-                        if d then
+                        if scope and not Main.effects.includes(scope, slot, name, mirror) then
+                            -- 未选中的材质跟可见性组一样直接切换，血量驱动在区间中点切换。
+                            if d then want = (d.p >= 0.5) == d.on end
+                            if d or cur ~= want or Dissolve.is_animating(mesh, i) then
+                                Dissolve.use(nil)
+                                pcall(Dissolve.set_material, mesh, i, want, cur, true)
+                            end
+                        elseif d then
                             pcall(Dissolve.drive_material, mesh, i, d.on, d.p, cur)
                         elseif cur ~= want or Dissolve.is_animating(mesh, i) then
                             local key = owner_of and owner_of(slot, name)
@@ -944,7 +953,7 @@ function Main.start(ctx)
         return other ~= nil and mats[other] ~= nil and mats[other][name] == true
     end
 
-    local function apply_resolved(source, resolved, active_preview, owner_of, trans, drive_map, mirror)
+    local function apply_resolved(source, resolved, active_preview, owner_of, trans, drive_map, mirror, scope)
         if not resolved then return end
         if not active_preview then
             -- 溶解效果提供者按这个角色开事务(见 EffectProviders.lua 的 scope)
@@ -953,7 +962,7 @@ function Main.start(ctx)
                 local slot_data = resolved[slot]
                 if slot_data then
                     local mesh = Utils.get_mesh(source, slot)
-                    if mesh then apply_slot(mesh, slot, slot_data, owner_of, trans, drive_map and drive_map[slot]) end
+                    if mesh then apply_slot(mesh, slot, slot_data, owner_of, trans, drive_map and drive_map[slot], scope, mirror) end
                 end
             end
             Dissolve.effect_scope(nil)
@@ -1552,6 +1561,9 @@ function Main.start(ctx)
     local function apply_target(target, preview_active, target_index)
         local source = target.source
         local kind_id, how = resolve_config_key(target)
+        if Main.hit_record then
+            target.hit_scope = Main.effects.scope(global_config, "damage", kind_id or (target.ident and target.ident.character))
+        end
 
         -- 没有可用配置就**什么都不做**。最典型的是"雕像认出是 Leon,但 Leon 还没有配置" ——
         -- 这时候硬跑一遍会把全启用底层写到雕像身上,是没必要的写入。
@@ -1572,6 +1584,7 @@ function Main.start(ctx)
             -- 只有身份认不出来(走旧 kind 键)时才允许认亲
             config = load_config(kind_id, source, how == "legacy")
         end
+        if Main.hit_record then target.hit_mirror = config.armor_mirrors_body == true end
         -- resolve 的第一个参数只是变化检测的缓存键,必须**按目标**唯一:
         -- 同一个 kind 的两具傀儡同时在场时,用 kind_id 当键会让它俩互相顶掉签名,
         -- 表现成 changed 乱跳。
@@ -1735,7 +1748,8 @@ function Main.start(ctx)
                 return Dissolve.transition_layer(owner[slot] and owner[slot][mat],
                     prev_owner[slot] and prev_owner[slot][mat], trans)
             end
-            apply_resolved(source, resolved, use_preview, owner_of, trans, drive_map, config.armor_mirrors_body == true)
+            apply_resolved(source, resolved, use_preview, owner_of, trans, drive_map, config.armor_mirrors_body == true,
+                Main.effects.scope(global_config, "dissolve", kind_id))
             -- 记住这次谁写了哪个材质;没写到的沿用旧的,好让"放手"那一帧还找得到是哪一层
             for slot, mats in pairs(owner) do
                 prev_owner[slot] = prev_owner[slot] or {}
@@ -1750,6 +1764,7 @@ function Main.start(ctx)
         -- 渐变中途再变就从当前显示的值接着走;首次 / 换实例 / 组合没变时的重写(调色页里直接改值)都是瞬间的
         -- 调色属于新版特性:关掉时把写过的参数还原一次,之后整段跳过
         if not Main.nf then
+            if Main.hit_layer and Main.hit_layer.target.id == target.id then Main.hit_layer = nil end
             if palette_state[target.id] then
                 apply_palette(target, source, nil)
                 palette_state[target.id], palette_sig[target.id], palette_prev[target.id] = nil, nil, nil
@@ -1831,6 +1846,11 @@ function Main.start(ctx)
                 pal = names and ModelV3.palette_of(config, names, pmasks) or config.palette
             end
             pal = ModelV3.mirror_palette(pal, config.armor_mirrors_body == true)
+            if Main.hit_record and target.id:sub(1, 7) == "player:" then
+                local merged = Main.effects.overlay(global_config, target.hit_scope, source, Utils, pal, target.hit_mirror)
+                Main.hit_layer = merged ~= pal and { target = target, source = source, original = pal } or nil
+                pal = merged
+            end
             local manual = (global_config.ui_dissolve_enabled ~= false)
                 and math.max(0, math.min(30, tonumber(global_config.ui_dissolve_time) or 1.0)) or 0
             -- 手动选方案 / 切整套造型这类操作提交时也会要求重写(force_reapply),所以只看组合变没变:
@@ -1890,6 +1910,13 @@ function Main.start(ctx)
         frame_weapons = nil
         if ctx.perf then ctx.perf.mark("other") end
         local targets = Targets.collect()
+        if Main.hit_layer then
+            local layer = Main.hit_layer
+            Main.hit_layer = nil
+            for _, t in ipairs(targets) do
+                if t.id == layer.target.id and t.source == layer.source then Main.hit_layer = layer; break end
+            end
+        end
         if ctx.perf then ctx.perf.mark("targets", #targets) end
         if Dissolve.preview then Dissolve.preview.tick(targets, Main.nf and not preview) end
         if profile.name ~= "RE4" then Main.release_missing_re9_targets(targets) end
@@ -1981,6 +2008,11 @@ function Main.start(ctx)
 
     -- 脚本重置时把改过的可见性组还原(材质开关没有原值记录,不还原)
     re.on_script_reset(function()
+        local layer = Main.hit_layer
+        if layer then
+            local ok, err = pcall(apply_palette, layer.target, layer.source, layer.original)
+            if not ok then note_error("hit_layer.reset", err) end
+        end
         if Main.hit_record then Main.hit_record.reset() end
         if Dissolve.preview then Dissolve.preview.stop(); Dissolve.reset_effects("reset") end
         if profile.re9 then

@@ -7,6 +7,7 @@
 -- 角色在两次刷新之间变了就拒绝执行,避免改到别人身上。
 --
 -- 注意:Lua 空表在 JSON 里会变成 null,网页端统一按"缺省"处理。
+local Effects = require("ArmorVariantManager_Core.Games.RE4.EffectSettings")
 local Motion = require("ArmorVariantManager_Core.Games.RE4.DissolveMotion")
 local Ops = require("ArmorVariantManager_Core.Games.RE4.Ops")
 local OpsV3 = require("ArmorVariantManager_Core.Games.RE4.OpsV3")
@@ -561,6 +562,7 @@ function Reff.new(deps)
             for _, t in ipairs(group.targets) do row.targets[#row.targets + 1] = deps.target_label(t) end
             snapshot.characters[#snapshot.characters + 1] = row
         end
+        snapshot.settings.effects = Effects.view(g, cur and cur.group.gid, language())
         if not cur then return snapshot end
         snapshot.character = cur.group.gid
         snapshot.configVersion = M3.is_v3(cur.config) and 3 or 2
@@ -860,6 +862,23 @@ function Reff.new(deps)
 
     function controller.action(p)
         p = type(p) == "table" and p or {}
+        if p.kind == "effect-scope" or p.kind == "damage-edit" then
+            local g = deps.global_config
+            if not g.effects or not deps.features_on() then error(T("reff_action_rejected")) end
+            if p.kind == "effect-scope" then
+                local cur = current()
+                if not cur or cur.group.gid ~= p.character then error(T("reff_character_changed")) end
+                if (p.page == "damage" and not deps.hit_record) or not Effects.select(g, p.page, p.character, p.keys) then
+                    error(T("reff_action_rejected"))
+                end
+            elseif not deps.hit_record or not Effects.edit(g, p) then
+                error(T("reff_action_rejected"))
+            end
+            deps.save_global_settings()
+            deps.request_reapply()
+            if deps.hit_record then deps.hit_record.invalidate() end
+            return controller.snapshot()
+        end
         if p.kind == "hit-record-test" or p.kind == "hit-record-clear" then
             local cur = current()
             if not deps.hit_record or not cur or cur.group.gid ~= p.character then error(T("reff_action_rejected")) end
@@ -886,12 +905,27 @@ function Reff.new(deps)
                 local cur = p.character and current()
                 if not cur or cur.group.gid ~= p.character then error(T("reff_character_changed")) end
                 if not deps.features_on() or deps.get_preview() or type(p.keys) ~= "table" then error(T("reff_action_rejected")) end
-                local keys = {}
-                for _, key in ipairs(p.keys) do
-                    if type(key) ~= "string" then error(T("reff_action_rejected")) end
-                    keys[#keys + 1] = #key .. ":" .. key
+                local scope = Effects.scope(deps.global_config, "dissolve", cur.group.gid)
+                local requested = p.keys
+                if #requested == 0 then
+                    requested = {}
+                    for _, slot in ipairs(deps.visible_slots(cur.target.source)) do
+                        local mesh = Utils.get_mesh(cur.target.source, slot)
+                        for _, name in ipairs(Utils.get_material_names(mesh)) do
+                            if not Utils.Viscon.is_name(name) then requested[#requested+1] = slot .. "/" .. name end
+                        end
+                    end
                 end
-                p.selection = table.concat(keys)
+                local keys, allowed = {}, {}
+                for _, key in ipairs(requested) do
+                    if type(key) ~= "string" then error(T("reff_action_rejected")) end
+                    local slot, name = key:match("^([^/]+)/(.+)$")
+                    if slot and Effects.includes(scope, slot, name, cur.config.armor_mirrors_body) then
+                        keys[#keys + 1] = #key .. ":" .. key
+                        allowed[#allowed + 1] = key
+                    end
+                end
+                p.keys, p.selection = allowed, table.concat(keys)
                 p.motion, p.condition = nil, nil
                 if p.play == true then
                     local preset = deps.global_config.dissolve_presets.items[p.preset]
@@ -918,7 +952,10 @@ function Reff.new(deps)
         if p.kind == "setting" then
             if not Ops.set_global(deps.global_config, p.id, p.value) then error(T("reff_action_rejected")) end
             deps.save_global_settings()
-            if deps.hit_record and (p.id == "hit_record_enabled" or Ops.hit_limits[p.id]) then deps.hit_record.invalidate() end
+            if deps.hit_record and (p.id == "hit_record_enabled" or Ops.hit_limits[p.id]) then
+                deps.hit_record.invalidate()
+                if p.id == "hit_record_enabled" then deps.request_reapply() end
+            end
             return controller.snapshot()
         end
         -- 网页收到 REFF 的语言偏好时发来;和上次跟随的一样就什么都不改

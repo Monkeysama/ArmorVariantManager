@@ -61,16 +61,18 @@ local function mesh(path, materials, dissolve)
     local names, enabled, vars = {}, {}, {}
     for index, name in ipairs(materials) do
         names[index - 1], enabled[index - 1] = name, true
-        vars[index - 1] = {[0] = {x = 0, y = 0, z = 0, w = 0}, [1] = {x = 1, y = 0, z = 0, w = 0}}
+        vars[index - 1] = {[0] = {x = 0, y = 0, z = 0, w = 0}, [1] = {x = 1, y = 0, z = 0, w = 0},
+            [2] = {x = 0, y = 0, z = 1, w = 0}}
     end
-    local var_names = {[0] = "Dissolve_Rate", [1] = "Dissolve_Flag"}
+    local var_names = {[0] = "Dissolve_Rate", [1] = "Dissolve_Flag", [2] = "LIL_HitRate"}
     local holder = managed({get_ResourcePath = path})
     local result, object = managed({
         get_MaterialNum = #materials,
         getMaterialName = function(index) return names[index] end,
         getMaterialsEnable = function(index) return enabled[index] end,
         setMaterialsEnable = function(index, value) enabled[index] = value end,
-        getMaterialVariableNum = function() return dissolve and 2 or 0 end,
+        getMaterialVariableNum = function() return dissolve and 3 or 0 end,
+        getMaterialVariableType = function() return 4 end,
         getMaterialVariableName = function(_, k) return dissolve and var_names[k] or nil end,
         getMaterialFloat4 = function(index, k) local v = vars[index][k]; return {x = v.x, y = v.y, z = v.z, w = v.w} end,
         setMaterialFloat4 = function(index, k, v) vars[index][k] = {x = v.x, y = v.y, z = v.z, w = v.w} end,
@@ -81,6 +83,9 @@ local function mesh(path, materials, dissolve)
         local state = {}
         for index, name in pairs(names) do state[name] = enabled[index] end
         return state
+    end
+    object.hit = function(name)
+        for index, n in pairs(names) do if n == name then return vars[index][2] end end
     end
     object.rate = function(name)
         for index, n in pairs(names) do if n == name then return vars[index][0].x end end
@@ -938,6 +943,63 @@ do
     assert(meshes.body.rate("Skin") == 0)
     assert(meshes.body.state().Jacket == false, "untouched materials stay as they were")
 
+    local function scope(page, keys)
+        return a({kind="effect-scope", page=page, keys=keys, character="Leon"}).settings.effects
+    end
+    local function edit(op, name, key, value)
+        return a({kind="damage-edit", op=op, name=name, key=key, value=value}).settings.effects
+    end
+    assert(not pcall(a,{kind="effect-scope",page="damage",character="Ada",keys={}}))
+    manual(30,{})
+    assert(meshes.body.rate("Skin")==0.3 and meshes.body.rate("Jacket")==0)
+    manual(0)
+    local fx = scope("dissolve", {"body/Jacket"})
+    manual(30,{})
+    assert(meshes.body.rate("Skin")==0, "only hidden materials selected")
+    manual(30,{"body/Skin"})
+    assert(meshes.body.rate("Skin")==0, "stale preview requests respect the current scope")
+    manual(0)
+    assert(#fx.fields==17 and fx.dissolve[1]=="body/Jacket")
+    a({kind="base-material", character="Leon",preset="Default",slot="body",material="Skin",value=false})
+    step(1)
+    assert(not meshes.body.state().Skin and meshes.body.rate("Skin")==0, "excluded material switches immediately")
+    a({kind="base-material", character="Leon",preset="Default",slot="body",material="Jacket",value=true})
+    step(2)
+    assert(meshes.body.rate("Jacket")>0.5, "selected material transitions even when initially hidden")
+    step(25)
+    scope("damage", {"body/Skin"})
+    edit("field",nil,"LIL_HitRate|x",0.7)
+    edit("field",nil,"LIL_HitRate|y",3)
+    step(1)
+    assert(meshes.body.hit("Skin").x==0.7 and meshes.body.hit("Skin").z==1 and meshes.body.hit("Jacket").x==0)
+    local preset=edit("save","Android")
+    assert(preset.selected=="Android" and not preset.dirty)
+    assert(not pcall(edit,"save","Android") and not pcall(edit,"field",nil,"LIL_HitRate|y",1.5))
+    a({kind="setting",id="hit_record_recovery",value=0})
+    assert(edit("field",nil,"LIL_HitRate|x",0.1).dirty)
+    scope("damage",{"body/Jacket"})
+    step(1)
+    assert(meshes.body.hit("Skin").x==0 and meshes.body.hit("Jacket").x==0.1, "range changes restore previous material")
+    fx=edit("apply","Android")
+    step(1)
+    assert(fx.damage[1]=="body/Jacket" and fx.dissolve[1]=="body/Jacket" and not fx.dirty)
+    assert(files[GLOBAL_PATH].hit_record_recovery==1 and meshes.body.hit("Jacket").x==0.7)
+    scope("damage",{})
+    step(1)
+    assert(meshes.body.hit("Skin").y==3 and meshes.body.hit("Jacket").y==3, "empty selection applies to all")
+    a({kind="damage-edit",op="field",key="LIL_HitRate|y",on=false})
+    step(1)
+    assert(meshes.body.hit("Skin").x==0.7 and meshes.body.hit("Skin").y==0, "per-channel reset")
+    edit("update","Android")
+    a({kind="damage-edit",op="rename",name="Android",to="Cyborg"})
+    assert(files[GLOBAL_PATH].effects.presets.Cyborg and not files[GLOBAL_PATH].effects.presets.Android)
+    edit("delete","Cyborg")
+    edit("reset")
+    scope("dissolve",{})
+    a({kind="base-material", character="Leon",preset="Default",slot="body",material="Skin",value=true})
+    step(1)
+    assert(meshes.body.rate("Skin")>0 and meshes.body.hit("Jacket").x==0)
+    step(30)
     -- 界面溶解关掉:同样的改动瞬间开关
     a({kind = "setting", id = "ui_dissolve_enabled", value = false})
     a({kind = "base-material", character = "Leon", preset = "Default", slot = "body", material = "Skin", value = false})

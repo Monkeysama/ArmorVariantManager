@@ -169,7 +169,7 @@ watch(() => snapshot.value?.notice, value => { if (value) notice.value = value; 
         <div class="status" role="status"><span v-if="busy" class="active-dot"></span>{{ busy ? t('saving') : '' }}</div>
         <nav class="footer-tabs" :aria-label="t('title')">
           <button v-for="item in TABS" :key="item" :aria-current="tab === item ? 'page' : undefined" @click="tab = item">
-            {{ t(TAB_LABEL[item]) }}<span v-if="item === 'presets' && presetDot" class="re4-dot" aria-hidden="true"></span>
+            {{ t(item === 'dissolve' && snapshot?.settings.hitDamage ? 'tabEffects' : TAB_LABEL[item]) }}<span v-if="item === 'presets' && presetDot" class="re4-dot" aria-hidden="true"></span>
           </button>
         </nav>
       </footer>

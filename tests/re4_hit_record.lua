@@ -221,6 +221,12 @@ local function check_mark(x, y, expected)
     assert(#errors==0,errors[1])
     assert(math.abs(mark_gain.y-expected)<1e-5 and mark_gain.x==0.1 and mark_gain.z==0.3 and mark_gain.w==0.7)
 end
+targets[1].hit_scope = {["body/AS_Jacket"]=true}
+check_mark(1,0,0.4)
+targets[1].hit_scope = {["body/AS_Skin"]=true}
+check_mark(1,0,1.2)
+assert(gain.y==0.75 and coat.textures[1].path=="live.rtex", "strength filter leaves record binding intact")
+targets[1].hit_scope = nil
 check_mark(1,0,1.2)
 coat.cloth=0
 check_mark(0,3,1.2)
@@ -307,3 +313,19 @@ assert(gain.y==0.5 and dose==-0.003 and not damage.test(targets[1],"left"))
 scar()
 assert(ctrl.size==latest and damage.status().scaled==9 and #errors==0,errors[1])
 print("PASS: RE4 stamp scaling, cloth and hit-effect intensity, recovery, test positions and reset")
+
+local Effects = require("ArmorVariantManager_Core.Games.RE4.EffectSettings")
+local original, loaded = {}, {hit_record_enabled=true}
+Effects.load(original)
+assert(Effects.select(original,"damage","Leon",{"body/Kit","armor/Plate"}))
+assert(Effects.select(original,"dissolve","Ada",{"body/Coat"}))
+Effects.load(loaded,original.effects)
+local leon = Effects.scope(loaded,"damage","Leon")
+assert(Effects.includes(leon,"armor","Kit",true) and Effects.includes(leon,"armor","Plate",true))
+assert(not Effects.includes(leon,"armor","Kit",false))
+assert(not Effects.scope(loaded,"dissolve","Leon") and not Effects.scope(loaded,"damage","Ada"))
+assert(Effects.scope(loaded,"dissolve","Ada")["body/Coat"])
+assert(Effects.select(loaded,"damage","Leon",{}) and not Effects.scope(loaded,"damage","Leon"))
+assert(not Effects.edit(loaded,{op="field",key="LIL_HitColor|rgb",value={1,0}}))
+assert(not Effects.edit(loaded,{op="save",name="   "}))
+print("PASS: independent effect selections by character, armor mirroring and validation")

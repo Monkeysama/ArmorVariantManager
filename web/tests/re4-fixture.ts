@@ -3,7 +3,7 @@
 //   &re4-v2    先给一份旧配置（configVersion = 2），点「迁移旧配置」后变成 v3
 //   &re4-empty 没有角色
 //   &re4-null  空表按 REFramework 的习惯序列化成 null
-import type { Re4Action, Re4ConditionDef, Re4DissolveEdge, Re4DissolvePreset, Re4Hotkey, Re4Palette, Re4PaletteMaterial, Re4PaletteOverride, Re4PaletteProfile, Re4PaletteValue, Re4Result, Re4Snapshot, Re4State, Re4StateKind } from '../src/re4/types';
+import type { HitField, Re4Action, Re4ConditionDef, Re4DissolveEdge, Re4DissolvePreset, Re4Hotkey, Re4Palette, Re4PaletteMaterial, Re4PaletteOverride, Re4PaletteProfile, Re4PaletteValue, Re4Result, Re4Snapshot, Re4State, Re4StateKind } from '../src/re4/types';
 
 type Win = Window & { reffNativeCall?: (method: string, params: Record<string, unknown>) => Promise<unknown>; re4Calls?: unknown[] };
 type Values = Record<string, boolean>;
@@ -115,6 +115,16 @@ export function installRe4Fixture() {
   const re9 = params.has('re9');
   let config = initial();
   let version: 2 | 3 = params.has('re4-v2') ? 2 : 3;
+  const scopes: Record<string, Partial<Record<'dissolve' | 'damage', string[]>>> = {};
+  const rows: HitField[] = [
+    {key:'Cloth_ON', group:'衣物破损', label:'受击破洞', kind:'bool', on:false, value:0},
+    {key:'LIL_HitRate|x', group:'受击痕迹', label:'痕迹强度', kind:'float', min:0, max:1, on:false, value:0},
+    {key:'LIL_HitRate|y', group:'受击痕迹', label:'洞边模式', kind:'enum', on:false, value:0,
+      options:['关闭','自选颜色','溶解边','动态溶解边'].map((label,value)=>({value,label}))},
+    {key:'LIL_HitColor|rgb', group:'痕迹外观', label:'痕迹颜色', kind:'color', on:false, value:[1,1,1]},
+  ];
+  const hitPresets = new Map<string, {size:number;strength:number;recovery:number;fields:HitField[]}>();
+  let hitSelected: string | undefined;
   const settings = { weaponHideStorage: false, uiDissolveEnabled: true, uiDissolveTime: 1, blockGameMouse: true, heightEnabled: true, hitRecordEnabled: re9 ? undefined : true,
     hitDamage: re9 ? undefined : { size: 1, strength: 1, recovery: 1, status: { scaled: 0 } },
     newFeatures: !params.has('nf-off'), newFeaturesAuto: true, extrasInstalled: false };
@@ -269,6 +279,12 @@ export function installRe4Fixture() {
           effects: ['original', 'square', 'hex', 'custom_one'], labels: { custom_one: { 'zh-CN': '自定义效果', 'en-US': 'Custom effect' } } }] : []),
       ] };
     for (const preset of disList) preset.scan ??= newScan();
+    base.settings.effects = { ...scopes[character] };
+    if (settings.hitDamage) {
+      const { size, strength, recovery } = settings.hitDamage;
+      Object.assign(base.settings.effects, { fields:rows, presets:[...hitPresets.keys()], selected:hitSelected,
+        dirty:!!hitSelected && JSON.stringify(hitPresets.get(hitSelected)) !== JSON.stringify({size,strength,recovery,fields:rows}) });
+    }
     base.settings.dissolvePresets = { default: disDefault,
       list: disList.map(p => ({ name: p.name, motion: { ...(p.motion ?? newMotion()) }, scan: { ...(p.scan ?? newScan()) }, shape: p.shape, edge: p.edge.map(e => ({ ...e, value: Array.isArray(e.value) ? [...e.value] : e.value })) })),
       shapes: SHAPES.map(id => ({ id, label: { 'zh-CN': SHAPE_LABELS[id], 'en-US': id } })) };
@@ -349,6 +365,33 @@ export function installRe4Fixture() {
       effectMode = a.effect; return;
     }
     // 溶解预设库(全局,不需要当前角色)
+    if (a.kind === 'effect-scope') {
+      if (character !== a.character) fail();
+      (scopes[character] ??= {})[a.page] = a.keys;
+      return;
+    }
+    if (a.kind === 'damage-edit') {
+      const h = settings.hitDamage;
+      if (!h) return fail();
+      const name = a.name ?? '', saved = hitPresets.get(name);
+      if (a.op === 'field') {
+        const row = rows.find(r => r.key === a.key)!;
+        row.on = a.on !== false;
+        if (a.value !== undefined) row.value = a.value;
+      } else if (a.op === 'reset') {
+        h.size=h.strength=h.recovery=1; hitSelected=undefined;
+        rows.forEach(r => r.on=false);
+      } else if (a.op === 'save' || a.op === 'update') {
+        const {size,strength,recovery}=h;
+        hitPresets.set(name, structuredClone({size,strength,recovery,fields:rows})); hitSelected=name;
+      } else if (saved && a.op === 'apply') {
+        const {fields,...params}=structuredClone(saved);
+        Object.assign(h,params); rows.splice(0,rows.length,...fields); hitSelected=name;
+      } else if (saved && a.op === 'rename' && a.to) {
+        hitPresets.set(a.to,saved); hitPresets.delete(name); hitSelected=a.to;
+      } else if (a.op === 'delete') { hitPresets.delete(name); hitSelected=undefined; }
+      return;
+    }
     if (a.kind === 'hit-record-clear' && settings.hitDamage && settings.hitRecordEnabled) return;
     if (a.kind === 'hit-record-test' && settings.hitDamage) {
       if (settings.hitDamage.size !== 1) settings.hitDamage.status.scaled++;

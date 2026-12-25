@@ -156,7 +156,9 @@ function HitRecord.new(profile, utils, report, settings)
                         seen[mesh] = true
                         local ok, matched = pcall(check, mesh, slot)
                         if not ok then report("hit_record." .. slot, matched)
-                        elseif matched then active[mesh] = true end
+                        elseif matched then
+                            active[mesh] = { slot = slot, scope = target.hit_scope, mirror = target.hit_mirror }
+                        end
                     end
                 end
             end

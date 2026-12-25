@@ -11,6 +11,14 @@ test('fills RE4 defaults without adding MH fields', () => {
   assert.equal('groups' in re4, false, 'RE4 snapshots never gain MH fields');
 });
 
+test('empty effect scopes and damage presets are arrays for either Lua encoding', () => {
+  for (const empty of [null, {}]) {
+    const effects = { dissolve: empty, damage: empty, presets: empty, fields: empty };
+    const result = normalizeSnapshot({ game: 'RE4', character: 'Leon', settings: { ...settings, effects } });
+    assert.deepEqual(result.settings.effects, { dissolve: [], damage: [], presets: [], fields: [] });
+  }
+});
+
 test('a v2 config only carries the migration entry', () => {
   const re4 = normalizeSnapshot({ game: 'RE4', version: '1', language: 'en', settings, character: 'Leon', configVersion: 2,
     characters: [{ id: 'Leon', label: 'Leon', configured: true, targets: null }], notice: null });

@@ -48,6 +48,12 @@ export function normalizeRe4(value: Re4Snapshot): Re4Snapshot {
     characters: list<Re4Character>(value.characters, 'characters').map(item => ({ ...item, targets: list<string>(item.targets, 'character.targets') })),
     character: value.character ?? '',
   };
+  const fx = value.settings?.effects;
+  if (fx) {
+    out.settings = { ...value.settings, effects: { ...fx,
+      dissolve: list(fx.dissolve, 'effects.dissolve'), damage: list(fx.damage, 'effects.damage'),
+      presets: list(fx.presets, 'effects.presets'), fields: list(fx.fields, 'effects.fields') } };
+  }
   if (value.notice === null) delete out.notice;
   if (value.preview === null) delete out.preview;
   if (value.status) out.status = { ...value.status, flags: list<string>(value.status.flags, 'status.flags') };

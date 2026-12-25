@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Re4DamagePresets from './Re4DamagePresets.vue';
+import Re4DamageOverrides from './Re4DamageOverrides.vue';
 import Re4Num from './Re4Num.vue';
 import { computed, reactive, shallowRef, watch, ref, onBeforeUnmount, onDeactivated, onMounted } from 'vue';
 import { ElButton, ElColorPicker, ElDialog, ElInput, ElOption, ElSelect, ElSwitch } from '@reff/ui';
@@ -148,19 +150,27 @@ function setColor(key: string, value: string | null, live = false) {
   if (live) timers.set(ck, setTimeout(() => void commitColor(ck, preset, key, rgb), 250));
   else void commitColor(ck, preset, key, rgb);
 }
-// 只发送当前角色勾选的槽位/材质。拖动时合并尚未发出的值，确保恢复指令最后执行。
-const selected = ref<string[]>([]);
+// 范围由 Lua 按角色保存，包含隐藏材质，以便下次切换显示时沿用。
+const page = ref<'dissolve' | 'damage'>('dissolve');
+const effects = computed(() => props.snapshot.settings.effects);
+const selected = computed(() => effects.value?.[page.value] ?? []);
 const pickOpen = ref(false);
 const useNotes = ref(true);
 const percent = ref(0);
 const failed = ref(false);
 const choices = computed(() => {
-  const visible = new Set((props.snapshot.look ?? []).filter(m => m.on && m.kind !== 'group').map(m => m.slot + '/' + m.material));
+  const body = new Set(props.snapshot.slots?.find(s => s.id === 'body')?.materials.map(m => m.name));
   return (props.snapshot.slots ?? []).map(slot => ({
-    slot, materials: slot.materials.filter(m => visible.has(slot.id + '/' + m.name)
-      && !(slot.mirrored && visible.has('body/' + m.name))),
+    slot, materials: slot.materials.filter(m => m.kind !== 'group' && !(slot.mirrored && body.has(m.name))),
   })).filter(g => g.materials.length);
 });
+const visible = computed(() => new Set((props.snapshot.look ?? []).filter(m => m.on && m.kind !== 'group').map(m => m.slot + '/' + m.material)));
+const available = computed(() => choices.value.flatMap(g => g.materials.map(m => g.slot.id + '/' + m.name)));
+const previewKeys = computed(() => {
+  const scope = effects.value?.dissolve ?? [];
+  return (scope.length ? scope : available.value).filter(key => visible.value.has(key));
+});
+const setScope = (keys: string[]) => props.perform({ kind: 'effect-scope', character: props.snapshot.character, page: page.value, keys });
 const parts = computed(() => {
   const groups = new Map<string, string[]>();
   for (const { slot, materials } of choices.value) for (const mat of materials) {
@@ -175,7 +185,7 @@ function togglePart(keys: string[]) {
   const set = new Set(selected.value);
   const clear = keys.every(k => set.has(k));
   for (const k of keys) clear ? set.delete(k) : set.add(k);
-  selected.value = [...set];
+  void setScope([...set]);
 }
 
 const playing = ref(false);
@@ -201,12 +211,12 @@ async function syncPreview() {
   sending = true;
   while (pending) {
     pending = false;
-    const value = selected.value.length && !nfOff.value ? percent.value : 0;
-    const play = playing.value && !!ready.value && !!selected.value.length && !nfOff.value;
+    const value = previewKeys.value.length && page.value === 'dissolve' && !nfOff.value ? percent.value : 0;
+    const play = playing.value && !!ready.value && !!previewKeys.value.length && page.value === 'dissolve' && !nfOff.value;
     if (!value && !active && !play) continue;
     active = play || value > 0;
     failed.value = !await props.liveWrite({ kind: 'dissolve-preview', character: props.snapshot.character,
-      owner: 'web', keys: [...selected.value], percent: value, play, preset: editing.value });
+      owner: 'web', keys: previewKeys.value, percent: value, play, preset: editing.value });
     if (failed.value && play) { active = false; playing.value = false; }
   }
   sending = false;
@@ -215,13 +225,10 @@ function restore() { playing.value = false; percent.value = 0; void syncPreview(
 // KeepAlive 按角色缓存勾选，离开时只还原实际材质和进度。
 function leave() { restore(); }
 function hidden() { if (document.hidden) leave(); }
-watch(choices, groups => {
-  const valid = new Set(groups.flatMap(g => g.materials.map(m => g.slot.id + '/' + m.name)));
-  if (selected.value.some(k => !valid.has(k))) selected.value = selected.value.filter(k => valid.has(k));
-});
-watch([selected, percent, editing, nfOff, playing, ready, () => JSON.stringify(motion.value)], () => {
-  if (!selected.value.length || nfOff.value) percent.value = 0;
-  if (!selected.value.length || nfOff.value || !ready.value) playing.value = false;
+watch(page, () => { restore(); pickOpen.value = false; hitMessage.value = undefined; });
+watch([() => JSON.stringify(previewKeys.value), percent, editing, nfOff, playing, ready, () => JSON.stringify(motion.value)], () => {
+  if (!previewKeys.value.length || nfOff.value) percent.value = 0;
+  if (!previewKeys.value.length || nfOff.value || !ready.value) playing.value = false;
   void syncPreview();
 });
 let timer: number;
@@ -242,24 +249,54 @@ onBeforeUnmount(() => {
 <template>
   <div v-if="nfOff" class="re4-banner" role="status">{{ t('newFeaturesOffPage') }}</div>
   <div class="re4-main" :class="{ 're4-nf-lock': nfOff }" :inert="nfOff">
-    <section class="re4-panel re4-panel-body">
-      <div class="re4-panel-title">{{ t('dissolveTransition') }}</div>
-      <div class="re4-row">
-        <ElSwitch :model-value="snapshot.settings.uiDissolveEnabled" :disabled="busy" size="small" @change="v => setting('ui_dissolve_enabled', v === true)" />
-        <span>{{ t('uiDissolve') }}</span>
-        <span class="re4-muted re4-small">{{ t('uiDissolveTime') }}</span>
-        <Re4Num :value="snapshot.settings.uiDissolveTime" :min="0" :max="30" :disabled="busy" :aria-label="t('uiDissolveTime')"
-          @change="v => v !== undefined && setting('ui_dissolve_time', v)" />
-        <span class="re4-muted re4-small">{{ t('seconds') }}</span>
+    <div v-if="damage" class="fx-tabs" role="group" :aria-label="t('tabEffects')">
+      <button v-for="item in (['dissolve', 'damage'] as const)" :key="item" :aria-pressed="page === item"
+        @click="page = item">{{ t(item === 'dissolve' ? 'tabDissolve' : 'damageTab') }}</button>
+    </div>
+    <section v-if="snapshot.configVersion === 3 && snapshot.character" class="re4-panel re4-panel-body">
+      <div class="re4-panel-title">{{ t('fxRange') }}</div>
+      <p class="re4-lead">{{ t(page === 'damage' ? 'fxDamageHint' : 'fxDissolveHint') }}</p>
+      <div class="dis-pick">
+        <div class="re4-row dis-wrap">
+          <ElButton size="small" :aria-expanded="pickOpen" @click="pickOpen = !pickOpen">
+            {{ pickOpen ? '−' : '+' }} {{ t('disPick') }} · {{ selected.length || t('fxAll') }}
+          </ElButton>
+          <ElButton size="small" :type="!useNotes ? 'primary' : undefined" :aria-pressed="!useNotes"
+            @click="useNotes = false">{{ t('disOriginalName') }}</ElButton>
+          <ElButton size="small" :type="useNotes ? 'primary' : undefined" :aria-pressed="useNotes"
+            @click="useNotes = true">{{ t('disNoteName') }}</ElButton>
+          <ElButton size="small" v-if="selected.length" :disabled="busy" @click="setScope([])">{{ t('disClear') }}</ElButton>
+          <span class="re4-small re4-muted">{{ t('fxRemember') }}</span>
+        </div>
+        <div v-if="selected.length && !selected.some(k => available.includes(k))" class="re4-small">{{ t('fxNotHere') }}</div>
+        <div v-if="pickOpen" class="dis-list">
+          <div class="re4-row dis-wrap">
+            <span v-if="parts.length" class="re4-muted">{{ t('disParts') }}</span>
+            <ElButton v-for="[part, keys] in parts" :key="part" size="small" :disabled="busy"
+              :type="keys.every(k => selected.includes(k)) ? 'primary' : undefined" @click="togglePart(keys)">{{ part }}</ElButton>
+
+          </div>
+          <div v-for="{ slot, materials } in choices" :key="slot.id">
+            <strong>{{ slot.label }}</strong>
+            <div class="dis-options">
+              <label v-for="m in materials" :key="m.name" :class="{ 're4-muted': !visible.has(slot.id + '/' + m.name) }"
+                :title="[useNotes ? m.name : m.note, !visible.has(slot.id + '/' + m.name) && t('fxHidden')].filter(Boolean).join(' · ')">
+                <input type="checkbox" :disabled="busy" :checked="selected.includes(slot.id + '/' + m.name)"
+                  @change="togglePart([slot.id + '/' + m.name])" />
+                {{ useNotes && m.note?.trim() ? m.note : m.name }}
+              </label>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
-
-    <section v-if="damage" class="re4-panel re4-panel-body re4-dis-presets">
+    <section v-if="page === 'damage' && damage" class="re4-panel re4-panel-body re4-dis-presets">
       <div class="re4-panel-title">{{ t('hitTitle') }}</div>
       <p v-if="damageOff" class="re4-lead">{{ t('hitDisabled') }}</p>
       <template v-else>
+        <Re4DamagePresets v-if="effects" :effects="effects" :busy="busy" :perform="perform" :t="t" />
         <div v-for="[field, label, lo, hi] in damageFields" :key="field" class="re4-row hit-row">
-          <label :for="'hit-' + field">{{ t(label) }}</label>
+          <label :for="'hit-' + field">{{ t(label) }} <small class="re4-muted">{{ t(field === 'strength' ? 'fxScoped' : 'fxShared') }}</small></label>
           <input :id="'hit-' + field" type="range" :min="lo" :max="hi" step="0.05" :disabled="busy"
             :value="draft[field] ?? damage[field]" @input="draft[field] = Number(($event.target as HTMLInputElement).value)"
             @change="setDamage(field, Number(($event.target as HTMLInputElement).value))" />
@@ -280,44 +317,30 @@ onBeforeUnmount(() => {
           <span v-if="damage.size !== 1" class="re4-muted re4-small">{{ t('hitCount') }} {{ damage.status.scaled }}</span>
         </div>
         <p class="re4-lead">{{ t('hitTestHint') }}</p>
+        <Re4DamageOverrides v-if="effects?.fields?.length" :fields="effects.fields" :busy="busy" :perform="perform" :t="t" />
         <div v-if="damage.status.error && damage.size !== 1" role="alert">{{ t('hitError') }} · {{ damage.status.error }}</div>
       </template>
+    </section>
+
+    <template v-else>
+    <section class="re4-panel re4-panel-body">
+      <div class="re4-panel-title">{{ t('dissolveTransition') }}</div>
+      <div class="re4-row">
+        <ElSwitch :model-value="snapshot.settings.uiDissolveEnabled" :disabled="busy" size="small" @change="v => setting('ui_dissolve_enabled', v === true)" />
+        <span>{{ t('uiDissolve') }}</span>
+        <span class="re4-muted re4-small">{{ t('uiDissolveTime') }}</span>
+        <Re4Num :value="snapshot.settings.uiDissolveTime" :min="0" :max="30" :disabled="busy" :aria-label="t('uiDissolveTime')"
+          @change="v => v !== undefined && setting('ui_dissolve_time', v)" />
+        <span class="re4-muted re4-small">{{ t('seconds') }}</span>
+      </div>
     </section>
 
     <section v-if="lib && snapshot.character && snapshot.configVersion === 3" class="re4-panel re4-panel-body re4-dis-presets">
       <div class="re4-panel-title">{{ t('disPreview') }} <span class="re4-muted re4-small">{{ editing }}</span></div>
       <p class="re4-lead">{{ t('disPreviewHint') }}</p>
-      <div class="dis-pick">
-        <div class="re4-row">
-          <ElButton size="small" :aria-expanded="pickOpen" @click="pickOpen = !pickOpen">
-            {{ pickOpen ? '−' : '+' }} {{ t('disPick') }} ({{ selected.length }})
-          </ElButton>
-          <ElButton size="small" :type="!useNotes ? 'primary' : undefined" :aria-pressed="!useNotes"
-            @click="useNotes = false">{{ t('disOriginalName') }}</ElButton>
-          <ElButton size="small" :type="useNotes ? 'primary' : undefined" :aria-pressed="useNotes"
-            @click="useNotes = true">{{ t('disNoteName') }}</ElButton>
-        </div>
-        <div v-if="pickOpen" class="dis-list">
-          <div class="re4-row dis-wrap">
-            <span v-if="parts.length" class="re4-muted">{{ t('disParts') }}</span>
-            <ElButton v-for="[part, keys] in parts" :key="part" size="small"
-              :type="keys.every(k => selected.includes(k)) ? 'primary' : undefined" @click="togglePart(keys)">{{ part }}</ElButton>
-            <ElButton size="small" :disabled="!selected.length" @click="selected = []">{{ t('disClear') }}</ElButton>
-          </div>
-          <div v-for="{ slot, materials } in choices" :key="slot.id">
-            <strong>{{ slot.label }}</strong>
-            <div class="dis-options">
-              <label v-for="m in materials" :key="m.name" :title="useNotes ? m.name : m.note">
-                <input v-model="selected" type="checkbox" :value="slot.id + '/' + m.name" />
-                {{ useNotes && m.note?.trim() ? m.note : m.name }}
-              </label>
-            </div>
-          </div>
-        </div>
-      </div>
       <div class="re4-row dis-progress">
         <label for="dis-progress">{{ t('disProgress') }}</label>
-        <input id="dis-progress" v-model.number="percent" @input="playing = false" type="range" min="0" max="100" :disabled="!selected.length" />
+        <input id="dis-progress" v-model.number="percent" @input="playing = false" type="range" min="0" max="100" :disabled="!previewKeys.length" />
         <output>{{ playing ? t('disMotion') : percent + '%' }}</output>
         <ElButton size="small" :disabled="!percent && !playing" @click="restore">{{ t('disRestore') }}</ElButton>
       </div>
@@ -326,7 +349,7 @@ onBeforeUnmount(() => {
           <strong>{{ t('disMotion') }}</strong>
           <ElButton v-for="(label, mode) in modes" :key="mode" size="small" :disabled="busy"
             :type="motion.mode === mode ? 'primary' : undefined" @click="setMotion({ mode })">{{ t(label) }}</ElButton>
-          <ElButton size="small" :disabled="!playing && (!selected.length || !ready || busy)"
+          <ElButton size="small" :disabled="!playing && (!previewKeys.length || !ready || busy)"
             :type="playing ? 'danger' : 'primary'" @click="percent = 0; playing = !playing">{{ t(playing ? 'disStop' : 'disPlay') }}</ElButton>
         </div>
         <div v-if="motion.mode === 'action'" class="re4-row dis-wrap">
@@ -474,11 +497,16 @@ onBeforeUnmount(() => {
         <span class="re4-muted re4-small">{{ t('dissolveEffectHint') }}</span>
       </div>
     </section>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.hit-row label { min-width: 8em; }
+.fx-tabs { display: flex; width: min(100%, 320px); gap: 4px; border: 1px solid var(--el-border-color); border-radius: 6px; padding: 3px; }
+.fx-tabs button { flex: 1; color: inherit; background: transparent; font: inherit; cursor: pointer; padding: 6px 14px; border: none; border-radius: 4px; }
+.fx-tabs button[aria-pressed=true] { background: var(--el-color-primary); color: #102122; font-weight: 600; }
+.fx-tabs button:hover { box-shadow: inset 0 0 0 1px var(--el-color-primary); }
+.hit-row label { min-width: 12em; }
 .hit-row input[type="range"] { flex: 1; max-width: 22em; min-width: 8em; accent-color: var(--el-color-primary); }
 .dis-motion { border-top: 1px solid var(--el-border-color); padding-top: 10px; margin-top: 12px; }
 .dis-wrap { flex-wrap: wrap; gap: 8px; align-items: center; }

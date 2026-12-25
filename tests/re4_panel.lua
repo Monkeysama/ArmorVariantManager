@@ -166,7 +166,7 @@ for _, k in ipairs({ "character", "setting", "migrate", "manual", "auto", "armor
     "state-base", "state-target", "state-target-group", "state-target-remove", "condition-add", "condition-set", "condition-delete",
     "preset-apply", "preset-save", "preset-update", "preset-blank", "preset-rename", "preset-delete", "preset-dismiss", "autosave-restore",
     "autosave-promote", "restore", "effect-select", "dissolve-edge", "dissolve-default", "dissolve-preset-new", "dissolve-preset-rename",
-    "hit-record-test", "hit-record-clear", "dissolve-preview", "dissolve-motion", "dissolve-preset-delete", "dissolve-scan", "dissolve-preset-shape" }) do KNOWN[k] = true end
+    "effect-scope", "damage-edit", "hit-record-test", "hit-record-clear", "dissolve-preview", "dissolve-motion", "dissolve-preset-delete", "dissolve-scan", "dissolve-preset-shape" }) do KNOWN[k] = true end
 -- 全局设置类的操作:不带当前角色
 local GLOBAL = { ["dissolve-scan"] = true, character = true, setting = true, ["effect-select"] = true, ["dissolve-edge"] = true, ["dissolve-default"] = true,
     ["dissolve-preset-new"] = true, ["dissolve-preset-rename"] = true, ["dissolve-preset-delete"] = true, ["dissolve-preset-shape"] = true }
@@ -308,6 +308,15 @@ do
     frame(p)
     assert(state.manual.selected["body/Skin"] and state.manual.percent == 0, "keep picks without restarting preview")
     state.manual.selected = {}
+    local Fx = require("ArmorVariantManager_Core.Games.RE4.EffectSettings")
+    local cfg = {hit_record_enabled=true}
+    Fx.load(cfg)
+    assert(Fx.edit(cfg,{op="field",key="LIL_HitRate|y",value=2}))
+    p._ctx.snap.settings.effects = Fx.view(cfg,"leon","zh")
+    state.fx_tab = "damage"
+    frame(p)
+    assert_clean("damage fields")
+    state.fx_tab = nil
 end
 
 local PAGES = { "quick", "base", "groups", "states", "palette", "presets", "dissolve", "misc" }

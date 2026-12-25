@@ -217,7 +217,7 @@ function Panel.new(deps)
             local hover = I.hit(x, cy, w - 1, ih)
             if cur or hover then D.rect(x, cy, w - 1, ih, C.panel2) end
             if cur then D.rect(x, cy, 2, ih, C.brass) end
-            D.text_mid(t(p.label), x + 14, cy, ih, (cur or hover) and C.text or C.muted, W.body(), w - 30)
+            D.text_mid(t(p.key == "dissolve" and snap and snap.settings.hitDamage and "tabEffects" or p.label), x + 14, cy, ih, (cur or hover) and C.text or C.muted, W.body(), w - 30)
             if p.key == "presets" and preset_dot() then D.fill_circle(x + w - 16, cy + ih / 2, 3, C.warn) end
             if I.click(x, cy, w - 1, ih) then goto_page(p.key) end
             cy = cy + ih + 2

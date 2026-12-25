@@ -143,7 +143,7 @@ function Dissolve.transition_layer(owner, prev, trans)
 end
 
 -- 材质开关(enable,见文件头)。cur = 调用前的开关状态
-function Dissolve.set_material(mesh, j, want, cur)
+function Dissolve.set_material(mesh, j, want, cur, instant)
     if Dissolve.preview then Dissolve.preview.interrupt(mesh, j) end
     local key = tostring(mesh) .. "_" .. tostring(j)
     if driven[key] then
@@ -154,7 +154,7 @@ function Dissolve.set_material(mesh, j, want, cur)
     end
     local a = mat_anims[key]
     local phase = want == false and "hide" or "show"
-    if a and a.phase == phase then return end
+    if a and a.phase == phase and not instant then return end
     local v = current.enabled and find_var(mesh, j)
     if not v then
         if a then restore(mesh, j, a.v); mat_anims[key] = nil end

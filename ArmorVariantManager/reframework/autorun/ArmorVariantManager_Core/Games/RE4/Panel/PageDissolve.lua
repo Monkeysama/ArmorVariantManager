@@ -117,35 +117,49 @@ local function playback(ctx, st, m, current, count, x, y, w)
     return y + 30
 end
 
-local function manual_preview(ctx, st, x, y, w, current)
+local function material_range(ctx, st, page, x, y, w)
     local snap, t = ctx.snap, ctx.t
+    if snap.configVersion ~= 3 or not snap.character or snap.character == "" then return y, {} end
     if st.manual and st.manual.character ~= snap.character then
         Page.leave(ctx, st)
-        st.manual = nil
+        st.manual, st.damage_range = nil, nil
     end
-    if snap.configVersion ~= 3 or not snap.character then return y end
-    local m = st.manual or { character = snap.character, selected = {}, percent = 0 }
-    st.manual = m
-    W.h2(t("disPreview"), x, y)
+    local field = page == "damage" and "damage_range" or "manual"
+    local m = st[field] or { character = snap.character, selected = {}, percent = 0 }
+    st[field] = m
+    local e = snap.settings.effects
+    local old = {}
+    if e then
+        m.selected = {}
+        for _, k in ipairs(e[page] or {}) do m.selected[k], old[k] = true, true end
+    end
+    W.h2(t("fxRange"), x, y)
     y = y + 26
-    y = y + W.note(t("disPreviewHint"), x, y, w) + 6
-    local visible, keys = {}, {}
+    y = y + W.note(t(page == "damage" and "fxDamageHint" or "fxDissolveHint") .. " " .. t("fxRemember"), x, y, w) + 6
+    local visible, available, keys = {}, {}, {}
     for _, row in ipairs(snap.look or {}) do
         if row.on and row.kind ~= "group" then visible[row.slot .. "/" .. row.material] = true end
     end
-    local clicked, pick_w = W.button((m.open and "− " or "+ ") .. t("disPick"), x, y, nil, 26)
+    for _, slot in ipairs(snap.slots or {}) do
+        for _, mat in ipairs(slot.materials or {}) do
+            if mat.kind ~= "group" then available[slot.id .. "/" .. mat.name] = true end
+        end
+    end
+    local total = 0
+    for _, yes in pairs(m.selected) do if yes then total = total + 1 end end
+    local clicked, pick_w = W.button((m.open and "− " or "+ ") .. t("disPick") .. " · " .. (total > 0 and tostring(total) or t("fxAll")), x, y, nil, 26)
     if clicked then m.open = not m.open end
     local mode, used = W.segments(x + pick_w + 12, y, w - pick_w - 12, {
         { t("disOriginalName"), "name" }, { t("disNoteName"), "note" },
     }, st.dis_label or "note")
     if mode then st.dis_label = mode end
     y = y + used + 6
-    if m.open then y = part_buttons(snap, visible, m, t, x, y, w) end
+    if m.open then y = part_buttons(snap, available, m, t, x, y, w) end
     for _, slot in ipairs(snap.slots or {}) do
         local flow
         for _, mat in ipairs(slot.materials or {}) do
             local key = slot.id .. "/" .. mat.name
-            if visible[key] and not (slot.mirrored and visible["body/" .. mat.name]) then
+            if available[key] and not (slot.mirrored and available["body/" .. mat.name]) then
                 if m.open then
                     if not flow then
                         flow = W.flow(x, y, w, 14, 24)
@@ -156,13 +170,41 @@ local function manual_preview(ctx, st, x, y, w, current)
                     local label = original and mat.name or note or mat.name
                     local tip = note and (original and note or mat.name)
                     local changed, on = flow:checkbox(label, m.selected[key] == true, { font = W.small(), tip = tip })
-                    if changed then m.selected[key] = on end
+                    if changed then m.selected[key] = on or nil end
                 end
-                if m.selected[key] then keys[#keys + 1] = key end
-            else m.selected[key] = nil end
+                if visible[key] then keys[#keys + 1] = key end
+            end
         end
         if flow then y = y + flow:height() + 6 end
     end
+    local chosen, dirty = {}, false
+    for k, on in pairs(m.selected) do
+        if on then chosen[#chosen+1] = k; if not old[k] then dirty = true end end
+    end
+    for k in pairs(old) do if not m.selected[k] then dirty = true end end
+    if e and dirty then
+        table.sort(chosen)
+        if not ctx.act({ kind = "effect-scope", page = page, keys = chosen }) then
+            Page.leave(ctx, st)
+            return y, {}
+        end
+    end
+    if #chosen > 0 then
+        local matches, found = {}, false
+        for _, k in ipairs(keys) do if m.selected[k] then matches[#matches+1] = k end end
+        for _, k in ipairs(chosen) do if available[k] then found = true; break end end
+        if not found then y = y + W.note(t("fxNotHere"), x, y, w) + 6 end
+        keys = matches
+    end
+    return y + 8, keys
+end
+
+local function manual_preview(ctx, st, x, y, w, current, keys)
+    if ctx.snap.configVersion ~= 3 or not st.manual then return y end
+    local m, t = st.manual, ctx.t
+    W.h2(t("disPreview"), x, y)
+    y = y + 26
+    y = y + W.note(t("disPreviewHint"), x, y, w) + 6
     local sx = x + D.text_mid(t("disProgress") .. " (" .. #keys .. ")", x, y, 26, C.text, W.body()) + 14
     local reset = W.button(t("disRestore"), x + w - 105, y, 105, 26, { disabled = m.percent == 0 and not m.play })
     local dragged, v = W.slider("dis_progress", sx, y, x + w - sx - 120, 26, m.percent, 0, 100,
@@ -236,6 +278,99 @@ local function scan_settings(ctx, current, x, y, w)
     return y + W.note(t(world and "scanWorldHint" or "scanUVHint") .. " " .. t("scanNoiseHint"), x, y, w) + 12
 end
 
+local function damage_presets(ctx, st, e, x, y, w)
+    local t, name, list = ctx.t, e.selected, e.presets or {}
+    local function edit(op, n, to)
+        return ctx.act({kind="damage-edit", op=op, name=n, to=to})
+    end
+    local f = W.flow(x, y, w, 6, 26)
+    f:text(t("fxPresets"), C.text)
+    if #list > 0 then
+        local selected
+        for i, n in ipairs(list) do if n == name then selected = i end end
+        local sx, sy = f:place(152, 26)
+        local ch, i = W.select("damage_preset", sx, sy, 152, 26, list, selected, {placeholder=t("fxNoPreset")})
+        if ch and list[i] then edit("apply", list[i]); st.fx_name = nil end
+    end
+    if e.dirty and f:button(t("fxApply")) then edit("apply", name) end
+    if f:button(t("fxSave")) then st.fx_name = "save" end
+    if name then
+        if f:button(t("fxUpdate"), {disabled=not e.dirty}) then
+            ctx.confirm(t("fxUpdate"), t("fxUpdateAsk",name), function() edit("update",name) end)
+        end
+        if f:button(t("rename")) then st.fx_name = "rename" end
+        if f:button(t("delete"), {kind="danger"}) then
+            ctx.confirm(t("delete"), t("fxDeleteAsk",name), function() edit("delete",name); st.fx_name=nil end)
+        end
+    end
+    if f:button(t("fxReset")) then edit("reset"); st.fx_name=nil end
+    y = y + f:height() + 6
+    if st.fx_name then
+        local op = st.fx_name
+        W.commit_box(st.drafts, "damage_name_" .. op, x, y, 220, 26, op=="rename" and name or "",
+            t("dissolvePresetName"), function(raw)
+                local n = raw:match("^%s*(.-)%s*$")
+                if n ~= "" and edit(op, op=="rename" and name or n, op=="rename" and n or nil) then st.fx_name=nil end
+            end)
+        if W.button(t("cancel"), x+230, y, nil, 26) then st.fx_name=nil end
+        y = y + 32
+    end
+    return y + W.note(t("fxPresetsHint"), x, y, w) + 8
+end
+
+local function damage_fields(ctx, st, e, x, y, w)
+    local t, group = ctx.t
+    W.h2(t("fxOverrides"), x, y)
+    y = y + 26
+    y = y + W.note(t("fxOverrideHint"), x, y, w) + 4
+    for _, row in ipairs(e.fields or {}) do
+        if group ~= row.group then
+            group = row.group
+            D.text_mid(group, x, y, 28, C.muted, W.small())
+            y = y + 28
+        end
+        local id, bx = "hit_" .. row.key, x + math.min(214, w*0.45)
+        local function send(v, on)
+            st[id] = nil
+            ctx.act({kind="damage-edit", op="field", key=row.key, value=v, on=on ~= false})
+        end
+        local changed, on = W.checkbox(row.label, x, y, row.on, {font=W.small(), tip=row.key})
+        if changed then send(row.value, on) end
+        if row.on then
+            if row.kind == "bool" then
+                local c, v = W.toggle("", bx, y, row.value == 1)
+                if c then send(v and 1 or 0) end
+            elseif row.kind == "enum" then
+                local labels, sel = {}, nil
+                for i, opt in ipairs(row.options) do
+                    labels[i] = opt.label
+                    if row.value == opt.value then sel = i end
+                end
+                local c, i = W.select(id, bx, y, math.min(205,x+w-bx), 26, labels, sel)
+                if c and row.options[i] then send(row.options[i].value) end
+            elseif row.kind == "color" then
+                for i, channel in ipairs({"R","G","B"}) do
+                    local px = bx + (i-1)*78
+                    D.text_mid(channel, px, y, 26, C.muted, W.small())
+                    W.num_box(st.drafts, id .. channel, px+15, y, 56, row.value[i], {min=0,max=1}, function(v)
+                        local rgb = {table.unpack(row.value)}
+                        rgb[i] = v
+                        send(rgb)
+                    end)
+                end
+            else
+                local ch, v, released = W.slider(id, bx, y, math.max(48, x+w-bx-80), 26, st[id] or row.value,
+                    row.min, row.max, {step=row.max<=1 and 0.001 or 0.01})
+                if ch then st[id] = v end
+                if released and st[id] then send(st[id]) end
+                W.num_box(st.drafts, id .. "_num", x+w-70, y, 68, v, {min=row.min,max=row.max}, function(n) send(n) end)
+            end
+        end
+        y = y + 31
+    end
+    return y + 8
+end
+
 local function hit_settings(ctx, st, x, y, w)
     local snap, t = ctx.snap, ctx.t
     local s = snap.settings.hitDamage
@@ -245,6 +380,8 @@ local function hit_settings(ctx, st, x, y, w)
     if snap.settings.hitRecordEnabled == false then
         return y + W.note(t("hitDisabled"), x, y, w) + 12
     end
+    local e = snap.settings.effects
+    if e then y = damage_presets(ctx, st, e, x, y, w) end
     local function multiplier(key, label, lo, hi)
         local id = "hit_record_" .. key
         local function update(n)
@@ -265,8 +402,8 @@ local function hit_settings(ctx, st, x, y, w)
         y = y + 32
     end
     multiplier("size", "hitSize", 0.25, 5)
-    multiplier("strength", "hitStrength", 0, 8)
     multiplier("recovery", "hitRecovery", 0, 5)
+    multiplier("strength", "hitStrength", 0, 8)
     y = y + W.note(t("hitInfo"), x, y, w) + 6
     local changed, i = W.select("hit_part", x, y, 138, 26,
         { t("hitChest"), t("hitBack"), t("hitBelly"), t("hitLeft"), t("hitRight") }, st.hit_part or 1)
@@ -290,7 +427,9 @@ local function hit_settings(ctx, st, x, y, w)
     end
     y = y + 30
     if s.status.error and s.size ~= 1 then y = y + W.note(t("hitError") .. " · " .. s.status.error, x, y, w) + 4 end
-    return y + W.note(t("hitTestHint"), x, y, w) + 14
+    y = y + W.note(t("hitTestHint"), x, y, w) + 14
+    if e and e.fields then y = damage_fields(ctx, st, e, x, y, w) end
+    return y
 end
 
 function Page.draw(ctx, x, y, w)
@@ -312,6 +451,15 @@ function Page.draw(ctx, x, y, w)
         cy = cy + math.max(30, (text ~= "" and W.note(text, ex, cy + 5, w - (ex - x)) or 0) + 10) + 4
     end
 
+    if s.hitDamage then
+        local tab, used = W.segments(x, cy, w, { {t("tabDissolve"), "dissolve"}, {t("damageTab"), "damage"} }, st.fx_tab or "dissolve")
+        if tab and tab ~= st.fx_tab then Page.leave(ctx, st); st.fx_tab = tab end
+        cy = cy + used + 10
+    end
+    local page = s.hitDamage and st.fx_tab or "dissolve"
+    local keys
+    cy, keys = material_range(ctx, st, page, x, cy, w)
+    if page == "damage" then return hit_settings(ctx, st, x, cy, w) - y + 8 end
     -- 过渡
     W.h2(t("dissolveTransition"), x, cy)
     cy = cy + 28
@@ -325,7 +473,6 @@ function Page.draw(ctx, x, y, w)
     D.text_mid(t("seconds"), lx + 78, cy, 28, C.muted, W.small())
     cy = cy + 44
 
-    cy = hit_settings(ctx, st, x, cy, w)
 
     -- 溶解预设库
     local lib = type(s.dissolvePresets) == "table" and s.dissolvePresets or nil
@@ -343,7 +490,7 @@ function Page.draw(ctx, x, y, w)
             st.dis_edit = current and current.name or nil
         end
 
-        cy = manual_preview(ctx, st, x, cy, w, current)
+        cy = manual_preview(ctx, st, x, cy, w, current, keys)
         W.h2(t("dissolvePresets"), x, cy)
         cy = cy + 26
         cy = cy + W.note(t("dissolvePresetsLead"), x, cy, w) + 6

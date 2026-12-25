@@ -12,7 +12,14 @@ export interface Re4ConditionDef {
   legacy?: boolean;
 }
 export interface Re4Character { id: string; label: string; configured: boolean; targets: string[] }
+export interface HitField {
+  key: string; group: string; label: string; kind: 'bool' | 'float' | 'color' | 'enum'; on: boolean;
+  value: number | number[]; min?: number; max?: number; options?: { value: number; label: string }[];
+}
+export type HitEdit = { kind: 'damage-edit'; op: 'field' | 'reset' | 'apply' | 'save' | 'update' | 'rename' | 'delete';
+  key?: string; value?: number | number[]; on?: boolean; name?: string; to?: string };
 export interface Re4Settings {
+  effects?: { dissolve?: string[]; damage?: string[]; fields?: HitField[]; presets?: string[]; selected?: string; dirty?: boolean };
   hitDamage?: { size: number; strength: number; recovery: number; status: { scaled: number; error?: string } };
   weaponHideStorage: boolean; uiDissolveEnabled: boolean; uiDissolveTime: number;
   previewDistance?: number; previewHeight?: number; blockGameMouse?: boolean; heightEnabled?: boolean; hitRecordEnabled?: boolean;
@@ -84,7 +91,7 @@ export interface Re4Group { name: string; label?: string; active: string; effect
   // multi:复选组(各选项各自开关);actives:手动打开的选项。复选组的 fromState 是各选项里优先级最高的接管
   multi?: boolean; actives?: string[] | Record<string, never> }
 
-export interface Re4Material { part?: string; name: string; note?: string }
+export interface Re4Material { kind?: "group"; part?: string; name: string; note?: string }
 export interface Re4Slot { id: string; label: string; mirrored: boolean; materials: Re4Material[] }
 export interface Re4Look { kind?: "group"; slot: string; material: string; on: boolean }
 
@@ -183,6 +190,8 @@ export interface Re4Snapshot {
 export type Re4ConditionInput = { type: string; op?: Re4Op; value: number | string | boolean };
 type C = { character: string };
 export type Re4Action =
+  | C & { kind: 'effect-scope'; page: 'dissolve' | 'damage'; keys: string[] }
+  | HitEdit
   | C & { kind: 'hit-record-clear' }
   | C & { kind: 'hit-record-test'; part: 'chest' | 'back' | 'belly' | 'left' | 'right' }
   | C & { kind: 'dissolve-preview'; play?: boolean; owner: 'web'; keys: string[]; percent: number; preset: string }

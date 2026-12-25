@@ -1,5 +1,6 @@
 -- RE4 玩家受击记录的尺寸、G 通道和测试印记。只跟随 HitRecord 已核对的部件。
 local Damage = {}
+local Effects = require("ArmorVariantManager_Core.Games.RE4.EffectSettings")
 local GAIN = "Rec_RTTChannelControl"
 local CONTROLLER = "via.relib.effect.behavior.ReLibMarkStampController"
 -- REFramework 按完整签名匹配重载，参数间的逗号和空格都必须保留。
@@ -63,12 +64,15 @@ local function recovery(op, state, multiplier)
     state.written = next_value
 end
 
-local function collect_rows(mesh, state, scan_material)
+local function collect_rows(mesh, state, scan_material, target)
     local rows = {}
     for j = 0, (mesh:call("get_MaterialNum") or 0) - 1 do
-        local enabled, index = scan_material(mesh, j, GAIN)
+        local name = mesh:call("getMaterialName", j)
+        local enabled, index
+        if name and Effects.includes(target.scope, target.slot, name, target.mirror) then
+            enabled, index = scan_material(mesh, j, GAIN)
+        end
         if enabled and index then
-            local name = mesh:call("getMaterialName", j)
             local old = state.rows[j]
             rows[j] = old and old.name == name and old.index == index and old or { index = index, name = name }
             state.rows[j] = nil
@@ -177,11 +181,11 @@ function Damage.new(utils, settings, report, scan_material)
                 meshes[mesh] = nil
             end
         end
-        for mesh in pairs(active) do
+        for mesh, target in pairs(active) do
             local state = meshes[mesh] or { rows = {} }
             meshes[mesh] = state
             if settings.hit_record_strength ~= 1 then
-                guard("collect", collect_rows, mesh, state, scan_material)
+                guard("collect", collect_rows, mesh, state, scan_material, target)
                 guard("strength", strength, mesh, state, settings.hit_record_strength)
             elseif next(state.rows) then
                 guard("strength", strength, mesh, state, 1)
