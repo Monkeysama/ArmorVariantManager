@@ -115,7 +115,10 @@ sdk.to_int64 = function(v) return type(v) == "table" and 0x10000 or v end
 sdk.to_ptr = ref
 sdk.find_type_definition = function(t)
     assert(t == "via.render.Stamp")
-    return { get_method = function(_, name) assert(name:find("requestDraw",1,true)); return name end }
+    -- REFramework compares the full TDB signature, including spaces after commas.
+    return { get_method = function(_, name)
+        if name == "requestDraw(via.OBB, via.render.Stamp.StampBlendMethod, System.UInt32, System.Int32, System.Boolean)" then return name end
+    end }
 end
 sdk.hook = function(_, pre, post) hooks.pre, hooks.post = pre, post end
 thread = {get_hook_storage = function() return storage end}
@@ -137,7 +140,8 @@ local ctrl = {size=old, get_field=function(self) return self.size end,
     set_field=function(self,key,v) assert(key=="StampObbSize"); self.size=v end}
 function ctrl:call(name,kind,pos,dir,layer,angle,direct)
     if name=="get_Enabled" then return true end
-    assert(name:find("paintStamp",1,true) and kind==1 and layer==31 and angle==0 and direct)
+    assert(name == "paintStamp(via.relib.effect.behavior.ReLibMarkStampController.Type, via.vec3, via.vec3, System.Int32, System.Single, System.Boolean)", name)
+    assert(kind==1 and layer==31 and angle==0 and direct)
     assert(self.size.x==0.09 and math.abs(dir.z)==1 and pos.z*dir.z<0)
     count=count+1
     if self.fail then error("paint failed") end

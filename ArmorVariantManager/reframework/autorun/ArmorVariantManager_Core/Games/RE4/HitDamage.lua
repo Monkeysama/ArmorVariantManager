@@ -2,8 +2,9 @@
 local Damage = {}
 local GAIN = "Rec_RTTChannelControl"
 local CONTROLLER = "via.relib.effect.behavior.ReLibMarkStampController"
-local PAINT = "paintStamp(" .. CONTROLLER .. ".Type,via.vec3,via.vec3,System.Int32,System.Single,System.Boolean)"
-local DRAW = "requestDraw(via.OBB,via.render.Stamp.StampBlendMethod,System.UInt32,System.Int32,System.Boolean)"
+-- REFramework 按完整签名匹配重载，参数间的逗号和空格都必须保留。
+local PAINT = "paintStamp(" .. CONTROLLER .. ".Type, via.vec3, via.vec3, System.Int32, System.Single, System.Boolean)"
+local DRAW = "requestDraw(via.OBB, via.render.Stamp.StampBlendMethod, System.UInt32, System.Int32, System.Boolean)"
 -- marksystemdata_scar.user.2 的 TextureIndex。其他印记（如水渍）不跟随伤口尺寸。
 local scar = { [30]=true, [31]=true, [43]=true, [70]=true, [85]=true, [87]=true,
     [89]=true, [150]=true, [151]=true, [152]=true }
