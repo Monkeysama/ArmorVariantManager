@@ -267,6 +267,14 @@ return {
         heading = "更新日志（《荒野》与《崛起》通用版）",
         entries = {
             {
+                title = "V5.1.3",
+                paragraphs = {
+                    "修复《荒野》在选择保存数据、变更造型等界面中，ShapeKeySystem（SKS）已能控制猎人预览，但 AVM 仍显示形态键「待匹配」的问题。",
+                    "切换存档预览或更换装备后，AVM 会等待 SKS 扫到当前模型的装备网格，再应用对应的形态键预设。猎人本体与已扫描的副本共用同名形态键。",
+                    "若预览一直未匹配，请在 SKS 选择本地猎人并确认游戏中已显示装备，再尝试关闭「性能模式」并开启「始终搜索整个场景」。",
+                }
+            },
+            {
                 title = "V5.1.2",
                 paragraphs = {
                     "重设计 REF 原生面板，分为预设管理、部件外观、变身管理和设置。分组与预设列表可分别用滚轮翻页，右上角可快速切换中英文。",
@@ -499,6 +507,14 @@ return {
             title = "Changelog",
             heading = "Changelog (Wilds and Rise)",
             entries = {
+                {
+                    title = "V5.1.3",
+                    paragraphs = {
+                        "Fixed an issue in Wilds where AVM showed shape keys as pending on screens such as save selection and Change Appearance even when ShapeKeySystem (SKS) could already control the hunter preview.",
+                        "After you switch save previews or equipment, AVM waits for SKS to scan the current equipment meshes before applying the matching shape key preset. The hunter and scanned copies share keys with the same name.",
+                        "If the preview remains unmatched, select your local hunter in SKS and make sure equipment is visible in the game. Try turning off Performance Mode and enabling full scene search in SKS.",
+                    }
+                },
                 {
                     title = "V5.1.2",
                     paragraphs = {

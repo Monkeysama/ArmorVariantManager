@@ -24,6 +24,8 @@ export function documentationFor(game: Snapshot['game'], language: string): Docu
       paragraphs: [en ? 'Back up your equipment JSON before restoring or importing a configuration.' : '恢复或导入配置前，备份装备 JSON。'],
     }] },
     { id: 'changelog', title: en ? 'Changelog' : '更新日志', heading: en ? 'Changelog (Wilds and Rise)' : '更新日志（《荒野》与《崛起》通用版）', entries: [{
+      title: 'V5.1.3', paragraphs: [en ? 'Wilds can now adjust shape keys on scanned hunter previews.' : '《荒野》支持调节 SKS 已扫描的猎人预览形态键。'],
+    }, {
       title: 'V5.1.2', paragraphs: [en ? 'Create and edit presets in a separate REF window.' : '在 REF 浮窗中调整部件并保存新预设。'],
     }, {
       title: 'V5.1.1', paragraphs: [en ? 'Armor groups can combine mesh visibility and shape keys.' : '防具分组可同时管理网格显隐和形态键。'],
