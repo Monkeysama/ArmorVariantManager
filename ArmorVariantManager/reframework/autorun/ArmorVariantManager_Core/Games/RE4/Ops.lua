@@ -190,6 +190,9 @@ function Ops.set_global(global_config, id, value)
     if id == "language" then
         if value ~= "zh" and value ~= "en" then return false end
         global_config.language = value
+    elseif id == "hit_record_enabled" then
+        if global_config.hit_record_enabled == nil or type(value) ~= "boolean" then return false end
+        global_config.hit_record_enabled = value
     elseif id == "weapon_hide_storage" or id == "ui_dissolve_enabled" or id == "portrait_enabled" or id == "block_game_mouse"
         or id == "height_enabled" or id == "new_features" then
         global_config[id] = value == true

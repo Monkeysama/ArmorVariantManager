@@ -20,7 +20,7 @@ const hotkeys = () => props.snapshot.hotkeys ?? [];
 // 跳过的项用显示名(双语)
 const skipText = (h: Re4Hotkey) => h.skip.map(n => n === '' ? (h.kind === 'palette' ? props.t('paletteAlways') : props.t('none'))
   : h.kind === 'base' ? baseLabel(props.snapshot, n) : h.kind === 'group' ? optionLabel(props.snapshot, h.group ?? '', n) : n).join('、');
-const setting = (id:'weapon_hide_storage' | 'portrait_distance' | 'portrait_height' | 'block_game_mouse' | 'height_enabled' | 'new_features', value: boolean | number) =>
+const setting = (id:'weapon_hide_storage' | 'portrait_distance' | 'portrait_height' | 'block_game_mouse' | 'height_enabled' | 'hit_record_enabled' | 'new_features', value: boolean | number) =>
   props.perform({ kind: 'setting', id, value });
 </script>
 
@@ -71,6 +71,11 @@ const setting = (id:'weapon_hide_storage' | 'portrait_distance' | 'portrait_heig
       <div v-if="snapshot.supports?.height !== false" class="re4-row" :class="{ 're4-nf-lock': nfOff }" :inert="nfOff">
         <ElSwitch :model-value="snapshot.settings.heightEnabled !== false" :disabled="busy" size="small" @change="v => setting('height_enabled', v === true)" />
         <span>{{ t('heightEnabled') }}</span><span class="re4-muted re4-small">{{ t('heightEnabledHint') }}</span>
+      </div>
+      <div v-if="snapshot.game === 'RE4'" class="re4-row">
+        <ElSwitch :model-value="snapshot.settings.hitRecordEnabled !== false" :disabled="busy" size="small"
+          :aria-label="t('hitRecordEnabled')" @change="v => setting('hit_record_enabled', v === true)" />
+        <span>{{ t('hitRecordEnabled') }}</span><span class="re4-muted re4-small">{{ t('hitRecordHint') }}</span>
       </div>
       <div v-if="snapshot.supports?.weaponHide !== false" class="re4-row">
         <ElSwitch :model-value="snapshot.settings.weaponHideStorage" :disabled="busy" size="small" @change="v => setting('weapon_hide_storage', v === true)" />

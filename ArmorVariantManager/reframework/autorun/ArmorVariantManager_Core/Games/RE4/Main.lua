@@ -45,6 +45,7 @@ function Main.start(ctx)
     -- dissolve_presets:溶解预设库(全局,「溶解」页;DissolveStyles.clean_presets)
     local global_config = { language = "en", ui_dissolve_enabled = true, ui_dissolve_time = 1.0, block_game_mouse = true,
         height_enabled = profile.name == "RE4", dissolve_presets = DissolveStyles.clean_presets(nil, nil) }
+    if profile.name == "RE4" then global_config.hit_record_enabled = true end
     local function load_global_settings()
         local loaded = json.load_file(global_config_path)
         if not loaded then return end
@@ -59,6 +60,9 @@ function Main.start(ctx)
         end
         if type(loaded.ui_dissolve_enabled) == "boolean" then global_config.ui_dissolve_enabled = loaded.ui_dissolve_enabled end
         if type(loaded.block_game_mouse) == "boolean" then global_config.block_game_mouse = loaded.block_game_mouse end
+        if profile.name == "RE4" and type(loaded.hit_record_enabled) == "boolean" then
+            global_config.hit_record_enabled = loaded.hit_record_enabled
+        end
         if type(loaded.height_enabled) == "boolean" then global_config.height_enabled = loaded.height_enabled end
         -- 新版特性开关(见下面 Main.features_on);没存过 = 自动
         if type(loaded.new_features) == "boolean" then global_config.new_features = loaded.new_features end
@@ -153,6 +157,9 @@ function Main.start(ctx)
         end
         return msg
     end
+
+    Main.hit_record = profile.name == "RE4" and
+        require("ArmorVariantManager_Core.Games.RE4.HitRecord").new(profile, Utils, note_error) or nil
 
     local loaded_configs = {}
 
@@ -1596,6 +1603,7 @@ function Main.start(ctx)
         local mesh_swapped = (last_mesh_identity[target.id] ~= identity)
         if mesh_swapped and last_mesh_identity[target.id] ~= nil and Targets.on_mesh_swapped then Targets.on_mesh_swapped(target) end
         last_mesh_identity[target.id] = identity
+        if mesh_swapped and Main.hit_record and type(target.id) == "string" and target.id:sub(1, 7) == "player:" then Main.hit_record.invalidate() end
 
         -- 溶解:各层选择的变化 → 这一层的过渡;首次 / mesh 换实例时清空(瞬间应用)
         local ds = dissolve_state[target.id]
@@ -1963,10 +1971,12 @@ function Main.start(ctx)
         force_reapply = false
         preview_restoring = false
         preview_ending = nil
+        return targets
     end
 
     -- 脚本重置时把改过的可见性组还原(材质开关没有原值记录,不还原)
     re.on_script_reset(function()
+        if Main.hit_record then Main.hit_record.reset() end
         if Dissolve.preview then Dissolve.preview.stop(); Dissolve.reset_effects("reset") end
         if profile.re9 then
             local ok, err = pcall(Main.weapon_visibility.apply, nil)
@@ -1977,12 +1987,12 @@ function Main.start(ctx)
 
     re.on_frame(function()
         if ctx.perf then ctx.perf.begin() end
-        local ok, err = pcall(frame_logic)
+        local ok, targets = pcall(frame_logic)
         if not ok then
             -- 不能把失败帧的托管对象留给后面的 UI 或下一帧。
             Registry.end_frame()
             Utils.end_frame()
-            note_error("on_frame", err)
+            note_error("on_frame", targets)
         end
         -- 整套造型快捷键:看这一帧新按下的 Alt + 数字;切换提示画在左上角
         if hotkey_logic and Main.nf then
@@ -1991,8 +2001,13 @@ function Main.start(ctx)
             pcall(Hotkeys.draw_toast)
         end
         -- 调色页「替换 mdf」:等新 mdf2 加载完再换上(见 MdfReplace.lua)
-        local ok_r, err_r = pcall(MdfReplace.tick)
-        if not ok_r then note_error("mdf_replace", err_r) end
+        local ok_r, replaced = pcall(MdfReplace.tick)
+        if not ok_r then note_error("mdf_replace", replaced) end
+        -- 调色可能刚打开 Cloth_ON，set_Material 也会清掉记录槽。两者都完成后才检查。
+        if Main.hit_record and ok then
+            local ok_h, err_h = pcall(Main.hit_record.tick, targets, global_config.hit_record_enabled, ok_r and replaced)
+            if not ok_h then note_error("hit_record", err_h) end
+        end
         if ctx.perf then ctx.perf.mark("other") end
         -- 独立面板(没有 REFF 时的兜底界面):采样输入 → 布局并绘制 → 原位输入框。各自保护,出错不影响应用
         local panel = Main.panel

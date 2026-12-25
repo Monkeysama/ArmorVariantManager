@@ -225,14 +225,15 @@ assert(info.path == "natives/STM/_Chainsaw/Character/ch/a.mdf2.32" and info.valu
 assert(files[info.path] ~= bytes and Mdf2.find(Mdf2.parse(files[info.path]), "身体_Body").props[2].values[1] == 0.25, "original rewritten")
 assert(loaded and loaded:match("^_Chainsaw/Character/ch/a_avmr%d+%.mdf2$"), "loads a fresh reload copy: " .. tostring(loaded))
 assert(Replace.busy() and not pcall(Replace.start, opts), "one replacement at a time")
-for _ = 1, 9 do Replace.tick() end
+for _ = 1, 9 do assert(not Replace.tick()) end
 assert(body.set == 0, "waits for the resource to load before swapping")
 -- 第一次换上时材质数还不对(没加载完):再等一轮
 body.num, puppet.num = 0, 0
-Replace.tick()
+assert(Replace.tick(), "the first set_Material also invalidates record slots")
 assert(body.set == 1 and Replace.busy() and cleared == nil, "not ready: retry later, nothing cleared yet")
 body.num, puppet.num = 1, 1
-for _ = 1, 10 do Replace.tick() end
+for _ = 1, 9 do assert(not Replace.tick()) end
+assert(Replace.tick(), "successful swap requests a same-frame rebind")
 assert(body.set == 2 and puppet.set == 2 and other.set == 0, "every mesh using this mdf2 is swapped, others untouched")
 assert(#forgotten == 2 and cleared and cleared["身体_Body"] and reapplied == 1, "palette state and overrides cleared in the same frame")
 assert(not Replace.busy() and removed_keep == "natives/STM/" .. loaded .. ".32", "old reload copies removed, the new one kept")

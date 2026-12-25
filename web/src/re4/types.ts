@@ -14,7 +14,7 @@ export interface Re4ConditionDef {
 export interface Re4Character { id: string; label: string; configured: boolean; targets: string[] }
 export interface Re4Settings {
   weaponHideStorage: boolean; uiDissolveEnabled: boolean; uiDissolveTime: number;
-  previewDistance?: number; previewHeight?: number; blockGameMouse?: boolean; heightEnabled?: boolean;
+  previewDistance?: number; previewHeight?: number; blockGameMouse?: boolean; heightEnabled?: boolean; hitRecordEnabled?: boolean;
   // 新版特性开关:生效值、是否自动、关掉后是否还有装过的钩子(Reset Scripts 后完全卸下)
   newFeatures?: boolean; newFeaturesAuto?: boolean; extrasInstalled?: boolean;
   dissolvePresets?: Re4DissolvePresets;
@@ -195,7 +195,7 @@ export type Re4Action =
   | { kind: 'dissolve-default'; preset: string }
   | { kind: 'setting'; id: 'language'; value: 'zh' | 'en' }
   | { kind: 'reff-language'; value: string }
-  | { kind: 'setting'; id: 'weapon_hide_storage' | 'ui_dissolve_enabled' | 'ui_dissolve_time' | 'portrait_enabled' | 'portrait_distance' | 'portrait_height' | 'block_game_mouse' | 'height_enabled' | 'new_features'; value: boolean | number }
+  | { kind: 'setting'; id: 'weapon_hide_storage' | 'ui_dissolve_enabled' | 'ui_dissolve_time' | 'portrait_enabled' | 'portrait_distance' | 'portrait_height' | 'block_game_mouse' | 'height_enabled' | 'hit_record_enabled' | 'new_features'; value: boolean | number }
   | C & { kind: 'migrate' }
   | C & { kind: 'manual'; layer: string; option: string }
   | C & { kind: 'auto'; enabled: boolean }

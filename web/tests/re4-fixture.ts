@@ -112,9 +112,10 @@ function nullify(value: unknown): unknown {
 
 export function installRe4Fixture() {
   const params = new URLSearchParams(location.search);
+  const re9 = params.has('re9');
   let config = initial();
   let version: 2 | 3 = params.has('re4-v2') ? 2 : 3;
-  const settings = { weaponHideStorage: false, uiDissolveEnabled: true, uiDissolveTime: 1, blockGameMouse: true, heightEnabled: true,
+  const settings = { weaponHideStorage: false, uiDissolveEnabled: true, uiDissolveTime: 1, blockGameMouse: true, heightEnabled: true, hitRecordEnabled: re9 ? undefined : true,
     newFeatures: !params.has('nf-off'), newFeaturesAuto: true, extrasInstalled: false };
   // 模型高度(夹具简化:不跟改名 / 删除走)。键:'base|预设' / 'g:组|选项'
   const heights: Record<string, number> = {};
@@ -255,7 +256,6 @@ export function installRe4Fixture() {
   const lab = (name: string) => language === 'en' && EN[name] ? EN[name] : undefined;
   let reffLanguage = '';
   function snapshot(): Re4Snapshot {
-    const re9 = params.has('re9');
     const base: Re4Snapshot = { game: re9 ? 'RE9' : 'RE4', version: '4.3.4', language, settings: { ...settings },
       supports: re9 ? { height: false, weaponHide: false, mouseGuard: false, mdfReplace: false } : undefined,
       characters: params.has('re4-empty') ? [] : [{ id: 'Leon', label: '里昂', configured: true, targets: ['玩家', '过场傀儡'] }, { id: 'Ada', label: '艾达', configured: false, targets: ['过场傀儡'] }],
@@ -406,6 +406,7 @@ export function installRe4Fixture() {
       if (a.id === 'language') { language = a.value; return; }
       if (a.id === 'weapon_hide_storage') settings.weaponHideStorage = a.value === true;
       else if (a.id === 'block_game_mouse') settings.blockGameMouse = a.value === true;
+      else if (a.id === 'hit_record_enabled' && !re9) settings.hitRecordEnabled = a.value === true;
       else if (a.id === 'height_enabled') settings.heightEnabled = a.value === true;
       else if (a.id === 'new_features') { settings.newFeatures = a.value === true; settings.newFeaturesAuto = false; }
       else if (a.id === 'ui_dissolve_enabled') settings.uiDissolveEnabled = a.value === true;

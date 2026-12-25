@@ -109,13 +109,14 @@ function Replace.tick()
     job.tries = job.tries + 1
     if not ready and job.tries < MAX_TRIES then
         job.wait = RELOAD_DELAY   -- 还没加载完(材质数不对):再等一轮重新换
-        return
+        return #swapped > 0
     end
     -- 同一帧清状态和配置:换上的新材质里已经是写好的值,不能让调色模块再写旧值回去
     for _, mesh in ipairs(swapped) do pcall(o.forget, mesh) end
     pcall(o.clear, job.names)
     pcall(o.reapply)
     finish(o.log)
+    return #swapped > 0
 end
 
 return Replace

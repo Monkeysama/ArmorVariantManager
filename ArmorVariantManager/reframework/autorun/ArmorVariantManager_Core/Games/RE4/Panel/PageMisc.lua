@@ -62,6 +62,10 @@ function Page.draw(ctx, x, y, w)
         setting_row(t("heightEnabled"), s.heightEnabled ~= false, t("heightEnabledHint"),
             function(v) ctx.act({ kind = "setting", id = "height_enabled", value = v }) end, s.newFeatures == false)
     end
+    if snap.game == "RE4" then
+        setting_row(t("hitRecordEnabled"), s.hitRecordEnabled ~= false, t("hitRecordHint"),
+            function(v) ctx.act({ kind = "setting", id = "hit_record_enabled", value = v }) end)
+    end
     if not snap.supports or snap.supports.weaponHide ~= false then
         setting_row(t("weaponHide"), s.weaponHideStorage == true, nil,
             function(v) ctx.act({ kind = "setting", id = "weapon_hide_storage", value = v }) end)

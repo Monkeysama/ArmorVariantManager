@@ -534,6 +534,7 @@ function Reff.new(deps)
             settings = { weaponHideStorage = g.weapon_hide_storage == true,
                 uiDissolveEnabled = g.ui_dissolve_enabled ~= false, blockGameMouse = g.block_game_mouse ~= false,
                 heightEnabled = g.height_enabled ~= false,
+                hitRecordEnabled = g.hit_record_enabled,
                 -- 新版特性:生效值、是否为自动、关掉后是否还有装过的钩子(要 Reset Scripts 才完全卸下)
                 newFeatures = deps.features_on == nil or deps.features_on() == true,
                 newFeaturesAuto = g.new_features == nil,

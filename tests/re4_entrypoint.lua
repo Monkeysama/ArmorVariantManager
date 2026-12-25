@@ -299,6 +299,10 @@ assert(snap.settings.uiDissolveEnabled == false and snap.settings.uiDissolveTime
 assert(snap.settings.newFeatures == false and snap.settings.newFeaturesAuto == true and snap.settings.extrasInstalled == false,
     "new features default off with only v2 configs")
 local act = handlers["monkeysama.avm.action"]
+assert(snap.settings.hitRecordEnabled == true)
+assert(act({kind = "setting", id = "hit_record_enabled", value = false}).settings.hitRecordEnabled == false)
+assert(files[GLOBAL_PATH].hit_record_enabled == false)
+assert(act({kind = "setting", id = "hit_record_enabled", value = true}).settings.hitRecordEnabled == true)
 assert(not pcall(act, {kind = "manual", character = "Leon", layer = "base", option = ""}), "v3 actions wait for migration")
 
 local function run_frames(n) for _ = 1, n or 2 do tick() end end
