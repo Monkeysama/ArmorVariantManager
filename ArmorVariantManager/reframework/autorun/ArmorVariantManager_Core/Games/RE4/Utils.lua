@@ -572,15 +572,40 @@ end
 
 -- mesh 实例没换,但游戏在我们背后把开关重置回去了(过场动画、动作结束时会发生)。
 -- 只核对预设里点名过的材质,没点名的本来就该保持原状。
+local function drifted(mesh, slot_data, lay, first, step)
+    for i = first, lay.count - 1, step do
+        local ok_n, name = pcall(Utils.visibility_name, mesh, i, lay)
+        if ok_n and name and slot_data.materials[name] ~= nil then
+            local want = slot_data.materials[name]
+            -- 网格组的“开”只撤销自己做过的隐藏，游戏自行隐藏的组不应反复触发全身重写。
+            if i < lay.m or not want or GameProfile.name ~= "Onimusha"
+                or Viscon.may_restore(mesh, lay.ids[i - lay.m + 1]) then
+                local ok_c, cur = pcall(Utils.visibility_get, mesh, i, lay)
+                if ok_c and cur ~= want then return true end
+            end
+        end
+    end
+    return false
+end
+
 function Utils.slot_state_drifted(mesh, slot_data)
     if not mesh or not slot_data or not slot_data.materials then return false end
     local ok, lay = pcall(Utils.visibility_layout, mesh)
-    if not ok or not lay or lay.count <= 0 then return false end
-    for i = 0, lay.count - 1 do
-        local ok_n, name = pcall(Utils.visibility_name, mesh, i, lay)
-        if ok_n and name and slot_data.materials[name] ~= nil then
-            local ok_c, cur = pcall(Utils.visibility_get, mesh, i, lay)
-            if ok_c and cur ~= slot_data.materials[name] then return true end
+    return ok and lay and lay.count > 0 and drifted(mesh, slot_data, lay, 0, 1) or false
+end
+
+-- 主循环已校验布局时，把所有槽的开关依次编号，每帧只核对一个余数类。
+-- 不跨帧保留下标或网格引用，布局改变后按本帧的实际开关数重新排列。
+function Utils.spread_state_drifted(source, resolved, phase, interval)
+    for _, slot in ipairs(Utils.MESH_SLOTS) do
+        local data = resolved and resolved[slot]
+        local mesh = data and data.materials and Utils.get_mesh(source, slot)
+        if mesh then
+            local ok, lay = pcall(Utils.visibility_layout, mesh)
+            if ok and lay and lay.count > 0 then
+                if phase < lay.count and drifted(mesh, data, lay, phase, interval) then return true end
+                phase = (phase - lay.count) % interval
+            end
         end
     end
     return false

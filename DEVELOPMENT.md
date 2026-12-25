@@ -110,7 +110,9 @@ Copy-Item release/build/native/Release/ArmorVariantManager_Native.dll ArmorVaria
 
 鬼武者原生部件复核成功时，DLL 可在同一次调用里填入当前各槽的材质数。只有本帧明确返回的表可用于玩家布局，组号仍由 Viscon 维护。实例、所属对象或路径改变时重新绑定。旧 DLL、材质数读取失败、菜单和过场使用 Lua 查询，面板不使用主循环里的数量。日志中的 `layoutHits` 统计原生返回完整材质数的次数。
 
-性能日志每 600 帧报告 P95、P99 和最慢帧。`detail ms` 按调用统计 treeNative、treeLua、menuProbe（管理器查询）和 menuSearch（按名称恢复） 的次数、平均值和最大值，耗时已计入 targets。
+性能日志每 600 帧报告 P95、P99 和最慢帧。`detail ms` 按调用统计 treeNative、treeLua、menuProbe（管理器查询）和 menuSearch（按名称恢复）的次数、平均值和最大值，耗时已计入 targets。
+
+鬼武者的 `steady ms` 单列面板关闭、复用单个玩家目标的帧，排除首次绑定、过场副本和面板开启帧。每 600 帧窗口内，`over1`、`over2`、`over4` 分别统计主回调超过 1、2、4 毫秒的次数，阈值累计。其后是该窗口最慢复用帧的序号和耗时分项。`tree`、`probe`、`drift` 分别表示该帧的子节点复核、菜单查询和分散显隐检查耗时，`driftFound` 表示分散检查检测到了开关变化。这些分项已计入总耗时。未复用目标的慢帧仍看原来的 `slowest ms`。
 
 鬼武者首次读取或刷新预设库时，DLL 的可选接口 `preset_files()` 只列出同一 REFramework 数据目录下 `ArmorVariantManagerOnimusha/presets` 的直属 JSON 文件。预设内容仍由 Lua 读取，已有索引一致时跳过重写。旧版 DLL、禁用原生或枚举异常时，Lua 用当前游戏的目录筛选 `fs.glob`，失败再读索引并探测编号文件。
 
@@ -179,7 +181,7 @@ lua tests/entrypoint.lua path/to/unpacked/reframework/autorun
 实机检查针对改动记录游戏、版本、场景及结果，例如预设切换/回滚、换装与切场、REFF 开关和预览缩放。失败时先恢复可用程序，再根据日志修复，不在用户会话中自动按键或重置脚本。
 
 
-RE4、RE9 和 Onimusha 的 v3 主循环在无条件状态或关闭自动切换时复用手动选择和调色来源。对象及材质开关按实例跟踪。修改配置须经过 commit 或调用 TransformManager.invalidate()。面板快照和动态条件仍实时解算。RE4 与 Onimusha 的材质漂移检查按部位错开，每个稳定目标的每个槽每 30 帧复核一次。
+RE4、RE9 和 Onimusha 的 v3 主循环在无条件状态或关闭自动切换时复用手动选择和调色来源。对象及材质开关按实例跟踪。修改配置须经过 commit 或调用 TransformManager.invalidate()。面板快照和动态条件仍实时解算。RE4 和鬼武者的 Lua 兜底路径按部位错开材质漂移检查。鬼武者取得本帧原生材质数时，按所有部位的开关总数分摊查询，稳定布局下每个开关每 30 帧轮到一次。游戏自行隐藏、AVM 没有记录原值的网格组不会因配置为开而触发反复重写。
 
 ### Onimusha 开发适配
 

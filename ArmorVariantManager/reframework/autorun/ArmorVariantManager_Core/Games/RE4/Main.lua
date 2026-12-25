@@ -1675,15 +1675,20 @@ function Main.start(ctx)
         local drifted = false
         if (not changed) and (not mesh_swapped) and (not force_reapply) and (not preview_active)
             and not profile.re9 then
-            -- 每个槽仍每 30 帧复核一次，错开多个副本和同帧的全身读取。
-            local slots = Utils.slots(source)
             local phase = (frame_counter + (target_index - 1) * 7) % DRIFT_CHECK_INTERVAL
-            for i = 1 + phase, #slots, DRIFT_CHECK_INTERVAL do
-                local slot = slots[i]
-                local slot_data = resolved and resolved[slot]
-                if slot_data then
-                    local mesh = Utils.get_mesh(source, slot)
-                    if Utils.slot_state_drifted(mesh, slot_data) then drifted = true; break end
+            if target.material_counts then
+                local start = ctx.perf and ctx.perf.clock()
+                drifted = Utils.spread_state_drifted(source, resolved, phase, DRIFT_CHECK_INTERVAL)
+                if ctx.perf then ctx.perf.detail(drifted and "driftFound" or "driftCheck", start) end
+            else
+                local slots = Utils.slots(source)
+                for i = 1 + phase, #slots, DRIFT_CHECK_INTERVAL do
+                    local slot = slots[i]
+                    local slot_data = resolved and resolved[slot]
+                    if slot_data and Utils.slot_state_drifted(Utils.get_mesh(source, slot), slot_data) then
+                        drifted = true
+                        break
+                    end
                 end
             end
         end
@@ -1977,7 +1982,7 @@ function Main.start(ctx)
             panel.draw()
             panel.draw_inputs()
         end
-        if ctx.perf then ctx.perf.finish(panel ~= nil and panel.is_open()) end
+        if ctx.perf then ctx.perf.finish(panel ~= nil and panel.is_open(), ok and Targets.reused_player) end
         if ctx.frame_sample then ctx.frame_sample() end
     end)
 

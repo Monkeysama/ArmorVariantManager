@@ -351,6 +351,7 @@ end
 
 function Targets.set_borrow_resolver() end
 function Targets.tick()
+    Targets.reused_player = false
     cached = nil
     Loose.tick()
     Native.tick()
@@ -359,7 +360,11 @@ function Targets.collect()
     if cached then return cached end
     local work = {}
     local ok, value = pcall(scan, work)
-    if ok and value then cached = value; return value end
+    if ok and value then
+        Targets.reused_player = stable ~= nil and value == stable.result
+        cached = value
+        return value
+    end
     if not ok then stable = nil end
     local message = not ok and tostring(value) or nil
     if message and message ~= last_error then log.error("[AVM Onimusha] " .. message) end

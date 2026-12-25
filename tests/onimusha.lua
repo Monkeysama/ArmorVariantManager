@@ -292,6 +292,28 @@ assert(frame()[1].kind_id == "ch001_07_00")
 
 demo.get_IsBusy = true
 roots.Pl000_00 = nil
+do
+    local time, lines = 0, {}
+    local tracked = require(base.."RE4.Perf").new("test",function() return time end,
+        function(line) lines[#lines+1] = line end)
+    for i=1,1200 do
+        tracked.begin()
+        local t0 = time
+        time = time + (i==1 and 0.02 or i==2 and 0.03 or i==7 and 0.005 or
+            i==8 and 0.003 or i==9 and 0.0015 or 0.0003)
+        if i==7 then tracked.detail("treeNative", t0) end
+        tracked.mark("targets",1)
+        tracked.finish(i==2,i~=1)
+    end
+    local a,b
+    for _,line in ipairs(lines) do
+        if line:find("steady ms",1,true) then if a then b=line else a=line end end
+    end
+    assert(a:find("frames=598") and a:find("max=5.000 over1=3 over2=2 over4=1 at=7 tree=5.000",1,true),a)
+    assert(b:find("frames=600") and b:find("max=0.300 over1=0 over2=0 over4=0",1,true) and b:find("tree=0.000",1,true),b)
+end
+print("PASS: steady windows exclude first binding and open panels, reset peaks and counters")
+
 motions = {}
 for i=1,96 do motions[i] = obj({}) end
 motions[97] = motion(loneRoot, lone)
@@ -593,6 +615,54 @@ do
     assert(collect()[1].route=="parts+native")
 end
 print("PASS: 600 steady frames, 20 native tree checks, 5 direct menu probes, no scene search, bounded preview recovery")
+do
+    -- 两槽共 73 个开关，单帧最多查 3 个。模型自己隐藏的组保持不动，AVM 隐藏的组仍须恢复。
+    local seen, checks, peak = {}, 0, 0
+    local function large(slot, n)
+        local _, m = part(slot,slot..".mesh")
+        local values = { ["Viscon 002"]=false }
+        m.get_MaterialNum = n
+        m.getMaterialName = function(i) return slot..i end
+        m.getMaterialsEnable = function(i)
+            local name = slot..i
+            seen[name], checks = (seen[name] or 0)+1, checks+1
+            return true
+        end
+        m.getPartsEnable = function()
+            checks=checks+1
+            seen[slot]=(seen[slot] or 0)+1
+            return false
+        end
+        for i=0,n-1 do values[slot..i]=true end
+        return m,{materials=values}
+    end
+    local a, va = large("body",67)
+    local b, vb = large("head",4)
+    local src, resolved = {body=a,head=b}, {body=va,head=vb}
+    for phase=0,29 do
+        checks=0
+        utils.begin_frame(src,{67,4})
+        assert(not utils.spread_state_drifted(src,resolved,phase,30))
+        utils.end_frame()
+        peak=math.max(peak,checks)
+    end
+    local total=0
+    for _,n in pairs(seen) do assert(n==1); total=total+n end
+    assert(total==73 and peak==3)
+    va.materials.body66=false
+    assert(utils.spread_state_drifted(src,resolved,6,30))
+    va.materials.body66=true
+    va.materials["Viscon 002"]=true
+    assert(not utils.spread_state_drifted(src,resolved,7,30))
+    a.getPartsEnable=true
+    a.setPartsEnable=function(_,on) a.getPartsEnable=on end
+    utils.Viscon.set(a,2,false)
+    assert(utils.spread_state_drifted(src,resolved,7,30))
+    utils.Viscon.set(a,2,true)
+    assert(a.getPartsEnable)
+end
+print("PASS: 73 switches checked once over 30 frames, max 3 per frame, game and AVM group ownership")
+
 -- 材质数只信本帧原生复核明确返回的那份表，旧接口、切换实例和面板都不能用到旧数值。
 do
     local saved, calls = mesh.get_MaterialNum, 0
@@ -617,7 +687,9 @@ do
     utils.end_frame()
     assert(utils.visibility_layout(mesh).m==1 and calls==1)
     next_count=1
-    for i=1,60 do assert(frame()[1]==target) end
+    mesh.getMaterialsEnable=true
+    for i=1,60 do assert(frame()[1]==target and targets.reused_player) end
+    assert(not mesh.getMaterialsEnable, "drift restored with native counts")
     -- 诊断抽样每 15 帧在主循环外现读一次。
     assert(calls==5 and target.verified_identity, "repeated material count read: " .. calls)
     avm_native.player=apiPlayer
