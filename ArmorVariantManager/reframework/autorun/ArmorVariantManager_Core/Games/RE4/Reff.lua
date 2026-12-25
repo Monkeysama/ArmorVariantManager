@@ -862,8 +862,8 @@ function Reff.new(deps)
             if not (tonumber(p.percent) and tonumber(p.percent) > 0) then
                 preview.stop(p.owner)
             else
-                local target = p.character and controller.preview_target(p.character)
-                if not target then error(T("reff_character_changed")) end
+                local cur = p.character and current()
+                if not cur or cur.group.gid ~= p.character then error(T("reff_character_changed")) end
                 if not deps.features_on() or deps.get_preview() or type(p.keys) ~= "table" then error(T("reff_action_rejected")) end
                 local keys = {}
                 for _, key in ipairs(p.keys) do
@@ -871,7 +871,7 @@ function Reff.new(deps)
                     keys[#keys + 1] = #key .. ":" .. key
                 end
                 p.selection = table.concat(keys)
-                local ok, err = pcall(preview.set, target, p, deps.visible_slots)
+                local ok, err = pcall(preview.set, cur.target, p, deps.visible_slots, cur.config.armor_mirrors_body == true)
                 if not ok then preview.stop(p.owner); error(err) end
             end
             return { live = true }

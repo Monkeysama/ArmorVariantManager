@@ -126,7 +126,7 @@ local function run(scenario)
         body = mesh("_Chainsaw/Character/ch/cha0/cha000/00/cha000_00.mesh", {"Skin", "Jacket"}, scenario.dissolve),
         head = mesh("_Chainsaw/Character/ch/cha0/cha000/10/cha000_10.mesh", {"Face"}),
         hair = mesh("_Chainsaw/Character/ch/cha0/cha000/20/cha000_20.mesh", {"Hair", "Clip"}),
-        armor = scenario.armor and mesh("_Chainsaw/Character/ch/cha0/cha000/30/cha000_30.mesh", {"Skin", "Jacket", "Vest"}) or nil,
+        armor = scenario.armor and mesh("_Chainsaw/Character/ch/cha0/cha000/30/cha000_30.mesh", {"Skin", "Jacket", "Vest"}, scenario.dissolve) or nil,
     }
     local body_updater = managed({
         get_BodyMesh = meshes.body, get_HeadMesh = meshes.head, get_HairMesh = meshes.hair,
@@ -776,11 +776,22 @@ do
     local mirrored = S.copy(leon)
     mirrored.armor_mirrors_body = true
     local h, armor_tick
-    files, meshes, h, armor_tick = run({player = true, config = mirrored, reff = true, armor = true})
+    files, meshes, h, armor_tick = run({player = true, config = mirrored, reff = true, armor = true, dissolve = true})
     local a = h["monkeysama.avm.action"]
     a({kind = "migrate", character = "Leon"})
     for _ = 1, 2 do armor_tick() end
     local armor_before = meshes.armor.state()
+    local function preview(slot, percent)
+        assert(a({kind = "dissolve-preview", owner = "panel", character = "Leon",
+            keys = {slot .. "/Skin"}, percent = percent}).live)
+        armor_tick()
+    end
+    preview("body", 34)
+    assert(meshes.body.rate("Skin") == 0.34 and meshes.armor.rate("Skin") == 0.34, "preview follows armor mirror")
+    preview("body", 100)
+    assert(meshes.armor.rate("Skin") == 1 and meshes.armor.rate("Vest") == 0 and meshes.body.rate("Jacket") == 0)
+    preview("body", 0)
+    assert(meshes.body.rate("Skin") == 0 and meshes.armor.rate("Skin") == 0, "preview restores both slots")
     a({kind = "locate", character = "Leon", slot = "body", material = "Jacket"})
     for _ = 1, 2 do armor_tick() end
     S.equal(meshes.body.state(), {Skin = false, Jacket = true})
@@ -793,6 +804,11 @@ do
     S.equal(meshes.armor.state(), armor_before, "armor restored, including materials the config never names")
     a({kind = "armor-mirror", character = "Leon", enabled = false})
     for _ = 1, 2 do armor_tick() end
+    preview("body", 60)
+    assert(meshes.body.rate("Skin") == 0.6 and meshes.armor.rate("Skin") == 0, "independent body preview")
+    preview("armor", 43)
+    assert(meshes.body.rate("Skin") == 0 and meshes.armor.rate("Skin") == 0.43, "independent armor preview")
+    preview("armor", 0)
     a({kind = "locate", character = "Leon", slot = "body", material = "Jacket"})
     for _ = 1, 2 do armor_tick() end
     S.equal(meshes.armor.state(), {Skin = false, Jacket = false, Vest = false}, "without mirroring armor is just another hidden slot")

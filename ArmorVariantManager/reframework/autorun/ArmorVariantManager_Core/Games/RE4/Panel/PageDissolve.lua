@@ -26,12 +26,16 @@ function Page.leave(ctx, st)
     if st.manual and st.manual.sent then
         ctx.act({ kind = "dissolve-preview", owner = "panel", percent = 0 })
     end
-    st.manual = nil
+    -- 跨页保留同一角色的勾选，离页只释放临时写入。
+    if st.manual then st.manual.sent, st.manual.percent = nil, 0 end
 end
 
 local function manual_preview(ctx, st, x, y, w)
     local snap, t = ctx.snap, ctx.t
-    if st.manual and st.manual.character ~= snap.character then Page.leave(ctx, st) end
+    if st.manual and st.manual.character ~= snap.character then
+        Page.leave(ctx, st)
+        st.manual = nil
+    end
     if snap.configVersion ~= 3 or not snap.character then return y end
     local m = st.manual or { character = snap.character, selected = {}, percent = 0 }
     st.manual = m
@@ -49,7 +53,7 @@ local function manual_preview(ctx, st, x, y, w)
         local flow
         for _, mat in ipairs(slot.materials or {}) do
             local key = slot.id .. "/" .. mat.name
-            if visible[key] then
+            if visible[key] and not (slot.mirrored and visible["body/" .. mat.name]) then
                 if m.open then
                     if not flow then
                         flow = W.flow(x, y, w, 14, 24)

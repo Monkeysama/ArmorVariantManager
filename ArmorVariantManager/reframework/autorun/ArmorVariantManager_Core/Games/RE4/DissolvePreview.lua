@@ -73,6 +73,11 @@ function Preview.new(utils, dissolve, styles)
             if slot then
                 pick[slot] = pick[slot] or {}
                 pick[slot][name] = true
+                -- 穿甲时游戏改画 armor。与正式换装一样，只联动镜像槽里的同名材质。
+                if s.mirror and slot == "body" then
+                    pick.armor = pick.armor or {}
+                    pick.armor[name] = true
+                end
             end
         end
         local seen = {}
@@ -99,13 +104,14 @@ function Preview.new(utils, dissolve, styles)
         end
     end
 
-    function api.set(target, p, slots)
+    function api.set(target, p, slots, mirror)
         local progress = math.min(100, math.max(0, tonumber(p.percent) or 0)) / 100
         if progress == 0 or #p.keys == 0 then api.stop(p.owner); return end
         local s = session
-        if not s or s.id ~= target.id or s.owner ~= p.owner or s.preset ~= p.preset or s.selection ~= p.selection then
+        if not s or s.id ~= target.id or s.owner ~= p.owner or s.preset ~= p.preset
+            or s.selection ~= p.selection or s.mirror ~= mirror then
             api.stop()
-            s = { id = target.id, source = target.source, owner = p.owner, preset = p.preset, selection = p.selection, rows = {} }
+            s = { id = target.id, source = target.source, owner = p.owner, preset = p.preset, selection = p.selection, mirror = mirror, rows = {} }
             session = s
             collect(s, target, p.keys, slots)
             api.refresh()

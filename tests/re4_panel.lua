@@ -165,7 +165,7 @@ for _, k in ipairs({ "character", "setting", "migrate", "manual", "auto", "armor
     "state-base", "state-target", "state-target-group", "state-target-remove", "condition-add", "condition-set", "condition-delete",
     "preset-apply", "preset-save", "preset-update", "preset-blank", "preset-rename", "preset-delete", "preset-dismiss", "autosave-restore",
     "autosave-promote", "restore", "effect-select", "dissolve-edge", "dissolve-default", "dissolve-preset-new", "dissolve-preset-rename",
-    "dissolve-preset-delete", "dissolve-scan", "dissolve-preset-shape" }) do KNOWN[k] = true end
+    "dissolve-preview", "dissolve-preset-delete", "dissolve-scan", "dissolve-preset-shape" }) do KNOWN[k] = true end
 -- 全局设置类的操作:不带当前角色
 local GLOBAL = { ["dissolve-scan"] = true, character = true, setting = true, ["effect-select"] = true, ["dissolve-edge"] = true, ["dissolve-default"] = true,
     ["dissolve-preset-new"] = true, ["dissolve-preset-rename"] = true, ["dissolve-preset-delete"] = true, ["dissolve-preset-shape"] = true }
@@ -291,6 +291,23 @@ assert(p.is_open())
 frame(p)
 assert_clean("first frame")
 assert(draw_calls > 0, "the panel draws onto the background draw list")
+
+do
+    p._ctx.goto_page("dissolve")
+    frame(p)
+    local state = p._ui.page_state.dissolve
+    state.manual.selected["body/Skin"] = true
+    state.manual.percent = 34
+    frame(p)
+    assert(ctrl.actions[#ctrl.actions].percent == 34)
+    p._ctx.goto_page("quick")
+    assert(ctrl.actions[#ctrl.actions].percent == 0, "leaving ends preview")
+    frame(p)
+    p._ctx.goto_page("dissolve")
+    frame(p)
+    assert(state.manual.selected["body/Skin"] and state.manual.percent == 0, "keep picks without restarting preview")
+    state.manual.selected = {}
+end
 
 local PAGES = { "quick", "base", "groups", "states", "palette", "presets", "dissolve", "misc" }
 local total = 0

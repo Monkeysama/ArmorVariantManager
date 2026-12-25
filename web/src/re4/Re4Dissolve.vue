@@ -132,7 +132,8 @@ const failed = ref(false);
 const choices = computed(() => {
   const visible = new Set((props.snapshot.look ?? []).filter(m => m.on && m.kind !== 'group').map(m => m.slot + '/' + m.material));
   return (props.snapshot.slots ?? []).map(slot => ({
-    slot, materials: slot.materials.filter(m => visible.has(slot.id + '/' + m.name)),
+    slot, materials: slot.materials.filter(m => visible.has(slot.id + '/' + m.name)
+      && !(slot.mirrored && visible.has('body/' + m.name))),
   })).filter(g => g.materials.length);
 });
 let sending = false, pending = false, active = false;
@@ -151,7 +152,8 @@ async function syncPreview() {
   sending = false;
 }
 function restore() { percent.value = 0; void syncPreview(); }
-function leave() { selected.value = []; restore(); }
+// KeepAlive 按角色缓存勾选，离开时只还原实际材质和进度。
+function leave() { restore(); }
 function hidden() { if (document.hidden) leave(); }
 watch(choices, groups => {
   const valid = new Set(groups.flatMap(g => g.materials.map(m => g.slot.id + '/' + m.name)));
