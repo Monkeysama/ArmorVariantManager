@@ -44,6 +44,15 @@ function Channels.connect(api, owner, control)
         end
     end
 
+    -- External.norm 忽略分隔符和大小写。推送和编辑界面都禁止不同原名争用同一通道。
+    local function register(names, normalized, row)
+        local id = row.name:gsub("[%s_%-%.]", ""):lower()
+        if normalized[id] then
+            normalized[id].problem, row.problem = "ambiguous", "ambiguous"
+        end
+        normalized[id], names[row.name] = row, row
+    end
+
     local function scan()
         local rows, names, normalized = {}, {}, {}
         local labels = sculpt() and package.loaded["ShapeKeySystem_Core.Labels"]
@@ -73,12 +82,8 @@ function Channels.connect(api, owner, control)
                 for _, part in ipairs(key.parts or {}) do
                     if type(part) == "string" then row.parts[#row.parts + 1] = part end
                 end
-                -- External.norm 忽略分隔符和大小写。禁止两个不同原名争用同一通道。
-                local id = name:gsub("[%s_%-%.]", ""):lower()
-                if normalized[id] then
-                    normalized[id].problem, row.problem = "ambiguous", "ambiguous"
-                end
-                normalized[id], names[name], rows[#rows + 1] = row, row, row
+                register(names, normalized, row)
+                rows[#rows + 1] = row
             end
         end
         return rows, names
@@ -90,6 +95,29 @@ function Channels.connect(api, owner, control)
         local ok, rows, names = pcall(scan)
         if ok then list, by_name, failure = rows, names, nil
         else list, by_name, failure = {}, {}, tostring(rows) end
+    end
+
+    -- 崛起的 SKS 在扫描时整体替换 K.keys。战斗中只建名称索引，避免为每个未绑定键
+    -- 查询权重、解析译名和分类。无法核对实例时仍以公开接口为准。
+    local indexed_keys, indexed_names
+    local function push_index()
+        local instance = game == "mhrise" and sculpt()
+        local keys = instance and instance.K and instance.K.keys
+        if type(keys) ~= "table" then
+            refresh()
+            return by_name
+        end
+        if keys ~= indexed_keys then
+            local names, normalized = {}, {}
+            for _, key in ipairs(keys) do
+                local name = key.name
+                if type(name) == "string" and name ~= "" and not names[name] then
+                    register(names, normalized, {name=name})
+                end
+            end
+            indexed_keys, indexed_names = keys, names
+        end
+        return indexed_names
     end
 
     local function read(name)
@@ -125,7 +153,9 @@ function Channels.connect(api, owner, control)
         end
     end
 
-    function link.invalidate() expires = 0 end
+    function link.invalidate()
+        expires, indexed_keys, indexed_names = 0, nil, nil
+    end
 
     local function refresh_needed(instance)
         -- 部分实现的 release 已安排全量写入。所有目标均待重算时无需再标记。
@@ -179,13 +209,13 @@ function Channels.connect(api, owner, control)
             for name in pairs(held) do release(name) end
             return
         end
-        refresh()
+        local index = push_index()
         for name in pairs(held) do
-            if not values[name] or not by_name[name] or by_name[name].problem then release(name) end
+            if not values[name] or not index[name] or index[name].problem then release(name) end
         end
         local now = os.clock()
         for name, value in pairs(values) do
-            if not control.paused[name] and by_name[name] and not by_name[name].problem then
+            if not control.paused[name] and index[name] and not index[name].problem then
                 local current, blocked, reason, source = read(name)
                 if blocked then
                     motion.drop(name)

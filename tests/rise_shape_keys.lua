@@ -302,3 +302,44 @@ do
     assert(weights[id]==.25 and weights["#12345678"]==.5)
 end
 print("PASS: Rise mesh names preserve preset identifiers and independent weights")
+
+-- 战斗临时节点会触发 SKS 重扫。推送只需核对键名，完整通道列表由编辑界面按需获取。
+do
+    local driver = "ShapeKeySystem_Core.Sculpt"
+    local old_core, old_driver = package.loaded[module], package.loaded[driver]
+    local public, data, active, views = {}, {K={}}, {}, 0
+    package.loaded[module] = {public=public,adapter={id="mhrise"}}
+    package.loaded[driver] = data
+    function public.channels() views=views+1; return data.K.keys end
+    function public.get(name)
+        if active[name] then return active[name], "external:avm" end
+        return 0, "sculpt"
+    end
+    function public.set(_,name,value) active[name]=value; return true end
+    function public.release(_,name) active[name]=nil; return true end
+    local c = require("ArmorVariantManager_Core.Runtime.ShapeChannels").connect(public, "avm")
+    for i=1,10 do
+        data.K.keys = {{name="Toe_heels"},{name="Unused"}}
+        c.invalidate()
+        c.push({Toe_heels=1,Missing=.2})
+        assert(active.Toe_heels==1 and not active.Missing)
+    end
+    assert(views==0, "combat rescans should not enumerate all channel values or build the editor")
+    local view={}
+    c.view(view)
+    assert(views==1 and #view.channels==2 and view.channels[1].value==1)
+    data.K.keys={{name="Toe_heels"},{name="toe.HEELS"},{name="New"},{name="New"}}
+    c.push({Toe_heels=.2,New=.5})
+    assert(not active.Toe_heels and active.New==.5, "fresh index rejects colliding names but allows identical ones")
+    data.K.keys[3],data.K.keys[4]=nil,nil
+    c.invalidate()
+    c.push({New=.7})
+    assert(not active.New and views==1, "removed keys are released on scan")
+    package.loaded[module].public={}
+    data.K.keys={{name="Another"}}
+    c.push({Another=1})
+    assert(views==2 and active.Another==1, "unrelated instance uses the public API")
+    c.reset()
+    package.loaded[module],package.loaded[driver]=old_core,old_driver
+end
+print("PASS: Rise combat rescans keep the shape editor lazy and refresh ownership")
