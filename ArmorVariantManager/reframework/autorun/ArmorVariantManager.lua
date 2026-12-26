@@ -7,7 +7,7 @@ end
 
 -- 开发中遵守
 -- 版本号-开发状态-开发状态标识
-local version = "5.1.3"
+local version = "5.1.4"
 local author = "MK,Moon,AZUSA,Ensicht,Dimcirui"
 
 -- =============================================================================

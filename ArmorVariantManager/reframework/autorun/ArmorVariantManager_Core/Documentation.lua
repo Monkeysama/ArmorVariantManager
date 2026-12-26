@@ -267,6 +267,13 @@ return {
         heading = "更新日志（《荒野》与《崛起》通用版）",
         entries = {
             {
+                title = "V5.1.4",
+                paragraphs = {
+                    "《崛起》减少与怪物碰撞时可能出现的卡顿。ShapeKeySystem（SKS）重新扫描后，AVM 按名称核对预设绑定的形态键，避免在战斗中反复构建完整的编辑列表。",
+                    "《荒野》修复同一猎人模型可能被重复识别、反复应用外观的问题，减少标题画面、选择保存数据及游戏中的卡顿。同名的不同角色仍可分别应用外观。",
+                }
+            },
+            {
                 title = "V5.1.3",
                 paragraphs = {
                     "修复《荒野》在选择保存数据、变更造型等界面中，ShapeKeySystem（SKS）已能控制猎人预览，但 AVM 仍显示形态键「待匹配」的问题。",
@@ -507,6 +514,13 @@ return {
             title = "Changelog",
             heading = "Changelog (Wilds and Rise)",
             entries = {
+                {
+                    title = "V5.1.4",
+                    paragraphs = {
+                        "Reduced stuttering in Rise when making contact with monsters. After ShapeKeySystem (SKS) rescans, AVM checks the shape keys bound to the preset by name without repeatedly rebuilding the full editor list during combat.",
+                        "Fixed an issue in Wilds where AVM could apply the same appearance to a hunter model multiple times per frame. This reduces stuttering on the title screen, during save selection and in gameplay. Different characters with the same model name still receive their own appearance settings.",
+                    }
+                },
                 {
                     title = "V5.1.3",
                     paragraphs = {

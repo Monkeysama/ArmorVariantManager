@@ -24,6 +24,8 @@ export function documentationFor(game: Snapshot['game'], language: string): Docu
       paragraphs: [en ? 'Back up your equipment JSON before restoring or importing a configuration.' : '恢复或导入配置前，备份装备 JSON。'],
     }] },
     { id: 'changelog', title: en ? 'Changelog' : '更新日志', heading: en ? 'Changelog (Wilds and Rise)' : '更新日志（《荒野》与《崛起》通用版）', entries: [{
+      title: 'V5.1.4', paragraphs: [en ? 'Reduced stuttering in Rise during combat and in Wilds when applying appearances.' : '减少《崛起》战斗中和《荒野》应用外观时的卡顿。'],
+    }, {
       title: 'V5.1.3', paragraphs: [en ? 'Wilds can now adjust shape keys on scanned hunter previews.' : '《荒野》支持调节 SKS 已扫描的猎人预览形态键。'],
     }, {
       title: 'V5.1.2', paragraphs: [en ? 'Create and edit presets in a separate REF window.' : '在 REF 浮窗中调整部件并保存新预设。'],
