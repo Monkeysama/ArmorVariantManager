@@ -15973,6 +15973,11 @@ return {
 					{ value = 2, label = { zh = "UV 方向", en = "UV line" } },
 					{ value = 3, label = { zh = "世界坐标", en = "World space" } },
 				},
+				glow = {
+					{ value = 0, label = { zh = "普通", en = "Normal" } },
+					{ value = 1, label = { zh = "关闭", en = "Off" } },
+					{ value = 2, label = { zh = "动态", en = "Animated" } },
+				},
 			},
 			groups = {
 				{
@@ -16012,10 +16017,17 @@ return {
 						{
 							param = "Dissolve_Flag",
 							component = "w",
-							kind = "float",
-							min = 0,
-							max = 1,
-							label = { zh = "关闭边缘发光", en = "Glow off" },
+							kind = "enum",
+							enum = "glow",
+							label = { zh = "光边样式", en = "Glow style" },
+							legacy = {
+								param = "Dissolve_Flag",
+								component = "w",
+								kind = "float",
+								min = 0,
+								max = 1,
+								label = { zh = "关闭边缘发光", en = "Glow off" },
+							},
 						},
 						{
 							param = "Dissolve_Edge",
@@ -16036,8 +16048,8 @@ return {
 							max = 5,
 							label = { zh = "动画速度", en = "Animation speed" },
 							note = {
-								zh = "普通模板沿 U 滚动噪声，动画模板调节光边速度。",
-								en = "Scrolls noise along U or controls glow speed on animated templates.",
+								zh = "普通光边沿 U 滚动噪声，动态光边调节动画速度（0 按 1）。",
+								en = "Scrolls noise along U or sets animated glow speed (0 means 1).",
 							},
 						},
 					},

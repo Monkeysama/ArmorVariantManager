@@ -943,6 +943,19 @@ do
     assert(meshes.body.rate("Skin") == 0)
     assert(meshes.body.state().Jacket == false, "untouched materials stay as they were")
 
+    do
+        local function light(preset)
+            return a({kind="dissolve-light", character="Leon", preset=preset}).settings.effects.light
+        end
+        assert(not pcall(light,"默认"))
+        local fx = a({kind="dissolve-scan", preset="默认", change={mode="sphere",show="light",band=0.2,fill=0.5}})
+        assert(fx.settings.effects.shapes.supported==0)
+        assert(light("默认")=="默认" and files[GLOBAL_PATH].effects.lights.Leon=="默认")
+        step(2)
+        assert(meshes.body.rate("Skin")==0, "unrecognized templates must not dissolve")
+        assert(light("")=="")
+        a({kind="dissolve-scan", preset="默认", change={mode="map",show="cut",band=0,fill=0}})
+    end
     local function scope(page, keys)
         return a({kind="effect-scope", page=page, keys=keys, character="Leon"}).settings.effects
     end

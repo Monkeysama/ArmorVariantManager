@@ -168,6 +168,7 @@ local function material_range(ctx, st, page, x, y, w)
                     local note = mat.note and mat.note:match("%S") and mat.note or nil
                     local original = st.dis_label == "name"
                     local label = original and mat.name or note or mat.name
+                    if page == "dissolve" and mat.shapeTest then label = "◆ " .. label end
                     local tip = note and (original and note or mat.name)
                     local changed, on = flow:checkbox(label, m.selected[key] == true, { font = W.small(), tip = tip })
                     if changed then m.selected[key] = on or nil end
@@ -237,45 +238,125 @@ local WORLD_AXES = {
 local UV_FIELDS = { { "u0", "scanU0" }, { "v0", "scanV0" }, { "u1", "scanU1" }, { "v1", "scanV1" } }
 local WORLD_FIELDS = { { "yaw", "scanYaw" }, { "pitch", "scanPitch" }, { "height", "scanHeight" }, { "length", "scanLength" } }
 
+local BONES = {
+    { "root", "scanRoot" }, { "Hip", "scanHip" }, { "Spine_1", "scanSpine" }, { "Spine_2", "scanChest" },
+    { "Head", "scanHead" }, { "L_Hand", "scanLeft" }, { "R_Hand", "scanRight" },
+}
+local OFFSETS = { { "ox", "scanOX" }, { "oy", "scanOY" }, { "oz", "scanOZ" } }
+
 local function scan_settings(ctx, current, x, y, w)
-    local s, t = current.scan, ctx.t
+    local s, t, snap, st = current.scan, ctx.t, ctx.snap, ctx.state
     if not s then return y end
+    local re4 = snap.game == "RE4"
+    local fx = snap.settings.effects or {}
     local function change(patch)
         ctx.act({ kind = "dissolve-scan", preset = current.name, change = patch })
     end
+    local function note(text) y = y + W.note(text, x, y, w) + 6 end
+    local function buttons(key, title, options)
+        local f = W.flow(x, y, w, 6, 26)
+        if title then f:text(t(title), C.text) end
+        for _, item in ipairs(options) do
+            if f:button(t(item[1]), { pressed = s[key] == item[2] }) and s[key] ~= item[2] then
+                change({ [key] = item[2] })
+            end
+        end
+        y = y + f:height() + 6
+    end
     W.h2(t("scanMode"), x, y)
     y = y + 26
-    local mode, used = W.segments(x, y, w, {
-        { t("scanOriginal"), "original" }, { t("scanMap"), "map" },
-        { t("scanUV"), "uv" }, { t("scanWorld"), "world" },
-    }, s.mode)
-    if mode and mode ~= s.mode then change({ mode = mode }) end
-    y = y + used + 6
-    if s.mode == "original" then return y + 8 end
-    local world = s.mode == "world"
-    local flow = W.flow(x, y, w, 8, 26)
-    if not world then
-        local toggle = flow:checkbox("UV2", s.uv2)
-        if toggle then change({ uv2 = not s.uv2 }) end
+    local modes = { { "scanOriginal", "original" }, { "scanMap", "map" }, { "scanUV", "uv" }, { "scanWorld", "world" } }
+    if re4 then
+        modes[5], modes[6], modes[7] = { "scanSphere", "sphere" }, { "scanCylinder", "cylinder" }, { "scanSymmetric", "symmetric" }
     end
-    if s.mode == "map" then
+    buttons("mode", nil, modes)
+    local cap = re4 and fx.shapes
+    if cap then
+        note("◆ " .. t("scanCap", cap.supported, cap.total))
+        if cap.supported < cap.total then note(t("scanCompat")) end
+        if cap.forward > 0 then note(t("scanForward")) end
+    end
+    local spatial = re4 and (s.mode == "sphere" or s.mode == "cylinder" or s.mode == "symmetric")
+    if spatial then
+        note(t("scanFollow"))
+        if s.mode ~= "sphere" then note(t(s.mode == "cylinder" and "scanCylinderHint" or "scanSymmetricHint")) end
+        local f, labels, selected = W.flow(x, y, w, 8, 26), {}, nil
+        f:text(t("scanBone"), C.text)
+        for i, pair in ipairs(BONES) do
+            labels[i] = t(pair[2]) .. " · " .. pair[1]
+            if pair[1] == s.bone then selected = i end
+        end
+        local bx, by = f:place(170, 26)
+        local ch, i = W.select("dis_bone", bx, by, 170, 26, labels, selected)
+        if ch and BONES[i] then change({ bone = BONES[i][1] }) end
+        if f:checkbox(t("scanInward"), s.inward) then change({ inward = not s.inward }) end
+        y = y + f:height() + 6
+    end
+    if s.mode ~= "original" then
+        local world = s.mode == "world" or spatial
+        local flow = W.flow(x, y, w, 8, 26)
+        if not world and flow:checkbox("UV2", s.uv2) then change({ uv2 = not s.uv2 }) end
+        if s.mode ~= "map" and s.mode ~= "sphere" then
+            for _, axis in ipairs(world and WORLD_AXES or UV_AXES) do
+                if flow:button(axis[1]) then change(axis[2]) end
+            end
+            flow:newline()
+        end
+        local function field(pair)
+            local key, label = pair[1], t(pair[2])
+            local width = D.measure(W.small(), label) + 6
+            local bx, by = flow:place(width + 66, 26)
+            D.text_mid(label, bx, by, 26, C.muted, W.small())
+            W.num_box(st.drafts, "scan_" .. current.name .. "_" .. key, bx + width, by + 1, 66,
+                s[key], {}, function(n) change({ [key] = n }) end)
+        end
+        if s.mode ~= "map" then
+            for _, pair in ipairs(world and WORLD_FIELDS or UV_FIELDS) do
+                if not spatial or (pair[1] ~= "height" and (s.mode ~= "sphere" or pair[1] == "length")) then field(pair) end
+            end
+            if spatial then for _, pair in ipairs(OFFSETS) do field(pair) end end
+        end
         y = y + flow:height() + 4
-        return y + W.note(t("scanMapHint"), x, y, w) + 10
+        if s.mode == "map" then note(t("scanMapHint"))
+        elseif not spatial then note(t(world and "scanWorldHint" or "scanUVHint") .. " " .. t("scanNoiseHint")) end
     end
-    for _, axis in ipairs(world and WORLD_AXES or UV_AXES) do
-        if flow:button(axis[1]) then change(axis[2]) end
+    if not re4 then return y + 8 end
+    buttons("glow", "scanGlow", { { "scanOriginal", "material" }, { "scanNormal", "normal" },
+        { "scanOff", "off" }, { "scanAnimated", "animated" } })
+    buttons("show", "scanDisplay", { { "scanCut", "cut" }, { "scanInverse", "inverse" }, { "scanLight", "light" } })
+    local function ratio(key, label)
+        local id = "scan_" .. current.name .. "_" .. key
+        local disabled = key == "fill" and s.band == 0
+        D.text_mid(t(label), x, y, 26, C.text, W.small())
+        local ch, v, released = W.slider(id, x+112, y, math.max(40,w-192), 26, st[id] or s[key] or 0,
+            0, 1, { step=0.01, disabled=disabled })
+        if ch then st[id] = v end
+        if released and st[id] then change({ [key] = st[id] }); st[id] = nil end
+        W.num_box(st.drafts, id .. "_num", x+w-70, y, 68, v, { min=0, max=1, disabled=disabled },
+            function(n) if not disabled then change({ [key] = n }) end end)
+        y = y + 31
     end
-    flow:newline()
-    for _, field in ipairs(world and WORLD_FIELDS or UV_FIELDS) do
-        local key, label = field[1], t(field[2])
-        local width = D.measure(W.small(), label) + 6
-        local bx, by = flow:place(width + 66, 26)
-        D.text_mid(label, bx, by, 26, C.muted, W.small())
-        W.num_box(ctx.state.drafts, "scan_" .. current.name .. "_" .. key, bx + width, by + 1, 66,
-            s[key], {}, function(n) change({ [key] = n }) end)
+    ratio("band", "scanBand")
+    local light, active = s.show == "light", fx.light and fx.light ~= "" and fx.light
+    if light then ratio("fill", "scanFill") end
+    note(t(light and "scanLightHint" or "scanBandHint"))
+    if light and s.glow == "off" then note(t("scanLightOff")) end
+    if snap.character and snap.character ~= "" and (active or light) then
+        local f = W.flow(x, y, w, 8, 26)
+        local function toggle(preset)
+            Page.leave(ctx, st)
+            ctx.act({kind="dissolve-light", preset=preset})
+        end
+        if light and active ~= current.name and f:button(t("scanKeep"),
+            {disabled=current.motion and current.motion.mode=="action" and current.motion.action==""}) then toggle(current.name) end
+        if active then
+            f:text(t("scanActive", active), C.text)
+            if f:button(t("scanStop")) then toggle("") end
+        end
+        y = y + f:height() + 6
+        if light then note(t("scanKeepHint")) end
     end
-    y = y + flow:height() + 4
-    return y + W.note(t(world and "scanWorldHint" or "scanUVHint") .. " " .. t("scanNoiseHint"), x, y, w) + 12
+    return y + 10
 end
 
 local function damage_presets(ctx, st, e, x, y, w)

@@ -51,6 +51,13 @@ do
     assert(m.id == "liltoon_v2" and #ad == 1 and ad[1].id == "re4_dissolve_v2", "directional v2 gets a separate addon")
     local mode = ad[1].groups[1].params[1]
     assert(mode.param == "Dissolve_Flag" and mode.kind == "enum" and #ad[1].enums[mode.enum] == 4)
+    local glow
+    for _, field in ipairs(ad[1].groups[1].params) do
+        if field.param == "Dissolve_Flag" and field.component == "w" then glow = field end
+    end
+    assert(glow.kind == "enum" and ad[1].enums[glow.enum][3].value == 2)
+    assert(glow.legacy.kind == "float" and glow.legacy.max == 1)
+    assert(Palette.discrete_params(profiles)["Dissolve_Flag|w"])
     assert(by_id.re4_dissolve.groups[1].params[1].kind == "bool", "legacy flag is still boolean")
     -- 写深度的半透明模板:共有参数走 v2 映射,独有参数由附加映射补上
     local depth = { BaseColor = F4, LIL_Auto_LightDir = F4, LIL_ShadowStrength = F, ShallowColor = F4, VolumeBlend = F, RoughTransparent_Blur = F, Alpha = F }

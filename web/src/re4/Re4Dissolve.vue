@@ -92,15 +92,26 @@ async function doDelete() {
 
 // ---------------------------------------------------------------- 编辑选中的预设
 const scan = computed(() => current.value?.scan);
-const scanModes = { original: 'scanOriginal', map: 'scanMap', uv: 'scanUV', world: 'scanWorld' } as const;
-const scanFields = computed(() => scan.value?.mode === 'world' ? [
-  ['yaw', 'scanYaw', -180, 180], ['pitch', 'scanPitch', -90, 90],
-  ['height', 'scanHeight', -10, 10], ['length', 'scanLength', 0.01, 20],
-] as const : [
-  ['u0', 'scanU0', -16, 16], ['v0', 'scanV0', -16, 16], ['u1', 'scanU1', -16, 16], ['v1', 'scanV1', -16, 16],
-] as const);
+const re4 = computed(() => props.snapshot.game === 'RE4');
+const scanModes = { original: 'scanOriginal', map: 'scanMap', uv: 'scanUV', world: 'scanWorld',
+  sphere: 'scanSphere', cylinder: 'scanCylinder', symmetric: 'scanSymmetric' } as const;
+const spatial = computed(() => ['sphere', 'cylinder', 'symmetric'].includes(scan.value?.mode ?? ''));
+const bones = { root: 'scanRoot', Hip: 'scanHip', Spine_1: 'scanSpine', Spine_2: 'scanChest', Head: 'scanHead',
+  L_Hand: 'scanLeft', R_Hand: 'scanRight' } as const;
+const showModes = { cut: 'scanCut', inverse: 'scanInverse', light: 'scanLight' } as const;
+const glowModes = { material: 'scanOriginal', normal: 'scanNormal', off: 'scanOff', animated: 'scanAnimated' } as const;
+const bandFields = [['band', 'scanBand'], ['fill', 'scanFill']] as const;
+const bandDraft = reactive<Partial<Record<'band' | 'fill', number>>>({});
+const scanFields = computed(() => {
+  const angles = [['yaw', 'scanYaw', -180, 180], ['pitch', 'scanPitch', -90, 90]] as const;
+  const length = ['length', 'scanLength', 0.01, 20] as const;
+  if (spatial.value) return [...(scan.value?.mode === 'sphere' ? [] : angles), length,
+    ['ox', 'scanOX', -10, 10], ['oy', 'scanOY', -10, 10], ['oz', 'scanOZ', -10, 10]] as const;
+  if (scan.value?.mode === 'world') return [...angles, ['height', 'scanHeight', -10, 10], length] as const;
+  return [['u0', 'scanU0', -16, 16], ['v0', 'scanV0', -16, 16], ['u1', 'scanU1', -16, 16], ['v1', 'scanV1', -16, 16]] as const;
+});
 const setScan = (change: Partial<Re4DissolveScan>) => props.perform({ kind: 'dissolve-scan', preset: editing.value, change });
-const directions = computed<[string, Partial<Re4DissolveScan>][]>(() => scan.value?.mode === 'world' ? [
+const directions = computed<[string, Partial<Re4DissolveScan>][]>(() => scan.value?.mode !== 'uv' ? [
   ['+Y', { yaw: 0, pitch: 90 }], ['−Y', { yaw: 0, pitch: -90 }],
   ['+X', { yaw: 90, pitch: 0 }], ['−X', { yaw: -90, pitch: 0 }],
   ['+Z', { yaw: 0, pitch: 0 }], ['−Z', { yaw: 180, pitch: 0 }],
@@ -108,6 +119,9 @@ const directions = computed<[string, Partial<Re4DissolveScan>][]>(() => scan.val
   ['+U', { u0: 0, v0: 0, u1: 1, v1: 0 }], ['−U', { u0: 1, v0: 0, u1: 0, v1: 0 }],
   ['+V', { u0: 0, v0: 0, u1: 0, v1: 1 }], ['−V', { u0: 0, v0: 1, u1: 0, v1: 0 }],
 ]);
+async function setBand(key: 'band' | 'fill', n: number) {
+  try { await setScan({ [key]: n }); } finally { delete bandDraft[key]; }
+}
 const setShape = (shape: unknown) => props.perform({ kind: 'dissolve-preset-shape', preset: editing.value, shape: String(shape) });
 const edge = (key: string, change: { on?: boolean; value?: number | number[] }) =>
   props.perform({ kind: 'dissolve-edge', preset: editing.value, key, ...change });
@@ -153,6 +167,10 @@ function setColor(key: string, value: string | null, live = false) {
 // 范围由 Lua 按角色保存，包含隐藏材质，以便下次切换显示时沿用。
 const page = ref<'dissolve' | 'damage'>('dissolve');
 const effects = computed(() => props.snapshot.settings.effects);
+const capability = computed(() => effects.value?.shapes);
+async function setLight(preset: string) {
+  if (await props.perform({ kind: 'dissolve-light', character: props.snapshot.character, preset })) restore();
+}
 const selected = computed(() => effects.value?.[page.value] ?? []);
 const pickOpen = ref(false);
 const useNotes = ref(true);
@@ -284,6 +302,7 @@ onBeforeUnmount(() => {
                 <input type="checkbox" :disabled="busy" :checked="selected.includes(slot.id + '/' + m.name)"
                   @change="togglePart([slot.id + '/' + m.name])" />
                 {{ useNotes && m.note?.trim() ? m.note : m.name }}
+                <span v-if="page === 'dissolve' && m.shapeTest" class="shape-mark" :title="t('scanCompat')">◆</span>
               </label>
             </div>
           </div>
@@ -431,25 +450,80 @@ onBeforeUnmount(() => {
       <section v-if="scan" class="re4-panel re4-panel-body re4-dis-presets">
         <div class="re4-panel-title">{{ t('scanMode') }}</div>
         <div class="re4-row">
-          <ElButton v-for="(key, mode) in scanModes" :key="mode" size="small" :disabled="busy"
-            :type="scan.mode === mode ? 'primary' : undefined" :aria-pressed="scan.mode === mode" @click="setScan({ mode })">{{ t(key) }}</ElButton>
+          <template v-for="(key, mode) in scanModes" :key="mode">
+            <ElButton v-if="re4 || ['original', 'map', 'uv', 'world'].includes(mode)" size="small" :disabled="busy"
+              :type="scan.mode === mode ? 'primary' : undefined" :aria-pressed="scan.mode === mode" @click="setScan({ mode })">{{ t(key) }}</ElButton>
+          </template>
           <ElSwitch v-if="scan.mode === 'map' || scan.mode === 'uv'" :model-value="scan.uv2" :disabled="busy"
             size="small" inactive-text="UV1" active-text="UV2" @change="v => setScan({ uv2: v === true })" />
         </div>
         <p v-if="scan.mode === 'map'" class="re4-lead">{{ t('scanMapHint') }}</p>
-        <template v-if="scan.mode === 'uv' || scan.mode === 'world'">
-          <p class="re4-lead">{{ t(scan.mode === 'uv' ? 'scanUVHint' : 'scanWorldHint') }} {{ t('scanNoiseHint') }}</p>
-          <div class="re4-row">
+        <div v-if="re4 && capability" class="re4-small scan-cap">
+          <span class="shape-mark">◆</span> {{ t('scanCap', capability.supported, capability.total) }}
+          <p v-if="capability.supported < capability.total" class="re4-lead">{{ t('scanCompat') }}</p>
+          <p v-if="capability.forward" class="re4-lead">{{ t('scanForward') }}</p>
+        </div>
+        <template v-if="scan.mode === 'uv' || scan.mode === 'world' || (re4 && spatial)">
+          <p v-if="!spatial" class="re4-lead">{{ t(scan.mode === 'uv' ? 'scanUVHint' : 'scanWorldHint') }} {{ t('scanNoiseHint') }}</p>
+          <template v-else>
+            <p class="re4-lead">{{ t('scanFollow') }}
+              {{ scan.mode === 'cylinder' ? t('scanCylinderHint') : scan.mode === 'symmetric' ? t('scanSymmetricHint') : '' }}</p>
+            <div class="re4-row">
+              <span>{{ t('scanBone') }}</span>
+              <ElSelect :model-value="scan.bone" :aria-label="t('scanBone')" :disabled="busy" size="small" style="width: 15em"
+                @change="bone => setScan({ bone })">
+                <ElOption v-for="(key, bone) in bones" :key="bone" :value="bone" :label="t(key) + ' · ' + bone" />
+              </ElSelect>
+              <ElSwitch :model-value="scan.inward" :disabled="busy" size="small" :active-text="t('scanInward')"
+                @change="v => setScan({ inward: v === true })" />
+            </div>
+          </template>
+          <div v-if="scan.mode !== 'sphere'" class="re4-row">
             <ElButton v-for="[axis, change] in directions" :key="axis" size="small" :disabled="busy"
               @click="setScan(change)">{{ axis }}</ElButton>
           </div>
-          <div class="re4-row">
+          <div class="re4-row dis-wrap">
             <label v-for="[field, key, lo, hi] in scanFields" :key="field">{{ t(key) }}
               <Re4Num :value="scan[field]" :min="lo" :max="hi" :disabled="busy" :aria-label="t(key)"
                 @change="v => v !== undefined && setScan({ [field]: v })" />
             </label>
           </div>
         </template>
+        <div v-if="re4" class="dis-motion">
+          <div class="re4-row">
+            <strong>{{ t('scanGlow') }}</strong>
+            <ElButton v-for="(key, glow) in glowModes" :key="glow" size="small" :disabled="busy"
+              :type="scan.glow === glow ? 'primary' : undefined" :aria-pressed="scan.glow === glow"
+              @click="setScan({ glow })">{{ t(key) }}</ElButton>
+          </div>
+          <div class="re4-row">
+            <strong>{{ t('scanDisplay') }}</strong>
+            <ElButton v-for="(key, show) in showModes" :key="show" size="small" :disabled="busy"
+              :type="scan.show === show ? 'primary' : undefined" :aria-pressed="scan.show === show"
+              @click="setScan({ show })">{{ t(key) }}</ElButton>
+          </div>
+          <template v-for="[field, key] in bandFields" :key="field">
+            <div v-if="field === 'band' || scan.show === 'light'" class="re4-row scan-band">
+              <label :for="'dis-' + field">{{ t(key) }}</label>
+              <input :id="'dis-' + field" type="range" min="0" max="1" step="0.01" :value="bandDraft[field] ?? scan[field]"
+                :disabled="busy || (field === 'fill' && !scan.band)" @input="bandDraft[field] = ($event.target as HTMLInputElement).valueAsNumber"
+                @change="setBand(field, ($event.target as HTMLInputElement).valueAsNumber)" />
+              <Re4Num :value="bandDraft[field] ?? scan[field]" :min="0" :max="1" :aria-label="t(key)"
+                :disabled="busy || (field === 'fill' && !scan.band)" @change="v => v !== undefined && setBand(field, v)" />
+            </div>
+          </template>
+          <p class="re4-lead">{{ t(scan.show === 'light' ? 'scanLightHint' : 'scanBandHint') }}</p>
+          <p v-if="scan.show === 'light' && scan.glow === 'off'" class="re4-small">{{ t('scanLightOff') }}</p>
+          <div v-if="snapshot.character && (scan.show === 'light' || effects?.light)" class="re4-row">
+            <ElButton v-if="scan.show === 'light' && effects?.light !== editing" type="primary" size="small"
+              :disabled="busy || !ready" @click="setLight(editing)">{{ t('scanKeep') }}</ElButton>
+            <template v-if="effects?.light">
+              <span>{{ t('scanActive', effects.light) }}</span>
+              <ElButton size="small" :disabled="busy" @click="setLight('')">{{ t('scanStop') }}</ElButton>
+            </template>
+          </div>
+          <p v-if="scan.show === 'light'" class="re4-lead">{{ t('scanKeepHint') }}</p>
+        </div>
       </section>
 
       <section class="re4-panel re4-panel-body">
@@ -502,6 +576,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.shape-mark { color: var(--el-color-primary); font-size: .8em; }
+.scan-cap { margin: 8px 0; }
+.scan-band label { min-width: 8em; }
+.scan-band input[type="range"] { flex: 1; min-width: 6em; max-width: 24em; accent-color: var(--el-color-primary); }
 .fx-tabs { display: flex; width: min(100%, 320px); gap: 4px; border: 1px solid var(--el-border-color); border-radius: 6px; padding: 3px; }
 .fx-tabs button { flex: 1; color: inherit; background: transparent; font: inherit; cursor: pointer; padding: 6px 14px; border: none; border-radius: 4px; }
 .fx-tabs button[aria-pressed=true] { background: var(--el-color-primary); color: #102122; font-weight: 600; }

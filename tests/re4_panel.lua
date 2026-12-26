@@ -44,7 +44,8 @@ local function fixture(character, version)
         settings = { weaponHideStorage = false, uiDissolveEnabled = true, uiDissolveTime = 1, blockGameMouse = true, heightEnabled = false,
             hitRecordEnabled = true, hitDamage = { size = 1, strength = 1, recovery = 1, status = {scaled = 0} },
             dissolvePresets = { default = "默认", shapes = { { id = "original", label = { ["zh-CN"] = "模组原样" } }, { id = "hex", label = "六边形" } },
-                list = { { name = "默认", shape = "original", motion = require("ArmorVariantManager_Core.Games.RE4.DissolveMotion").clean({ mode = "action" }), scan = { mode = "world", height = 0.9, length = 2, pitch = 90, yaw = 0 }, edge = { { key = "color", kind = "color", on = true, value = { 1, 0.38, 0.06 } },
+                list = { { name = "默认", shape = "original", motion = require("ArmorVariantManager_Core.Games.RE4.DissolveMotion").clean({ mode = "action" }), scan = { mode = "cylinder", bone = "Spine_2", ox = 0, oy = 0, oz = 0,
+                    length = 2, pitch = 90, yaw = 0, show = "light", glow = "animated", band = 0.2, fill = 0.5 }, edge = { { key = "color", kind = "color", on = true, value = { 1, 0.38, 0.06 } },
                     { key = "width", kind = "float", on = false, value = 0.25, min = 0, max = 1 },
                     { key = "border", kind = "float", on = true, value = 1, min = 0, max = 1 } } },
                     { name = "蓝光", shape = "random", edge = {} } } } },
@@ -166,7 +167,7 @@ for _, k in ipairs({ "character", "setting", "migrate", "manual", "auto", "armor
     "state-base", "state-target", "state-target-group", "state-target-remove", "condition-add", "condition-set", "condition-delete",
     "preset-apply", "preset-save", "preset-update", "preset-blank", "preset-rename", "preset-delete", "preset-dismiss", "autosave-restore",
     "autosave-promote", "restore", "effect-select", "dissolve-edge", "dissolve-default", "dissolve-preset-new", "dissolve-preset-rename",
-    "effect-scope", "damage-edit", "hit-record-test", "hit-record-clear", "dissolve-preview", "dissolve-motion", "dissolve-preset-delete", "dissolve-scan", "dissolve-preset-shape" }) do KNOWN[k] = true end
+    "effect-scope", "dissolve-light", "damage-edit", "hit-record-test", "hit-record-clear", "dissolve-preview", "dissolve-motion", "dissolve-preset-delete", "dissolve-scan", "dissolve-preset-shape" }) do KNOWN[k] = true end
 -- 全局设置类的操作:不带当前角色
 local GLOBAL = { ["dissolve-scan"] = true, character = true, setting = true, ["effect-select"] = true, ["dissolve-edge"] = true, ["dissolve-default"] = true,
     ["dissolve-preset-new"] = true, ["dissolve-preset-rename"] = true, ["dissolve-preset-delete"] = true, ["dissolve-preset-shape"] = true }

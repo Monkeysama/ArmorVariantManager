@@ -3,7 +3,7 @@
 -- 鬼武者由 Onimusha.Morph 在渲染期间写入原生变身参数。其他游戏只对带 `Dissolve_Rate` 变量的材质生效(LIL_Toon_RE4_Dissolve 这类溶解模板);其余材质照旧瞬间开关。
 -- 变量语义(实测 RE4 的 Shinano 溶解模板,和崛起 DissolveTransition 的已验证做法一致):
 --   Dissolve_Rate  xyz = 已溶掉的比例 0..1(0 完整,1 全消失),w = Reversing(0 中心向外;1 外向中心)
---   Dissolve_Flag  mdf2 默认 (1,0,0,0);动画期间 y 固定写 0,x/z/w 保持原值
+--   Dissolve_Flag  mdf2 默认 (1,0,0,0);换装期间 y 固定写 0，x/z/w 沿用材质或由预设覆盖
 -- 消失 = 比例 0 → 1,结束时关掉材质;出现 = 先写成 1(全消失)再打开材质,比例 1 → 0,即消失倒放。
 -- 以前出现方写 y = 1(IsMorphed)、比例 0 → 1,模板并不按"出现方"解释 y,出现时直接闪现。
 -- 结束时变量恢复成 mdf2 的值。
@@ -70,7 +70,8 @@ end
 local function find_var(mesh, j)
     if Morph then return Morph.find(mesh, j) end
     local name = try(function() return mesh:call("getMaterialName", j) end) or ""
-    local key = tostring(mesh) .. "_" .. tostring(j) .. "_" .. name
+    local resource = Dissolve.resource and Dissolve.resource(mesh)
+    local key = tostring(mesh) .. "_" .. tostring(j) .. "_" .. name .. "_" .. (resource or "")
     local v = var_cache[key]
     if v == nil then
         local rate, flag
@@ -81,7 +82,7 @@ local function find_var(mesh, j)
         v = false
         if rate then
             local f0 = flag and try(function() return mesh:call("getMaterialFloat4", j, flag) end)
-            v = { rate = rate, flag = f0 and flag or nil,
+            v = { rate = rate, resource = resource, flag = f0 and flag or nil,
                   flag0 = f0 and { f0.x, f0.y, f0.z, f0.w } or nil }
         end
         var_cache[key] = v
@@ -92,8 +93,9 @@ end
 Dissolve.preview_vars = find_var
 
 function Dissolve.write_flag(mesh, j, index, x, z, w)
-    if Dissolve.styles then x, z = Dissolve.styles.flag(mesh, j, x, z) end
-    mesh:call("setMaterialFloat4", j, index, Vector4f.new(x, 0, z, w))
+    local y
+    if Dissolve.styles then x, z, w, y = Dissolve.styles.flag(mesh, j, x, z, w) end
+    mesh:call("setMaterialFloat4", j, index, Vector4f.new(x, y or 0, z, w))
 end
 
 -- u = 动画进度 0..1;消失方溶掉 u,出现方溶掉 1 - u。forward 只决定溶解图的走向
@@ -175,6 +177,7 @@ function Dissolve.set_flag_base(mesh, j, value)
     local v = find_var(mesh, j)
     if not v or not v.flag0 or type(value) ~= "table" then return end
     v.flag0[1], v.flag0[3], v.flag0[4] = value[1], value[3], value[4]
+    if Dissolve.preview then Dissolve.preview.flag_base(mesh, j, value) end
 end
 
 -- 停掉这个 mesh 上所有溶解(定时过渡和血量驱动),变量恢复成 mdf2 的值。
@@ -248,7 +251,10 @@ end
 -- 血量驱动一个在两种外观里开关不同的材质。with_on = 在"终点外观"里的开关,p = 平滑后的进度。
 -- 正在跑的定时过渡由它接管。
 function Dissolve.drive_material(mesh, j, with_on, p, cur)
-    if Dissolve.preview then Dissolve.preview.interrupt(mesh, j) end
+    -- 停在端点且显隐没变时没有过渡，不要每帧打断常驻光带。
+    if Dissolve.preview and ((p > 0 and p < 1) or cur ~= ((p >= 1) == with_on)) then
+        Dissolve.preview.interrupt(mesh, j)
+    end
     local key = tostring(mesh) .. "_" .. tostring(j)
     local a = mat_anims[key]
     mat_anims[key] = nil
@@ -278,7 +284,8 @@ function Dissolve.update()
     last_clock = now
     frame_dt = dt
     for key, a in pairs(mat_anims) do
-        if not try(function() return a.mesh:call("get_MaterialNum") end) then
+        if not try(function() return a.mesh:call("get_MaterialNum") end)
+            or (a.v.resource and a.v.resource ~= Dissolve.resource(a.mesh)) then
             mat_anims[key] = nil
         else
             a.u = math.min(1, a.u + dt * step(a.dur))
@@ -292,7 +299,7 @@ function Dissolve.update()
         end
     end
     Effects.update(Dissolve.is_animating)
-    if Dissolve.styles then Dissolve.styles.update_world() end
+    if Dissolve.styles and not Dissolve.styles.late_update then Dissolve.styles.update_world() end
 end
 
 return Dissolve

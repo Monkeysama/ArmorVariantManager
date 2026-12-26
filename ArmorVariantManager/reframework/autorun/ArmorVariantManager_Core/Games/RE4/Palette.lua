@@ -509,7 +509,12 @@ local function variable(mesh, j, param, st)
     return all[param]
 end
 
-function Palette.read_value(mesh, j, var)
+function Palette.read_value(mesh, j, var, param)
+    -- 播放期间改一个分量，不能把临时带宽、骨骼位置或模式当成其余分量的底值。
+    if Palette.effect_base and param and param:sub(1, 9) == "Dissolve_" then
+        local base = Palette.effect_base(mesh, j, param)
+        if base then return base end
+    end
     if var.t == Palette.TYPE_FLOAT then return try(function() return mesh:call("getMaterialFloat", j, var.k) end) end
     local v = try(function() return mesh:call("getMaterialFloat4", j, var.k) end)
     return v and { v.x, v.y, v.z, v.w } or nil
@@ -557,7 +562,7 @@ function Palette.apply_mesh(mesh, slot_overrides, state, on_write, original)
                         local o = original and original(mesh, j, name, p)
                         if var.t == Palette.TYPE_FLOAT and type(o) ~= "number" then o = nil end
                         if var.t ~= Palette.TYPE_FLOAT and type(o) ~= "table" then o = nil end
-                        st.orig[tk] = o or Palette.read_value(mesh, j, var)
+                        st.orig[tk] = o or Palette.read_value(mesh, j, var, p)
                     end
                     local orig = st.orig[tk]
                     if var.t == Palette.TYPE_FLOAT then
@@ -569,7 +574,7 @@ function Palette.apply_mesh(mesh, slot_overrides, state, on_write, original)
                         st.touched[tk] = finite(want) and true or nil
                     elseif orig then
                         -- 只动改过的分量和要还原的分量;其余分量保持当前值(可能正被溶解动画写着)
-                        local cur = Palette.read_value(mesh, j, var) or orig
+                        local cur = Palette.read_value(mesh, j, var, p) or orig
                         local comps = is_tbl(want) and want or {}
                         local prev = is_tbl(st.touched[tk]) and st.touched[tk] or {}
                         local out, now = { cur[1], cur[2], cur[3], cur[4] }, {}
@@ -625,9 +630,9 @@ function Palette.fade_begin(mesh, slot_overrides, state, discrete, original)
                         local o = original and original(mesh, j, name, p)
                         if var.t == Palette.TYPE_FLOAT and type(o) ~= "number" then o = nil end
                         if var.t ~= Palette.TYPE_FLOAT and type(o) ~= "table" then o = nil end
-                        st.orig[tk] = o or Palette.read_value(mesh, j, var)
+                        st.orig[tk] = o or Palette.read_value(mesh, j, var, p)
                     end
-                    local orig, cur = st.orig[tk], Palette.read_value(mesh, j, var)
+                    local orig, cur = st.orig[tk], Palette.read_value(mesh, j, var, p)
                     if var.t == Palette.TYPE_FLOAT then
                         local to = finite(want) and want or orig
                         if finite(cur) and finite(to) then
@@ -709,7 +714,7 @@ function Palette.fade_step(mesh, plan, p, on_write)
     p = math.max(0, math.min(1, p))
     for _, e in ipairs(plan or {}) do
         if e.comps then
-            local cur = Palette.read_value(mesh, e.j, e.var)
+            local cur = Palette.read_value(mesh, e.j, e.var, e.param)
             if cur then
                 for _, c in ipairs(e.comps) do cur[c.i] = mix(c.from, c.to, p, c.discrete, c.dip) end
                 try(function() write_value(mesh, e.j, e.var, cur) end)
@@ -759,7 +764,7 @@ function Palette.original(state, mesh, j, param)
     local o = st and st.orig[j .. "|" .. param]
     if o ~= nil then return o end
     local var = variable(mesh, j, param, st)
-    return var and Palette.read_value(mesh, j, var) or nil
+    return var and Palette.read_value(mesh, j, var, param) or nil
 end
 
 -- 只保留当前还在的 mesh 的状态(换装后的旧 mesh 不再还原:它已经不显示了)
@@ -925,7 +930,7 @@ function Palette.draft(mesh, j)
     local params = {}
     for _, n in ipairs(names) do
         local var = vars[n]
-        local v = Palette.read_value(mesh, j, var)
+        local v = Palette.read_value(mesh, j, var, n)
         if var.t == Palette.TYPE_FLOAT then
             params[#params + 1] = { param = n, kind = "float", label = { zh = n, en = n }, current = v }
         else

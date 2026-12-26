@@ -1089,16 +1089,21 @@ function Main.start(ctx)
         end,
         presets = function() return global_config.dissolve_presets end,
         masters = profile.name == "RE4" and material_masters or nil,
+        resource = profile.name == "RE4" and Utils.get_material_resource_path or nil,
         object_pose = function(mesh)
             local go = mesh:call("get_GameObject")
             local tr = go and go:call("get_Transform")
             if tr then return tr:call("get_Position"), tr:call("get_Rotation") end
         end,
-        position = function(source, mesh)
+        position = function(source, mesh, bone)
             local root = source and Utils.get_skeleton_transform(source)
             if not root then
                 local go = mesh:call("get_GameObject")
                 root = go and go:call("get_Transform")
+            end
+            if root and bone and bone ~= "root" then
+                local joint = root:call("getJointByName(System.String)", bone)
+                if joint then return joint:call("get_Position") end
             end
             return root and root:call("get_Position")
         end,
@@ -1106,6 +1111,19 @@ function Main.start(ctx)
     })
     if profile.name ~= "Onimusha" then
         Dissolve.styles = dissolve_styles
+        if profile.name == "RE4" then
+            Dissolve.resource = Utils.get_material_resource_path
+            Palette.effect_base = dissolve_styles.palette_base
+            Main.effects.update_lights(global_config)
+            -- 动作更新完成后读关节位置，每个事务只取一次，避免移动时慢一帧。
+            if re.on_pre_application_entry then
+                re.on_pre_application_entry("LockScene", function()
+                    local ok, err = pcall(dissolve_styles.update_world)
+                    if not ok then note_error("dissolve pose", err) end
+                end)
+                dissolve_styles.late_update = true
+            end
+        end
         Dissolve.preview = require("ArmorVariantManager_Core.Games.RE4.DissolvePreview").new(Utils, Dissolve, dissolve_styles.provider)
     end
     local styles_preloaded = profile.name == "Onimusha"
@@ -1562,7 +1580,8 @@ function Main.start(ctx)
         local source = target.source
         local kind_id, how = resolve_config_key(target)
         if Main.hit_record then
-            target.hit_scope = Main.effects.scope(global_config, "damage", kind_id or (target.ident and target.ident.character))
+            target.fx_gid = kind_id or (target.ident and target.ident.character)
+            target.hit_scope = Main.effects.scope(global_config, "damage", target.fx_gid)
         end
 
         -- 没有可用配置就**什么都不做**。最典型的是"雕像认出是 Leon,但 Leon 还没有配置" ——
@@ -1846,6 +1865,9 @@ function Main.start(ctx)
                 pal = names and ModelV3.palette_of(config, names, pmasks) or config.palette
             end
             pal = ModelV3.mirror_palette(pal, config.armor_mirrors_body == true)
+            if profile.name == "RE4" and pal then
+                pal = DissolveStyles.filter_palette(pal, source, Utils, material_masters, Palette)
+            end
             if Main.hit_record and target.id:sub(1, 7) == "player:" then
                 local merged = Main.effects.overlay(global_config, target.hit_scope, source, Utils, pal, target.hit_mirror)
                 Main.hit_layer = merged ~= pal and { target = target, source = source, original = pal } or nil
@@ -1974,6 +1996,9 @@ function Main.start(ctx)
                 if (target.is_puppet or target.is_figure) and Targets.request_scan then Targets.request_scan() end
             end
         end
+        if profile.name == "RE4" and Main.nf and not preview_active then
+            Dissolve.preview.sync_lights(targets, global_config, Main.effects, Registry)
+        end
         if Registry.end_frame then Registry.end_frame() end
         if height_fix then height_fix.set_targets(frame_heights) end
         if Utils.end_frame then Utils.end_frame() end
@@ -2014,7 +2039,7 @@ function Main.start(ctx)
             if not ok then note_error("hit_layer.reset", err) end
         end
         if Main.hit_record then Main.hit_record.reset() end
-        if Dissolve.preview then Dissolve.preview.stop(); Dissolve.reset_effects("reset") end
+        if Dissolve.preview then Dissolve.preview.stop(); Dissolve.preview.stop_lights(); Dissolve.reset_effects("reset") end
         if profile.re9 then
             local ok, err = pcall(Main.weapon_visibility.apply, nil)
             if not ok then note_error("weapon_hide_storage", err) end

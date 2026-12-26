@@ -196,7 +196,9 @@ export function installRe4Fixture() {
   const SHAPES = ['original', 'hex', 'square', 'diamond', 'triangle', 'circle', 'star', 'shards', 'rect'];
   const SHAPE_LABELS: Record<string, string> = { original: '模组原样', hex: '六边形', square: '方块', diamond: '菱形', triangle: '三角形', circle: '圆形', star: '五角星', shards: '碎片', rect: '矩形' };
   const newMotion = () => ({ mode: 'bounce' as const, curve: 'smooth' as const, rise: 2, fall: 2, stagger: 0, low: 0, high: 100, pulse: 0, action: '', invert: false, hold: 0.4 });
-  const newScan = () => ({ mode: 'original' as const, uv2: false, u0: 0, v0: 0, u1: 0, v1: 1, yaw: 0, pitch: 90, height: 0.9, length: 2 });
+  const lights: Record<string, string> = {};
+  const newScan = () => ({ bone: 'Spine_2' as const, ox: 0, oy: 0, oz: 0, inward: false,
+    show: 'cut' as const, glow: 'material' as const, band: 0, fill: 0, mode: 'original' as const, uv2: false, u0: 0, v0: 0, u1: 0, v1: 1, yaw: 0, pitch: 90, height: 0.9, length: 2 });
   let disList: Re4DissolvePreset[] = [{ name: '默认', shape: 'original', edge: newEdge() },
     { name: '蓝光六边形', shape: 'hex', edge: newEdge().map(e => e.key === 'color' ? { ...e, on: true, value: [0.2, 0.5, 1] } : e) }];
   let disDefault = '默认';
@@ -280,6 +282,14 @@ export function installRe4Fixture() {
       ] };
     for (const preset of disList) preset.scan ??= newScan();
     base.settings.effects = { ...scopes[character] };
+    if (!re9) {
+      const keys = Object.entries(catalog).flatMap(([slot, names]) => names.map(name => slot + '/' + name));
+      const selection = base.settings.effects.dissolve;
+      const active = (selection?.length ? selection : keys).filter(k => keys.includes(k));
+      base.settings.effects.light = lights[character] ?? '';
+      base.settings.effects.shapes = { total: active.length, supported: active.filter(k => keys.indexOf(k) < 2).length,
+        forward: active.includes(keys[1]) ? 1 : 0 };
+    }
     if (settings.hitDamage) {
       const { size, strength, recovery } = settings.hitDamage;
       Object.assign(base.settings.effects, { fields:rows, presets:[...hitPresets.keys()], selected:hitSelected,
@@ -365,6 +375,10 @@ export function installRe4Fixture() {
       effectMode = a.effect; return;
     }
     // 溶解预设库(全局,不需要当前角色)
+    if (a.kind === 'dissolve-light') {
+      lights[character] = a.preset;
+      return;
+    }
     if (a.kind === 'effect-scope') {
       if (character !== a.character) fail();
       (scopes[character] ??= {})[a.page] = a.keys;
@@ -427,6 +441,7 @@ export function installRe4Fixture() {
     if (a.kind === 'dissolve-scan') {
       const preset = disPreset(a.preset);
       preset.scan = { ...(preset.scan ?? newScan()), ...a.change };
+      if (preset.scan.show !== 'light' && lights[character] === a.preset) delete lights[character];
       return;
     }
     if (a.kind === 'dissolve-preset-shape') {

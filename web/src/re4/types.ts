@@ -19,7 +19,8 @@ export interface HitField {
 export type HitEdit = { kind: 'damage-edit'; op: 'field' | 'reset' | 'apply' | 'save' | 'update' | 'rename' | 'delete';
   key?: string; value?: number | number[]; on?: boolean; name?: string; to?: string };
 export interface Re4Settings {
-  effects?: { dissolve?: string[]; damage?: string[]; fields?: HitField[]; presets?: string[]; selected?: string; dirty?: boolean };
+  effects?: { light?: string; shapes?: { supported: number; total: number; forward: number };
+    dissolve?: string[]; damage?: string[]; fields?: HitField[]; presets?: string[]; selected?: string; dirty?: boolean };
   hitDamage?: { size: number; strength: number; recovery: number; status: { scaled: number; error?: string } };
   weaponHideStorage: boolean; uiDissolveEnabled: boolean; uiDissolveTime: number;
   previewDistance?: number; previewHeight?: number; blockGameMouse?: boolean; heightEnabled?: boolean; hitRecordEnabled?: boolean;
@@ -29,7 +30,11 @@ export interface Re4Settings {
 }
 // 溶解预设库(全局,Lua DissolveStyles.presets_view):default = 预设名 / "random" / "";shapes = 内置形状
 export interface Re4DissolveScan {
-  mode: 'original' | 'map' | 'uv' | 'world'; uv2: boolean;
+  mode: 'original' | 'map' | 'uv' | 'world' | 'sphere' | 'cylinder' | 'symmetric'; uv2: boolean;
+  bone: 'root' | 'Hip' | 'Spine_1' | 'Spine_2' | 'Head' | 'L_Hand' | 'R_Hand';
+  ox: number; oy: number; oz: number; inward: boolean;
+  show: 'cut' | 'inverse' | 'light'; glow: 'material' | 'normal' | 'off' | 'animated';
+  band: number; fill: number;
   u0: number; v0: number; u1: number; v1: number;
   yaw: number; pitch: number; height: number; length: number;
 }
@@ -91,7 +96,7 @@ export interface Re4Group { name: string; label?: string; active: string; effect
   // multi:复选组(各选项各自开关);actives:手动打开的选项。复选组的 fromState 是各选项里优先级最高的接管
   multi?: boolean; actives?: string[] | Record<string, never> }
 
-export interface Re4Material { kind?: "group"; part?: string; name: string; note?: string }
+export interface Re4Material { shapeTest?: 'opaque' | 'forward'; kind?: "group"; part?: string; name: string; note?: string }
 export interface Re4Slot { id: string; label: string; mirrored: boolean; materials: Re4Material[] }
 export interface Re4Look { kind?: "group"; slot: string; material: string; on: boolean }
 
@@ -190,6 +195,7 @@ export interface Re4Snapshot {
 export type Re4ConditionInput = { type: string; op?: Re4Op; value: number | string | boolean };
 type C = { character: string };
 export type Re4Action =
+  | C & { kind: 'dissolve-light'; preset: string }
   | C & { kind: 'effect-scope'; page: 'dissolve' | 'damage'; keys: string[] }
   | HitEdit
   | C & { kind: 'hit-record-clear' }

@@ -196,10 +196,10 @@ function Reff.new(deps)
     end
 
     -- 一个材质的识别结果(缓存)。missing = 映射里写了、但这个材质没有或类型不对的参数
-    local function palette_info(mesh, j, profiles)
+    local function palette_info(mesh, j, profiles, resource)
         local key = tostring(mesh) .. "|" .. j
         local c = palette_cache[key]
-        if c then return c end
+        if c and c.resource == resource then return c end
         local name = mesh:call("getMaterialName", j)
         local vars = Palette.read_vars(mesh, j)
         local has = {}
@@ -243,6 +243,7 @@ function Reff.new(deps)
         end
         c = { name = name, vars = vars, has = has, main = main, addons = ids, addon_list = addons, missing = missing,
               generic = (not main) and Palette.generic(has) or nil, ineffective = dead }
+        c.resource = resource
         palette_cache[key] = c
         return c
     end
@@ -287,7 +288,7 @@ function Reff.new(deps)
         local used, live, sel, listed = {}, {}, {}, {}
         for _, k in ipairs(palette_sel) do sel[k] = true end
         local first_key = palette_sel[1]
-        local common_mmtr
+        local common_mmtr, all_shapes = nil, profile.name == "RE4"
         local notes = config.material_notes or {}
         out.replacing = MdfReplace.busy()
         -- 护甲同步身体外观时护甲的调色照抄身体(按材质名),护甲的材质不列出来
@@ -296,9 +297,10 @@ function Reff.new(deps)
             -- 「替换 mdf」能不能用:ok / packed(不是松散文件)/ plugin(原生插件太旧)
             local replace = profile.name == "RE4" and mesh and MdfReplace.check(mesh) or nil
             local masters
+            local resource = profile.name == "RE4" and Utils.get_material_resource_path(mesh) or nil
             local ok, count = pcall(function() return mesh and mesh:call("get_MaterialNum") or 0 end)
             for j = 0, (ok and count or 0) - 1 do
-                local okc, c = pcall(palette_info, mesh, j, profiles)
+                local okc, c = pcall(palette_info, mesh, j, profiles, resource)
                 if okc and type(c.name) == "string" then
                     live[tostring(mesh) .. "|" .. j] = true
                     local key = slot .. "/" .. c.name
@@ -323,9 +325,10 @@ function Reff.new(deps)
                             for _, a in ipairs(c.addon_list) do used[a.id] = a end
                             out.selected[#out.selected + 1] = key
                             -- 比较完整路径，不能以调色映射或文件名判断。每个选中的部位只查一次。
+                            if not masters then masters = deps.palette_masters and deps.palette_masters(mesh) or {} end
+                            local path = masters[c.name]
+                            if not DissolveStyles.shape_kind(path) then all_shapes = false end
                             if common_mmtr ~= false then
-                                if not masters then masters = deps.palette_masters(mesh) or {} end
-                                local path = masters[c.name]
                                 if not path or (common_mmtr and common_mmtr:lower() ~= path:lower()) then
                                     common_mmtr = false
                                 else
@@ -336,7 +339,7 @@ function Reff.new(deps)
                             local values = {}
                             local mapped = mapped_params(c)
                             for name, var in pairs(c.vars) do if mapped[name] then
-                                local v = Palette.read_value(mesh, j, var)
+                                local v = Palette.read_value(mesh, j, var, name)
                                 if type(v) == "table" then for i = 1, 4 do v[i] = compact(v[i]) end else v = compact(v) end
                                 local o = ov and ov[name]
                                 if type(o) == "number" and var.t == Palette.TYPE_FLOAT then v = o
@@ -354,7 +357,19 @@ function Reff.new(deps)
         if common_mmtr and #out.selected == #palette_sel then out.mmtr = common_mmtr end
         for key in pairs(palette_cache) do if not live[key] then palette_cache[key] = nil end end
         for id, p in pairs(used) do
-            out.profiles[id] = { id = p.id, label = p.label, addon = p.addon, enums = p.enums, groups = p.groups, sections = p.sections }
+            local groups = p.groups
+            -- 兼容混选旧模板。只改快照，不能改共享的内置材质库。
+            if id == "re4_dissolve_v2" and not all_shapes then
+                groups = {}
+                for i, group in ipairs(p.groups) do
+                    local copy = {}
+                    for k, v in pairs(group) do copy[k] = v end
+                    copy.params = {}
+                    for j, def in ipairs(group.params) do copy.params[j] = type(def.legacy) == "table" and def.legacy or def end
+                    groups[i] = copy
+                end
+            end
+            out.profiles[id] = { id = p.id, label = p.label, addon = p.addon, enums = p.enums, groups = groups, sections = p.sections }
         end
         return out
     end
@@ -384,8 +399,12 @@ function Reff.new(deps)
         -- 当前模型各槛位的材质(编辑、作用域、最终材质都按这个列)
         snapshot.slots, snapshot.look = {}, {}
         local notes = config.material_notes or {}
+        local scope = Effects.scope(deps.global_config, "dissolve", cur.group.gid)
+        local shapes = { total = 0, supported = 0, forward = 0 }
+        if profile.name == "RE4" and not palette_open and snapshot.settings.effects then snapshot.settings.effects.shapes = shapes end
         for _, slot in ipairs(deps.visible_slots(source)) do
             local mesh = Utils.get_mesh(source, slot)
+            local masters = profile.name == "RE4" and not palette_open and mesh and deps.palette_masters and deps.palette_masters(mesh) or {}
             local row = { id = slot, label = deps.slot_label(slot), materials = {},
                 mirrored = slot == "armor" and config.armor_mirrors_body == true }
             local seen = {}
@@ -394,7 +413,14 @@ function Reff.new(deps)
                     seen[m] = true
                     -- kind = "group":网格可见性组(Utils.visibility_*),界面单列一段
                     local kind = Utils.Viscon.is_name(m) and "group" or nil
-                    row.materials[#row.materials + 1] = { name = m, part = not kind and Motion.part(m) or nil, note = (notes[slot] or {})[m], kind = kind }
+                    local shape = DissolveStyles.shape_kind(masters[m])
+                    if not kind and Effects.includes(scope, slot, m, config.armor_mirrors_body) then
+                        shapes.total = shapes.total + 1
+                        if shape then shapes.supported = shapes.supported + 1 end
+                        if shape == "forward" then shapes.forward = shapes.forward + 1 end
+                    end
+                    row.materials[#row.materials + 1] = { name = m, part = not kind and Motion.part(m) or nil,
+                        shapeTest = shape, note = (notes[slot] or {})[m], kind = kind }
                     local data = resolved[slot]
                     snapshot.look[#snapshot.look + 1] = { slot = slot, material = m, kind = kind,
                         on = not (data and data.materials[m] == false) }
@@ -862,6 +888,14 @@ function Reff.new(deps)
 
     function controller.action(p)
         p = type(p) == "table" and p or {}
+        if p.kind == "dissolve-light" then
+            local cur = current()
+            if not cur or cur.group.gid ~= p.character then error(T("reff_character_changed")) end
+            if profile.name ~= "RE4" or not deps.features_on()
+                or not Effects.light(deps.global_config, p.character, p.preset, Registry) then error(T("reff_action_rejected")) end
+            deps.save_global_settings()
+            return controller.snapshot()
+        end
         if p.kind == "effect-scope" or p.kind == "damage-edit" then
             local g = deps.global_config
             if not g.effects or not deps.features_on() then error(T("reff_action_rejected")) end
@@ -982,8 +1016,15 @@ function Reff.new(deps)
             local g = deps.global_config
             if type(g.dissolve_presets) ~= "table" then g.dissolve_presets = DissolveStyles.clean_presets({}, nil) end
             if not dissolve_ops[p.kind](g.dissolve_presets) then error(T("reff_action_rejected")) end
+            if profile.name == "RE4" then
+                Effects.update_lights(g, p.preset, p.kind == "dissolve-preset-rename" and p.name or nil)
+                if Dissolve.preview and p.preset then Dissolve.preview.stop_lights(p.preset) end
+            end
             deps.save_global_settings()
-            if Dissolve.preview then Dissolve.preview.refresh() end
+            if Dissolve.preview then
+                if p.kind == "dissolve-preset-delete" or p.kind == "dissolve-preset-rename" then Dissolve.preview.stop()
+                else Dissolve.preview.refresh() end
+            end
             return controller.snapshot()
         end
         if p.kind == "effect-select" then

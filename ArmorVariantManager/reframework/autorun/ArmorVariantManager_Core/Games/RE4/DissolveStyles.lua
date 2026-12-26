@@ -35,7 +35,7 @@ Styles.LIST = {
 
 -- 光边覆盖(全局一套,「溶解」页):每项 on = 是否覆盖,value = 覆盖值;关着就沿用材质自己的值。
 -- 存在全局设置 dissolve_edge[key] = { on, value }。var / comp = 写到哪个变量的哪个分量(1..4)。
--- 「关闭发光边」不单列:Dissolve_Flag 由 Dissolve.lua 每帧写,光边强度设 0 效果相同。
+-- ShapeTest 的光边样式由 scan.glow 控制，随 Flag 统一写入。
 Styles.EDGE = {
     { key = "color", var = "Dissolve_EdgeColor", kind = "color", default = { 1, 0.38, 0.06 } },
     { key = "width", var = "Dissolve_Edge", comp = 1, min = 0, max = 1, default = 0.25 },
@@ -141,14 +141,60 @@ end
 local function clean_shape(v) return (v == "random" or SHAPE_IDS[v]) and v or "original" end
 
 -- 新版 v2 同一组向量按模式复用。旧预设不覆盖材质自己的模式。
-local MODES = { original = true, map = true, uv = true, world = true }
+local SPATIAL = { sphere = 4, cylinder = 5, symmetric = 6 }
+local GLOW = { normal = 0, off = 1, animated = 2 }
+local CHOICES = {
+    mode = { original = true, map = true, uv = true, world = true, sphere = true, cylinder = true, symmetric = true },
+    bone = { root = true, Hip = true, Spine_1 = true, Spine_2 = true, Head = true, L_Hand = true, R_Hand = true },
+    show = { cut = true, inverse = true, light = true },
+    glow = { material = true, normal = true, off = true, animated = true },
+}
+local DEFAULTS = { mode = "original", bone = "Spine_2", show = "cut", glow = "material" }
+-- 老模板布局相同，不能靠变量签名判定（尤其 y >= 2 在旧模板上会裁剪）。
+local function basename(path)
+    return type(path) == "string" and path:lower():gsub("\\", "/"):gsub("%.mmtr%.%d+$", ".mmtr"):match("([^/]+)$")
+end
+local SHAPE_MASTERS = {
+    ["re4_liltoon2_dissolve_shapetest.mmtr"] = "opaque",
+    ["re4_liltoon2_dissolve_hitshapetest.mmtr"] = "opaque",
+    ["re4_liltoon2_transparentdepth_dissolve_shapetest.mmtr"] = "forward",
+}
+function Styles.shape_kind(path) return SHAPE_MASTERS[basename(path)] end
+
+-- 换回旧 MDF 后，调色方案里的动态光边值不能再写进旧模板。
+function Styles.filter_palette(pal, source, utils, masters, palette)
+    local copy
+    for slot, mats in pairs(pal or {}) do
+        local paths
+        for mat, values in pairs(mats) do
+            local flag = values.Dissolve_Flag
+            if type(flag) == "table" and type(flag.w) == "number" and flag.w > 1 then
+                if not paths then paths = masters(utils.get_mesh(source, slot)) or {} end
+                if not Styles.shape_kind(paths[mat]) then
+                    copy = copy or palette.merge({pal})
+                    local params = copy[slot][mat]
+                    params.Dissolve_Flag.w = nil
+                    if not next(params.Dissolve_Flag) then params.Dissolve_Flag = nil end
+                end
+            end
+        end
+    end
+    return copy or pal
+end
+
+local function needs_shape(s)
+    return s and (SPATIAL[s.mode] or (s.band or 0) > 0 or (s.show and s.show ~= "cut"))
+end
 local LIMITS = {
+    ox = { 0, -10, 10 }, oy = { 0, -10, 10 }, oz = { 0, -10, 10 },
+    band = { 0, 0, 1 }, fill = { 0, 0, 1 },
     u0 = { 0, -16, 16 }, v0 = { 0, -16, 16 }, u1 = { 0, -16, 16 }, v1 = { 1, -16, 16 },
     yaw = { 0, -180, 180 }, pitch = { 90, -90, 90 }, height = { 0.9, -10, 10 }, length = { 2, 0.01, 20 },
 }
 local function clean_scan(src)
     src = type(src) == "table" and src or {}
-    local s = { mode = MODES[src.mode] and src.mode or "original", uv2 = src.uv2 == true }
+    local s = { uv2 = src.uv2 == true, inward = src.inward == true }
+    for k, default in pairs(DEFAULTS) do s[k] = CHOICES[k][src[k]] and src[k] or default end
     for k, lim in pairs(LIMITS) do
         s[k] = round3(clamp(tonumber(src[k]) or lim[1], lim[2], lim[3]))
     end
@@ -161,7 +207,7 @@ function Styles.preset_scan(lib, name, change)
     if not it or type(change) ~= "table" or not next(change) then return false end
     local s = clean_scan(it.scan)
     for k, v in pairs(change) do
-        if k == "mode" and MODES[v] or k == "uv2" and type(v) == "boolean" then
+        if CHOICES[k] and CHOICES[k][v] or (k == "uv2" or k == "inward") and type(v) == "boolean" then
             s[k] = v
         elseif LIMITS[k] and type(v) == "number" and v == v then
             s[k] = round3(clamp(v, LIMITS[k][2], LIMITS[k][3]))
@@ -265,7 +311,7 @@ end
 
 -- 方式、形状、光边都沿用原样时让给外部提供者。
 local function takes_over(it)
-    return it ~= nil and ((it.scan and it.scan.mode ~= "original") or it.shape ~= "original" or edge_params(it.edge) ~= nil)
+    return it ~= nil and ((it.scan and (it.scan.mode ~= "original" or needs_shape(it.scan) or GLOW[it.scan.glow])) or it.shape ~= "original" or edge_params(it.edge) ~= nil)
 end
 Styles.takes_over = takes_over
 
@@ -300,9 +346,14 @@ function Styles.new(opt)
         return holders[path] or nil
     end
 
+    local function master(mesh, j)
+        local paths = opt.masters and opt.masters(mesh)
+        return paths and paths[mesh:call("getMaterialName", j)]
+    end
+
     local function mat_key(mesh, j)
         local name = try(function() return mesh:call("getMaterialName", j) end) or ""
-        return tostring(mesh) .. "_" .. tostring(j) .. "_" .. name
+        return tostring(mesh) .. "_" .. tostring(j) .. "_" .. name .. "_" .. (opt.resource and opt.resource(mesh) or "")
     end
 
     local function noise_slot(mesh, j, key)
@@ -341,6 +392,8 @@ function Styles.new(opt)
     end
 
     local function restore(row)
+        active[row.mkey] = nil
+        if row.resource and row.resource ~= opt.resource(row.mesh) then return end
         if row.slot and row.orig_path then
             local h = holder(row.orig_path)
             if h then try(function() row.mesh:call("setMaterialTexture", row.j, row.slot, h) end) end
@@ -349,7 +402,6 @@ function Styles.new(opt)
             local o = p.orig
             try(function() row.mesh:call("setMaterialFloat4", row.j, p.index, opt.vec4(o[1], o[2], o[3], o[4])) end)
         end
-        active[row.mkey] = nil
     end
 
     -- 启动后调一次:把所有样式的噪声图先加载上
@@ -371,11 +423,16 @@ function Styles.new(opt)
         return name, lib
     end
 
-    -- 世界扫描以根节点上方 height 米为中心。前向与不透明材质共用一条世界直线。
+    -- 直线以根节点上方 height 米为中心，空间形状直接用关节位置。前向与不透明共用世界坐标。
     local function world_line(tx, mesh)
-        local pos = try(function() return opt.position(tx.source, mesh) end)
-        if not pos then return nil end
         local s = tx.scan
+        local spatial = SPATIAL[s.mode]
+        local pos = try(function() return opt.position(tx.source, mesh, spatial and s.bone or nil) end)
+        if not pos then return nil end
+        if spatial then
+            return { pos.x + s.ox, pos.y + s.oy, pos.z + s.oz, s.inward and -s.length or s.length,
+                yaw = s.yaw, pitch = s.pitch }
+        end
         local a, b, r = math.rad(s.yaw), math.rad(s.pitch), s.length / 2
         local dx, dy, dz = math.cos(b) * math.sin(a), math.sin(b), math.cos(b) * math.cos(a)
         return { pos.x - r * dx, pos.y + s.height - r * dy, pos.z - r * dz, s.length,
@@ -400,13 +457,6 @@ function Styles.new(opt)
             pitch = math.deg(math.atan(dy, horizontal)) }
     end
 
-    local function is_object_space(mesh, j)
-        if not opt.masters then return false end
-        local paths = opt.masters(mesh)
-        local path = paths and paths[mesh:call("getMaterialName", j)]
-        return path and path:lower():gsub("%.mmtr%.%d+$", ".mmtr"):match("([^/]+)$") == "re4_liltoon2_dissolve_objecttest.mmtr"
-    end
-
     local function update_line(row, line)
         local old, misc = row.want.Dissolve_Limb, row.want.Dissolve_Misc
         if line[1] ~= old[1] or line[2] ~= old[2] or line[3] ~= old[3] then
@@ -427,9 +477,12 @@ function Styles.new(opt)
                 if world then
                     tx.line = world
                     -- 角色原地转身也会改变对象空间的方向。每帧每个网格只读一次变换。
-                    local local_lines = {}
+                    local local_lines, resources = {}, {}
                     for _, row in pairs(tx.rows) do
-                        if row.mode == 3 then
+                        if row.resource and resources[row.mesh] == nil then
+                            resources[row.mesh] = opt.resource(row.mesh) or false
+                        end
+                        if row.mode and row.mode >= 3 and (not row.resource or resources[row.mesh] == row.resource) then
                             local line = world
                             if row.object_space then
                                 local mesh = row.mesh
@@ -445,10 +498,11 @@ function Styles.new(opt)
     end
 
     -- Flag 仍由进度驱动统一写，避免样式覆盖被下一帧冲掉。
-    function api.flag(mesh, j, x, z)
+    function api.flag(mesh, j, x, z, w)
         local row = active[tostring(mesh) .. "_" .. tostring(j)]
-        if not row or not row.mode then return x, z end
-        return row.mode, row.mode == 3 and z or (row.uv2 and 1 or 0)
+        if not row then return x, z, w, 0 end
+        if row.mode and row.mode < 3 then z = row.uv2 and 1 or 0 end
+        return row.mode or x, z, row.glow or w, row.y or 0
     end
 
     api.provider = {
@@ -458,9 +512,23 @@ function Styles.new(opt)
         -- 内置样式在注册表里只有一个占位效果:用哪个预设由每次过渡的提示决定(见 resolve),不走注册表的选择
         effects = { "preset" },
         default = "preset",
+        busy = function(mesh, j) return active[tostring(mesh) .. "_" .. tostring(j)] ~= nil end,
+        needs_shape = function(preset)
+            if not opt.masters or not opt.presets then return false end
+            local lib = opt.presets()
+            local it = lib and (lib.items[preset] or lib.items[lib.default])
+            return it and needs_shape(it.scan)
+        end,
+        shape_kind = function(mesh, j) return Styles.shape_kind(master(mesh, j)) end,
         -- 方向模式不依赖噪声槽的枚举能力。
         supports = function(mesh, j, hint)
             local name, lib = resolve(hint)
+            -- 即使选择「沿用材质」，有带宽的 ShapeTest 换装也必须临时清零。
+            if Styles.shape_kind(master(mesh, j)) then
+                local i = var_index(mesh, j, mat_key(mesh, j), "Dissolve_EdgeColor")
+                local c = i and mesh:call("getMaterialFloat4", j, i)
+                if c and c.w ~= 0 then return true end
+            end
             if not name then return false end
             if name == "random" then
                 local any = false
@@ -472,23 +540,20 @@ function Styles.new(opt)
             local key = mat_key(mesh, j)
             local it = lib.items[name]
             if hint and hint.pulse and var_index(mesh, j, key, "Dissolve_Edge") then return true end
-            if it and it.scan and it.scan.mode ~= "original" and var_index(mesh, j, key, "Dissolve_Flag") then return true end
+            if it and it.scan and (it.scan.mode ~= "original" or needs_shape(it.scan) or GLOW[it.scan.glow]) and var_index(mesh, j, key, "Dissolve_Flag") then return true end
             return noise_slot(mesh, j, key) ~= nil
         end,
         begin_transaction = function(info)
             local name, lib = resolve(info.hint)
-            if not name then return false end
-            if name == "random" then
-                if #lib.order == 0 then return false end
+            if name == "random" and #lib.order > 0 then
                 name = lib.order[rand(#lib.order)]
             end
-            local it = lib.items[name]
-            if not it then return false end
+            local it = lib and lib.items[name] or { shape = "original" }
             local shape = it.shape
             if shape == "random" then shape = pool[rand(#pool)] end
             -- 光边在开始时定下,这一轮里改设置不影响
             txs[info.id] = { style = by_id[shape] or by_id.original, preset = name, scan = clean_scan(it.scan),
-                source = info.source, pulse = info.hint and info.hint.pulse, ep = edge_params(it.edge) or {}, rows = {} }
+                source = info.source, preview = info.hint and info.hint.preview, pulse = info.hint and info.hint.pulse, ep = edge_params(it.edge) or {}, rows = {} }
             return true
         end,
         bind_material = function(tx_id, mesh, j)
@@ -513,21 +578,40 @@ function Styles.new(opt)
                 local i = var_index(mesh, j, key, n)
                 return i and try(function() return mesh:call("getMaterialFloat4", j, i) end)
             end
+            local path = master(mesh, j)
+            local supported = Styles.shape_kind(path)
+            if tx.preview and needs_shape(s) and not supported then return false end
+            row.resource = opt.resource and opt.resource(mesh)
+            if supported then
+                local flag = available("Dissolve_Flag")
+                if not flag or not available("Dissolve_EdgeColor") then return false end
+                row.flag_base = { flag.x, flag.y, flag.z, flag.w }
+                row.flag_index = var_index(mesh, j, key, "Dissolve_Flag")
+                row.glow = GLOW[s.glow]
+                if tx.preview then
+                    row.y = s.show == "light" and 2 + s.fill or s.show == "inverse" and 1 or 0
+                    if s.mode == "original" and flag.x == 0 and needs_shape(s) then
+                        row.mode, row.uv2 = 1, flag.z == 1
+                    end
+                end
+                want.Dissolve_EdgeColor = want.Dissolve_EdgeColor or {}
+                want.Dissolve_EdgeColor[4] = tx.preview and s.band or 0
+            end
             if s.mode ~= "original" and available("Dissolve_Flag") then
                 row.uv2 = s.uv2
                 if s.mode == "map" then
                     row.mode = 1
-                elseif available("Dissolve_Limb") and available("Dissolve_Misc") and var_index(mesh, j, key, "LIL_ShadowStrength") then
+                elseif available("Dissolve_Limb") and available("Dissolve_Misc") and (supported or var_index(mesh, j, key, "LIL_ShadowStrength")) then
                     if s.mode == "uv" then
                         row.mode = 2
                         want.Dissolve_Limb = { s.u0, s.v0, s.u1, s.v1 }
-                    elseif s.mode == "world" then
+                    elseif s.mode == "world" or (supported and SPATIAL[s.mode]) then
                         tx.line = tx.line or world_line(tx, mesh)
                         local line = tx.line
-                        row.object_space = is_object_space(mesh, j)
+                        row.object_space = basename(path) == "re4_liltoon2_dissolve_objecttest.mmtr"
                         if line and row.object_space then line = object_line(line, mesh) end
                         if line then
-                            row.mode = 3
+                            row.mode = SPATIAL[s.mode] or 3
                             want.Dissolve_Limb = line
                             local misc = want.Dissolve_Misc or {}
                             misc[1], misc[2] = line.yaw, line.pitch
@@ -536,6 +620,7 @@ function Styles.new(opt)
                     end
                 end
             end
+            if tx.preview and SPATIAL[s.mode] and not row.mode then return false end
             if style.noise then
                 local h = holder(style.noise)
                 local slot = noise_slot(mesh, j, key)
@@ -590,11 +675,25 @@ function Styles.new(opt)
         end,
     }
 
+    function api.palette_base(mesh, j, param)
+        local row = active[tostring(mesh) .. "_" .. tostring(j)]
+        if not row or (row.resource and row.resource ~= opt.resource(mesh)) then return end
+        local orig = param == "Dissolve_Flag" and row.flag_base or (row.params[param] and row.params[param].orig)
+        if orig then return {orig[1], orig[2], orig[3], orig[4]} end
+    end
+
     -- 调色盘在溶解期间改了样式也在改的参数:记成新的原值(结束时还原成它),样式的值重新写上
     function api.on_param_write(mesh, j, param, value)
         local row = active[tostring(mesh) .. "_" .. tostring(j)]
-        local p = row and row.params[param]
-        if not p or type(value) ~= "table" then return end
+        if not row or type(value) ~= "table" or (row.resource and row.resource ~= opt.resource(mesh)) then return end
+        if param == "Dissolve_Flag" and row.flag_base then
+            row.flag_base = { value[1], value[2], value[3], value[4] }
+            local x, z, w, y = api.flag(mesh, j, value[1], value[3], value[4])
+            mesh:call("setMaterialFloat4", j, row.flag_index, opt.vec4(x, y, z, w))
+            return
+        end
+        local p = row.params[param]
+        if not p then return end
         p.orig = { value[1] or p.orig[1], value[2] or p.orig[2], value[3] or p.orig[3], value[4] or p.orig[4] }
         write_param(row, param)
     end

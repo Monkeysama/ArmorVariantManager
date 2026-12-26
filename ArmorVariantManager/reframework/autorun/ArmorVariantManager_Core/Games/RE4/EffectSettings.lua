@@ -8,7 +8,30 @@ function Effects.load(g, saved)
     local e = tbl(saved)
     e.dissolve, e.damage = tbl(e.dissolve), tbl(e.damage)
     e.values, e.presets = tbl(e.values), tbl(e.presets)
+    e.lights = tbl(e.lights)
     g.effects = e
+end
+
+-- 常驻光带只引用预设，启用状态和材质范围各自跟随角色。
+function Effects.light(g, id, name, registry)
+    if not g.effects or not id or type(name) ~= "string" then return false end
+    if name == "" then g.effects.lights[id] = nil; return true end
+    local item = g.dissolve_presets.items[name]
+    if not item or item.scan.show ~= "light" then return false end
+    if item.motion.mode == "action" then
+        local def = registry.get(item.motion.action)
+        if not def or def.kind ~= "bool" or def.legacy then return false end
+    end
+    g.effects.lights[id] = name
+    return true
+end
+
+function Effects.update_lights(g, old, new)
+    for id, name in pairs(g.effects and g.effects.lights or {}) do
+        if name == old and new then name = new end
+        local item = g.dissolve_presets.items[name]
+        g.effects.lights[id] = item and item.scan.show == "light" and name or nil
+    end
 end
 
 function Effects.scope(g, page, id)
@@ -103,6 +126,7 @@ function Effects.view(g, id, language)
     if not e then return end
     local out = { dissolve = keys(Effects.scope(g,"dissolve",id)) }
     if g.hit_record_enabled == nil then return out end
+    out.light = e.lights and e.lights[id] or ""
     out.damage, out.fields, out.presets = keys(Effects.scope(g,"damage",id)), {}, keys(e.presets)
     local saved = e.selected and e.presets[e.selected]
     if type(saved) == "table" then
