@@ -17,8 +17,12 @@ local function mesh(names)
         error(method)
     end }
 end
+local serial = 0
 local function node(name, children, component)
     local go = { name = name, mesh = component, children = children or {} }
+    serial = serial + 1
+    go.address = serial
+    function go:get_address() return self.address end
     go.transform = { go = go }
     function go.transform:call(method)
         if method == "get_Child" then return go.children[1] and go.children[1].transform end
@@ -50,6 +54,10 @@ local character = node("Pl000_00", { node("ch00_000_0002"), node("ch03_001_0003"
 assert(equipment.body_id(character) == body.name)
 local id, objects = equipment.weapon_id(character)
 assert(id == "it0100_0001" and #objects == 2 and objects[1] == weapon and objects[2] == shield)
+local alias = node("Pl000_00")
+alias.address = character.address
+assert(equipment.body_id(alias) == body.name and equipment.weapon_id(alias) == id,
+    "Separate wrappers of one native object share equipment lookups")
 character.parts = { [1] = node("custom_body") }
 assert(equipment.body_id(character) == body.name, "Existing TTL remains in effect")
 now = 2; assert(equipment.body_id(character) == "custom_body")

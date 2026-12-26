@@ -64,7 +64,9 @@ env.require = function(name)
     return require(name)
 end
 local objects = assert(loadfile(root .. "SceneObject.lua", "t", env))().new()
+local serial = 0
 local function actor(name, body_id)
+    serial = serial + 2
     local char = { body_id = body_id, setup = true }
     function char:call(method)
         assert(method=="get_IsSetUp")
@@ -72,6 +74,9 @@ local function actor(name, body_id)
     end
     local go = { name = name, draw = true }
     char.go = go
+    char.address, go.address = serial, serial+1
+    function char:get_address() return self.address end
+    function go:get_address() return self.address end
     function go:call(method)
         if method == "get_Name" then return self.name end
         if method == "get_Draw" then return self.draw end
@@ -127,7 +132,7 @@ assert(actors.local_player() == local_char)
 remote.go.draw = false
 found = members(actors.all())
 assert(not found[preview] and not found[remote], "Hidden game actors must not receive overrides")
-assert(actors.cached()[tostring(preview.go)] == nil)
+assert(actors.cached()[preview.go:get_address()] == nil)
 now = now + 11
 assert(not members(actors.all())[cached], "Expired scanner result removed")
 players, master = {}, nil
@@ -142,7 +147,7 @@ assert(not actors.shape_player(), "UI grace must not renew an external channel")
 
 -- 非名册的当前展示演员无需形态键专用名称表，宽限期、名册玩家和隐藏模型不能代替它。
 local menu = actor("UnlistedPreview", "ch03_003_0012")
-actors.cached()[tostring(menu.go)] = {char=menu,last_seen=now}
+actors.cached()[menu.go:get_address()] = {char=menu,last_seen=now}
 assert(actors.local_player()==menu)
 target, editor = actors.shape_player()
 assert(target==menu and editor and not actors.can_transform(menu))
@@ -271,6 +276,48 @@ local previous_reads, old_expansions = element_reads, expansions
 scene_id = scene_id + 1
 assert(not actors.tick() and previous_reads == element_reads and expansions == old_expansions, "Never read an old scene array")
 assert(not actors.guard:update() and next(actors.cached()) == nil)
+
+-- 同一原生模型可有多个 Lua 包装。标题人偶由展示、按名和全量扫描反复报告。
+players, master, characters, transforms = {}, nil, {}, {}
+local title = actor("Pl000_00", "ch03_001_0002")
+local function wrapper(original)
+    local copy = actor(original.go.name, original.body_id)
+    copy.address, copy.go.address = original.address, original.go.address
+    return copy
+end
+for i = 1, 86 do
+    local copy = wrapper(title)
+    actors.notice_model(copy.go, copy)
+end
+local title_list = actors.all()
+assert(#title_list == 1, "Duplicate title actors: " .. #title_list)
+local first = next(actors.cached())
+assert(first == title.go.address and not next(actors.cached(), first))
+local save = actor("SaveSelect_HunterXX", "custom_save")
+local card = actor("GuildCard_HunterXY", "custom_card")
+local lobby = actor("Lobby_HunterXX", "custom_lobby")
+for _, model in ipairs({save, card, lobby, preview}) do
+    model.go.draw = true
+    actors.notice_model(model.go, model)
+end
+assert(#actors.all() == 5 and actors.local_player() == preview and actors.shape_player() == preview)
+local same_name = actor(title.go.name, title.body_id)
+local live = wrapper(title)
+players, master = {player(live), player(same_name)}, player(wrapper(live))
+local list = actors.all()
+assert(#list == 6 and list[1] == live and list[2] == same_name)
+assert(actors.can_transform(wrapper(live)) and not actors.can_transform(save))
+players = {player(wrapper(live))}
+assert(#actors.all() == 6 and not actors.can_transform(same_name))
+actors.guard:begin_transition(false)
+assert(actors.guard:update() and next(actors.cached()) == nil)
+actors.guard:mark_load_end(false)
+assert(not actors.guard:update())
+players, master = {}, nil
+local rebuilt = wrapper(title)
+actors.notice_model(rebuilt.go, rebuilt)
+assert(actors.all()[1] == rebuilt, "Reused address must not retain the previous scene")
+print("PASS: title wrappers, independent menu models, roster and address reuse")
 
 local dead = actor("Pl003_00", "ch03_dead")
 dead.destroyed = true

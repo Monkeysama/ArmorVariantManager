@@ -53,14 +53,9 @@ function Equipment.new(safe_get_game_object, global_config, preview_character_na
         if not character then return nil, nil end
         if not sdk.is_managed_object(character) then return nil, nil end
 
-        local cache_key = nil
-        local game_obj_status_cache, game_obj_cache = (function() local go = safe_get_game_object(character, "weapon_id_hierarchy") if not go then return false end return true, go end)()
-        if game_obj_status_cache and game_obj_cache then
-            cache_key = tostring(game_obj_cache)
-        else
-            cache_key = tostring(character)
-        end
-
+        local owner = safe_get_game_object(character, "weapon_id_hierarchy")
+        if not owner then return nil, nil end
+        local cache_key = owner:get_address()
         local cached = weapon_id_cache[cache_key]
         local current_time = os.clock()
         local ttl = global_config.body_id_ttl or 1.0
@@ -72,12 +67,8 @@ function Equipment.new(safe_get_game_object, global_config, preview_character_na
         end
 
         local results = {}
-        if game_obj_status_cache and game_obj_cache then
-            local transform = game_obj_cache:call("get_Transform")
-            if transform then
-                find_weapons_in_hierarchy(transform, 0, results)
-            end
-        end
+        local transform = owner:call("get_Transform")
+        if transform then find_weapons_in_hierarchy(transform, 0, results) end
 
         if #results > 0 then
             -- 在收集的结果中，优先过滤出那些父节点不是直接匹配回退机制的（或者更简单，因为我们已经截断了 Reserve 的遍历，所以这里面的就是当前激活的武器部件）
@@ -104,7 +95,7 @@ function Equipment.new(safe_get_game_object, global_config, preview_character_na
         local cache_key = nil
         local game_obj_cache = validated_object or safe_get_game_object(character, "body_id_cache_key")
         if game_obj_cache then
-            cache_key = tostring(game_obj_cache)
+            cache_key = game_obj_cache:get_address()
         else
             -- GameObject 已销毁说明这个角色包装对象已随场景失效：
             -- 直接返回 nil 让调用方跳过该角色，避免每帧继续对它做无效访问。
@@ -216,8 +207,10 @@ function Equipment.new(safe_get_game_object, global_config, preview_character_na
         end,
         prune = function(now)
             local ttl = global_config.body_id_ttl or 1.0
-            for key, value in pairs(body_id_cache) do
-                if now - value.last_check > ttl * 2 then body_id_cache[key] = nil end
+            for _, cache in ipairs({body_id_cache, weapon_id_cache}) do
+                for key, value in pairs(cache) do
+                    if now - value.last_check > ttl * 2 then cache[key] = nil end
+                end
             end
         end,
     }

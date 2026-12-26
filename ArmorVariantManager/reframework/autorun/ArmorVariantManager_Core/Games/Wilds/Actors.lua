@@ -44,9 +44,9 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
     -- 角色扫描与缓存
     -- =============================================================================
     -- 派生自游戏对象的缓存必须先声明，后面的清理函数才能访问同一份局部表。
-    -- 辅助函数：获取场景中所有有效的玩家角色
-    -- 引入缓存机制以防止列表闪烁 (仅用于主菜单)
-    local character_cache = {} -- Key: GameObject Address, Value: { char: userdata, last_seen: number }
+    -- REFramework 对同一 GameObject 可能返回不同的 Lua 包装。展示人偶、场景扫描和
+    -- 玩家名册按当前场景的原生对象地址合并；战斗资格仍按角色组件区分。
+    local character_cache = {}
     local CACHE_TTL_BUFFER = 10.0 -- 缓存过期时间的缓冲值 (秒)，设置较大值以防止列表闪烁
     -- 场景纪元：用 via.Scene 原生指针的变化判定"换场景"。
     -- 旧场景销毁后原生对象立即失效，但上面的缓存 TTL 仍会让这些引用多存活十多秒，
@@ -117,7 +117,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         -- 安全获取 GameObject 的地址作为唯一标识
         local game_obj = safe_get_game_object(char, "update_cache_entry")
         if not game_obj then return end
-        local key = tostring(game_obj)
+        local key = game_obj:get_address()
         -- 过滤掉不绘制的对象 (隐藏对象)
         local draw_status, is_draw = pcall(function() return game_obj:call("get_Draw") end)
         if not draw_status or is_draw == false then return end
@@ -152,7 +152,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
 
     -- 复用展示人偶和时间轴已解析出的骨架，仍按原来的名称、可见性和装备条件筛选。
     local function notice_model(object, transform)
-        if runtime_guard.suspended or not object or character_cache[tostring(object)] then return end
+        if runtime_guard.suspended or not object or character_cache[object:get_address()] then return end
         local name = method_cache.GameObject_get_Name:call(object)
         if not preview_character_names[name] and not (name and name:match("^Pl")) then return end
         if cache_actor(object, transform) then scanner.urgent = true end
@@ -325,7 +325,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
             local char = player and player:call("get_Character")
             if not char or not sdk.is_managed_object(char) then return end
             -- 主猎人也可能出现在实例列表里，同一轮只验证一次。
-            local id = tostring(char)
+            local id = char:get_address()
             if transform_player_characters[id] then return end
             if not previous[id] then scanner.urgent = true end
             transform_player_characters[id] = char
@@ -333,7 +333,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
             if not object then return end
             local ok, draw = pcall(object.call, object, "get_Draw")
             if ok and draw == false then return end
-            local key = tostring(object)
+            local key = object:get_address()
             -- 名册中的玩家允许使用自定义 PFB 名，不受扫描器的 ch03 条件限制。
             if not seen_objs[key] and get_character_body_id(char, object) then
                 chars[#chars + 1] = char
@@ -372,7 +372,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
                 and safe_get_game_object(data.char, "character_cache_validate") or nil
             if fresh and seen_objs[key] then
                 is_valid = true
-            elseif game_obj then
+            elseif game_obj and game_obj:get_address() == key then
                 -- 检查角色是否被游戏原生隐藏
                 local draw_status, is_draw = pcall(function() return game_obj:call("get_Draw") end)
                 is_valid = draw_status and is_draw ~= false
@@ -418,7 +418,11 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
             local master_player = player_manager:call("getMasterPlayer")
             if master_player then
                 char = master_player:call("get_Character")
-                if char and sdk.is_managed_object(char) then transform_player_characters[tostring(char)] = char end
+                if char and sdk.is_managed_object(char) then
+                    local id = char:get_address()
+                    char = transform_player_characters[id] or char
+                    transform_player_characters[id] = char
+                end
             end
         end
         -- 已有正式猎人时仍检查其生命周期，不在重建中借用别的角色。
@@ -445,7 +449,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         end
         -- 菜单和过场沿用工作区当前可见对象。不要把名册里的其他玩家或宽限期对象当成预览。
         if for_shapes then
-            if char and not transform_player_characters[tostring(char)] then return char, true end
+            if char and not transform_player_characters[char:get_address()] then return char, true end
             return nil
         end
         -- 3. 更新或应用宽限期逻辑
@@ -484,7 +488,7 @@ function Actors.new(global_config, scene_object, equipment, meshes, on_reset)
         cached = function() return character_cache end,
         can_transform = function(character)
             return not runtime_guard.suspended and character ~= nil
-                and transform_player_characters[tostring(character)] ~= nil
+                and transform_player_characters[character:get_address()] ~= nil
         end,
     }
 end

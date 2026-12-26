@@ -84,8 +84,12 @@ end
 local reset_start = assert(main_source:find("local function reset_actor_context()", 1, true))
 local reset_end = assert(main_source:find("\nlocal runtime, application", reset_start, true))
 env.on_reset = assert(load(main_source:sub(reset_start, reset_end - 1) .. "\nreturn reset_actor_context", "actual-reset", "t", env))()
+local serial = 0
 local function object(fields)
     fields = fields or {}
+    serial = serial + 1
+    fields.address = serial
+    function fields:get_address() return self.address end
     fields.call = function(self, name)
         if name == "get_Draw" then return true end
         if name == "get_Name" then
@@ -111,7 +115,7 @@ env.actor_runtime:get("old-scene-actor", "armor", "armor", runtime_config).overr
 batch({ object({ dead = true }), object({ bad_name = true }), object({ bad_component = true }),
     object({ valid = false }), object({ bad_cache = true }), good })
 assert(tick() and not env.runtime_guard.suspended)
-assert(env.character_cache == preserved and env.character_cache[tostring(good)])
+assert(env.character_cache == preserved and env.character_cache[good:get_address()])
 assert(context_resets == 0 and env.scanner.state == "IDLE", "Local faults must not reset UI or discard valid players")
 local dead = {}; for i = 1, 200 do dead[i] = object({ dead = true }) end
 local reads = transform_reads
@@ -126,7 +130,7 @@ local valid_character = object()
 scene.call = function() return { get_elements = function() return { object({ bad_cache = true }), valid_character } end } end
 env.method_cache.Scene_findComponents = nil
 now = now + 1; assert(tick())
-assert(env.character_cache[tostring(valid_character)], "Dead app.Character must not prevent later valid entries")
+assert(env.character_cache[valid_character:get_address()], "Dead app.Character must not prevent later valid entries")
 -- REFramework 的 get_elements() 允许按下标读取时才抛出原生包装异常。
 local function stale_first(valid)
     return setmetatable({ [2] = valid }, {
@@ -138,9 +142,9 @@ local live_app, live_preview = object(), object({ name = "SaveSelect_HunterXX" }
 env.preview_character_names[live_preview.name] = true
 scene.call = function() return { get_elements = function() return stale_first(live_app) end } end
 now = now + 1; assert(tick())
-assert(env.character_cache[tostring(live_app)], "A failed character lookup must not discard its siblings")
+assert(env.character_cache[live_app:get_address()], "A failed character lookup must not discard its siblings")
 batch(stale_first(live_preview)); assert(tick())
-assert(env.character_cache[tostring(live_preview)], "A stale transform index must not hide the next preview")
+assert(env.character_cache[live_preview:get_address()], "A stale transform index must not hide the next preview")
 assert(context_resets == 0 and not env.runtime_guard.suspended)
 batch({ good }); local old_reads = transform_reads
 scene_key = "scene-b"
