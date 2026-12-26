@@ -166,7 +166,7 @@ function ctrl:call(name,kind,pos,dir,layer,angle,direct)
         return
     end
     assert(name == paint, name)
-    assert(kind==1 and layer==31 and angle==0 and direct)
+    assert(kind==1 and layer==31 and angle==0 and direct==false, "test stamp must reach inner layers")
     -- Lua 发出的测试也可能经过 hook，倍率只能用一次。
     hooks[paint].pre({[2]=1234,[3]=kind,[6]=layer})
     assert(self.size.x==0.09*cfg.hit_record_size and self.size.y==0.14*cfg.hit_record_size)

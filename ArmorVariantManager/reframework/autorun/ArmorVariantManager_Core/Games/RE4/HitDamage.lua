@@ -281,7 +281,8 @@ function Damage.new(utils, settings, report, scan_material)
         testing = address
         local ok, err = pcall(function()
             set_size(controller, "StampObbSize", Vector3f.new(0.09*scale, 0.14*scale, 0.09*scale))
-            controller:call(PAINT, SCAR, pos, dir, 31, 0.0, true)
+            -- 允许印记穿过外层，内层衣物也能参与破洞测试。
+            controller:call(PAINT, SCAR, pos, dir, 31, 0.0, false)
         end)
         testing = nil
         controller:set_field("StampObbSize", old)
