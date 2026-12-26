@@ -35,7 +35,7 @@ Styles.LIST = {
 
 -- 光边覆盖(全局一套,「溶解」页):每项 on = 是否覆盖,value = 覆盖值;关着就沿用材质自己的值。
 -- 存在全局设置 dissolve_edge[key] = { on, value }。var / comp = 写到哪个变量的哪个分量(1..4)。
--- ShapeTest 的光边样式由 scan.glow 控制，随 Flag 统一写入。
+-- 支持空间形状的模板中，光边样式由 scan.glow 控制，随 Flag 统一写入。
 Styles.EDGE = {
     { key = "color", var = "Dissolve_EdgeColor", kind = "color", default = { 1, 0.38, 0.06 } },
     { key = "width", var = "Dissolve_Edge", comp = 1, min = 0, max = 1, default = 0.25 },
@@ -155,6 +155,9 @@ local function basename(path)
     return type(path) == "string" and path:lower():gsub("\\", "/"):gsub("%.mmtr%.%d+$", ".mmtr"):match("([^/]+)$")
 end
 local SHAPE_MASTERS = {
+    ["re4_liltoon2_dissolve.mmtr"] = "opaque",
+    ["re4_liltoon2_dissolve_hit.mmtr"] = "opaque",
+    ["re4_liltoon2_transparentdepth_dissolve.mmtr"] = "forward",
     ["re4_liltoon2_dissolve_shapetest.mmtr"] = "opaque",
     ["re4_liltoon2_dissolve_hitshapetest.mmtr"] = "opaque",
     ["re4_liltoon2_transparentdepth_dissolve_shapetest.mmtr"] = "forward",
@@ -523,7 +526,7 @@ function Styles.new(opt)
         -- 方向模式不依赖噪声槽的枚举能力。
         supports = function(mesh, j, hint)
             local name, lib = resolve(hint)
-            -- 即使选择「沿用材质」，有带宽的 ShapeTest 换装也必须临时清零。
+            -- 即使选择「沿用材质」，换装时也要临时清零材质自带的带宽。
             if Styles.shape_kind(master(mesh, j)) then
                 local i = var_index(mesh, j, mat_key(mesh, j), "Dissolve_EdgeColor")
                 local c = i and mesh:call("getMaterialFloat4", j, i)

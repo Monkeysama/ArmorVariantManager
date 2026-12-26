@@ -1,4 +1,4 @@
--- 同一张网格上混用两版不透明、前向、旧版和原生标量。按真实入口测试预览和过渡交接。
+-- 同一张网格上混用正式版不透明、受击、前向、旧版和原生标量。按真实入口测试预览和过渡交接。
 local autorun = arg[1] or "ArmorVariantManager/reframework/autorun"
 package.path = autorun .. "/?.lua;" .. package.path
 local now = 0
@@ -35,13 +35,17 @@ Effects.update_lights(g)
 assert(Effects.view(g,"Leon","zh").light=="")
 local names = {[0]="Coat","Glass","Old","Trim","Merged"}
 local paths = {
-    Coat="fx/RE4_lilToon2_Dissolve_ShapeTest.mmtr.221007879",
-    Glass="fx\\RE4_lilToon2_TransparentDepth_Dissolve_ShapeTest.mmtr",
+    Coat="fx/RE4_lilToon2_Dissolve.mmtr.221007879",
+    Glass="fx\\RE4_lilToon2_TransparentDepth_Dissolve.mmtr",
     Old="fx/RE4_lilToon2_Dissolve_HitTest2.mmtr",
-    Merged="fx/RE4_lilToon2_Dissolve_HitShapeTest.mmtr",
+    Merged="fx/RE4_lilToon2_Dissolve_Hit.mmtr",
 }
 assert(Styles.shape_kind(paths.Coat)=="opaque" and Styles.shape_kind(paths.Glass)=="forward")
 assert(Styles.shape_kind(paths.Merged)=="opaque" and not Styles.shape_kind(paths.Old))
+assert(Styles.shape_kind("RE4_lilToon2_Dissolve_ShapeTest.mmtr")=="opaque")
+assert(Styles.shape_kind("RE4_lilToon2_Dissolve_HitShapeTest.mmtr")=="opaque")
+assert(Styles.shape_kind("RE4_lilToon2_TransparentDepth_Dissolve_ShapeTest.mmtr")=="forward")
+assert(not Styles.shape_kind("RE4_lilToon2_TransparentDepth_AnimDissolve.mmtr"))
 assert(not Styles.shape_kind("other_RE4_lilToon2_Dissolve_ShapeTest.mmtr") and not Styles.shape_kind(false))
 local vars = {[0]="Dissolve_Rate","Dissolve_Flag","Dissolve_EdgeColor","Dissolve_Limb","Dissolve_Misc","LIL_ShadowStrength","Dissolve_Edge"}
 local values, seen, writes = {}, {}, {}
