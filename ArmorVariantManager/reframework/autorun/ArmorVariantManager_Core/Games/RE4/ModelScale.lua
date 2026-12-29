@@ -72,6 +72,73 @@ function Scale.new(utils, events, on_error)
         end
     end
 
+    -- RE4 的身体、头发和护甲各有自己的 Chain。关闭动态缩放时，关节会移动，
+    -- 但碰撞半径仍为原尺寸。只借用组件开关，碰撞形状和半径由引擎自行求值。
+    local chain_type, owned = nil, {}
+
+    local function chain_of(tr)
+        if not sdk.is_managed_object(tr) then return end
+        local go = tr:call("get_GameObject")
+        if go and go:call("get_Valid") then return go:call("getComponent(System.Type)", chain_type) end
+    end
+
+    local function enable_chain(tr)
+        local chain = chain_of(tr)
+        if not chain then return end
+        local id = chain:get_address()
+        if owned[id] then return owned[id] end
+        if not chain:call("get_Setuped") then return nil, true end
+        if chain:call("get_EnabledDynamicScaling") ~= false then return end
+        chain:call("set_EnabledDynamicScaling", true)
+        local state = { tr = tr, chain = chain }
+        owned[id] = state
+        return state
+    end
+
+    local function keep_chains(entry)
+        if not sdk.typeof then return end
+        -- 绑定时查找，低频补查换装后晚创建的组件。连续渲染和共享骨架不重复写开关。
+        if not entry.chains or entry.check_in <= 0 then
+            entry.chains, entry.check_in, entry.chain_error = {}, 60, nil
+            chain_type = chain_type or sdk.typeof("via.motion.Chain")
+            if not chain_type then return end
+            for _, tr in ipairs(entry.transforms) do
+                local ok, state, loading = pcall(enable_chain, tr)
+                if not ok then
+                    entry.chain_error = tostring(state)
+                    report(state)
+                elseif loading then
+                    entry.check_in = 4
+                elseif state then
+                    entry.chains[#entry.chains + 1] = state
+                end
+            end
+        end
+        entry.check_in = entry.check_in - 1
+        for _, state in ipairs(entry.chains) do state.used = true end
+    end
+
+    local function release_chain(state)
+        if not sdk.is_managed_object(state.chain) then return end
+        local current = chain_of(state.tr)
+        if current and current:get_address() == state.chain:get_address()
+            and current:call("get_EnabledDynamicScaling") == true then
+            current:call("set_EnabledDynamicScaling", false)
+        end
+    end
+
+    local function release_unused(reset)
+        for id, state in pairs(owned) do
+            if reset or not state.used then
+                owned[id] = nil
+                local ok, err = pcall(release_chain, state)
+                if not ok then report(err) end
+            else
+                state.used = nil
+            end
+        end
+    end
+
     local camera = CameraScale.new(utils, report)
 
     function api.refresh() catalog, bindings = nil, {} end
@@ -106,13 +173,13 @@ function Scale.new(utils, events, on_error)
                 local j = lookup(tr, name)
                 if j then
                     local id = j:get_address()
-                    if applied[id] then return end
+                    if applied[id] then return true end
                     local v = assert(j:call("get_LocalScale"), "Missing LocalScale: " .. name)
                     local base = Vector3f.new(v.x, v.y, v.z)
                     local result = Vector3f.new(v.x * mul.x, v.y * mul.y, v.z * mul.z)
                     j:call("set_LocalScale", result)
                     applied[id] = { address = id, tr = tr, name = name, base = base, written = result }
-                    return
+                    return true
                 end
             end
         end
@@ -124,11 +191,20 @@ function Scale.new(utils, events, on_error)
         if next(applied) then restore_all() end
         for _, entry in pairs(wanted) do
             entry.error = nil
+            local scaled = false
             for name, mul in pairs(entry.values) do
-                local ok, err = pcall(write, entry, name, mul)
-                if not ok then entry.error = tostring(err); report(err) end
+                local ok, result = pcall(write, entry, name, mul)
+                if not ok then entry.error = tostring(result); report(result)
+                elseif result then scaled = true end
+            end
+            if scaled then
+                local ok, err = pcall(keep_chains, entry)
+                if not ok then entry.chain_error = tostring(err); report(err) end
+            else
+                entry.chains, entry.chain_error = nil, nil
             end
         end
+        release_unused(false)
     end
 
     function api.begin_frame()
@@ -161,13 +237,14 @@ function Scale.new(utils, events, on_error)
 
     function api.status(source)
         local entry = wanted[utils.get_mesh_identity(source)]
-        return (entry and entry.error) or camera.status()
+        return (entry and (entry.error or entry.chain_error)) or camera.status()
     end
 
     events.on_script_reset(function()
         stopped = true
         camera.clear()
         restore_all()
+        release_unused(true)
         wanted, bindings, catalog, preview = {}, {}, nil, nil
     end)
     return api
