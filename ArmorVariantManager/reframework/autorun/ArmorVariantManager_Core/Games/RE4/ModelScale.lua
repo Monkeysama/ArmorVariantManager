@@ -1,6 +1,7 @@
 -- RE4 模型缩放。主骨架优先，头发、衣物等同步部件只补主骨架上没有的骨骼。
 -- 在 PrepareRendering 末尾像 EMV 的姿态编辑器一样写局部缩放。这里保存的是倍率，
 -- 每次乘动画的原值；只写选中的骨骼，子级由引擎继承。
+local CameraScale = require("ArmorVariantManager_Core.Games.RE4.CameraScale")
 local Scale = {}
 
 local function transforms(utils, source)
@@ -71,6 +72,8 @@ function Scale.new(utils, events, on_error)
         end
     end
 
+    local camera = CameraScale.new(utils, report)
+
     function api.refresh() catalog, bindings = nil, {} end
 
     function api.catalog(source)
@@ -83,8 +86,8 @@ function Scale.new(utils, events, on_error)
     end
 
     -- 拖动的临时值不会写进角色存档。界面意外中断时自动过期。
-    function api.preview(cfg, values)
-        preview = cfg and { cfg = cfg, values = values, until_t = os.clock() + 2 } or nil
+    function api.preview(cfg, values, settings)
+        preview = cfg and { cfg = cfg, values = values, camera = settings, until_t = os.clock() + 2 } or nil
     end
 
     function api.previewing(cfg) return preview and preview.cfg == cfg end
@@ -129,6 +132,7 @@ function Scale.new(utils, events, on_error)
     end
 
     function api.begin_frame()
+        camera.clear()
         if not installed and not preview then return end
         if preview and os.clock() > preview.until_t then preview = nil end
         for key in pairs(bindings) do
@@ -137,9 +141,10 @@ function Scale.new(utils, events, on_error)
         for key in pairs(wanted) do wanted[key] = nil end
     end
 
-    function api.track(source, cfg, key)
-        local values = cfg.model_scale
-        if preview and preview.cfg == cfg then values = preview.values end
+    function api.track(source, cfg, key, player)
+        local values, settings = cfg.model_scale, cfg.model_camera
+        if preview and preview.cfg == cfg then values, settings = preview.values, preview.camera end
+        if player then camera.track(player, values and values.root, settings) end
         if not values or not next(values) then return end
         if not installed then
             events.on_pre_application_entry("UpdateMotion", restore_all)
@@ -156,11 +161,12 @@ function Scale.new(utils, events, on_error)
 
     function api.status(source)
         local entry = wanted[utils.get_mesh_identity(source)]
-        return entry and entry.error
+        return (entry and entry.error) or camera.status()
     end
 
     events.on_script_reset(function()
         stopped = true
+        camera.clear()
         restore_all()
         wanted, bindings, catalog, preview = {}, {}, nil, nil
     end)

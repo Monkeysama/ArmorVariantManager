@@ -171,8 +171,20 @@ local function run(scenario)
         end
         return out
     end}
+    _G.thread = { get_id = function() return 1 end, get_hook_storage = function() return {} end }
     _G.sdk = {
+        float_to_ptr = function(v) return v end, to_float = function(v) return v end,
+        get_native_field = function() end, set_native_field = function() end,
         find_type_definition = function(name)
+            if name == "via.hid.Mouse" then return nil end  -- 鼠标拦截单独由 re4_input_guard 覆盖
+            if name == "chainsaw.CameraDefine.PlayerCameraState" then
+                return {get_field = function(_, key)
+                    return {get_data = function() return ({Normal = 0, Hold = 6})[key] end}
+                end}
+            end
+            if name == "chainsaw.PlayerCameraController" or name == "chainsaw.CameraInterpolationParam" then
+                return {get_method = function(_, m) return m end}
+            end
             if name == "chainsaw.CharacterKindID" then return {get_fields = function() return {kind_field} end} end
             -- 快捷键的按键钩子:第一次有绑定时才装(面板测试中途会绑上)
             if name == "share.hid.Device" then return {get_method = function(_, m) return m end} end
@@ -308,6 +320,11 @@ do
     local s = edit({kind = "scale-view", character = "Leon", open = true})
     plain(s.modelScale, "scale")
     assert(s.modelScale.names[1] == "root")
+    assert(s.modelScale.camera.follow and s.modelScale.cameraRanges.distance.default == 1)
+    local camera = {kind = "scale-set", character = "Leon", camera = {field = "height", value = 12}, live = true}
+    assert(edit(camera).live and not f[CONFIG_PATH].model_camera)
+    camera.live = nil
+    assert(edit(camera).modelScale.camera.height == 12 and f[CONFIG_PATH].model_camera.height == 12)
     local cmd = {kind = "scale-set", character = "Ada", bone = "root", value = {x=1.1, y=1.5, z=1.3}, live = true}
     assert(not pcall(edit, cmd))
     cmd.character = "Leon"
@@ -321,13 +338,20 @@ do
     S.equal(scale, {x=1,y=2,z=1})
     assert(not pcall(edit, cmd))
     edit({kind = "setting", id = "new_features", value = true})
+    assert(edit({kind = "scale-view", character = "Leon", open = true}).modelScale.camera.height == 12)
     local dump = json.dump_file
     json.dump_file = function() return false end
     assert(not pcall(edit, {kind = "scale-set", character = "Leon", resetAll = true}))
+    camera.camera.value = 24
+    assert(not pcall(edit, camera))
+    assert(methods["monkeysama.avm.snapshot"]().modelScale.camera.height == 12)
     assert(methods["monkeysama.avm.snapshot"]().modelScale.values.root.y == 1.5)
     json.dump_file = dump
     edit({kind = "scale-set", character = "Leon", resetAll = true})
     assert(not f[CONFIG_PATH].model_scale)
+    assert(f[CONFIG_PATH].model_camera.height == 12)
+    camera.camera = {reset=true}
+    assert(edit(camera).modelScale.camera.height == 0 and not f[CONFIG_PATH].model_camera)
 end
 
 local handlers, tick

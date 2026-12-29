@@ -168,7 +168,12 @@ export type Re4Game = 'RE4' | 'RE9' | 'Onimusha';
 // 游戏不支持的功能为 false;缺省(RE4)即全部可用
 export interface Re4Supports { height?: boolean; weaponHide?: boolean; mouseGuard?: boolean; mdfReplace?: boolean }
 export interface Re4ScaleVector { x: number; y: number; z: number }
+export interface Re4CameraSettings { follow: boolean; distance: number; height: number; shoulder: number; fov: number }
+export type Re4CameraAxis = Exclude<keyof Re4CameraSettings, 'follow'>;
+export type Re4CameraEdit = { reset: true } | { field: 'follow'; value: boolean } | { field: Re4CameraAxis; value: number };
 export interface Re4ModelScale {
+  camera?: Re4CameraSettings;
+  cameraRanges?: Record<Re4CameraAxis, { min: number; max: number; step: number; default: number }>;
   values: Record<string, Re4ScaleVector>; min: number; max: number;
   open?: boolean; names?: string[]; depths?: number[]; error?: string;
 }
@@ -204,6 +209,7 @@ export type Re4Action =
   | C & { kind: 'scale-view'; open: boolean }
   | C & { kind: 'scale-set'; bone: string; value: Re4ScaleVector; mirror?: boolean; live?: boolean; resetAll?: false }
   | C & { kind: 'scale-set'; resetAll: true }
+  | C & { kind: 'scale-set'; camera: Re4CameraEdit; live?: boolean }
   | C & { kind: 'dissolve-light'; preset: string }
   | C & { kind: 'effect-scope'; page: 'dissolve' | 'damage'; keys: string[] }
   | HitEdit

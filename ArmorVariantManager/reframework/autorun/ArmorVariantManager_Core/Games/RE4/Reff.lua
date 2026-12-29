@@ -492,6 +492,8 @@ function Reff.new(deps)
             snapshot.modelScale = s
             if scale_view == cur.group.gid and snapshot.settings.newFeatures then
                 s.open = true
+                s.camera = M3.camera_values(config.model_camera)
+                s.cameraRanges = M3.CAMERA_RANGES
                 local ok, list = pcall(deps.model_scale.catalog, source)
                 if ok then
                     s.names, s.depths = list.names, list.depths
@@ -842,20 +844,20 @@ function Reff.new(deps)
         ["scale-set"] = function(p, cfg, cur)
             local scale = deps.model_scale
             if profile.name ~= "RE4" or not scale or p.character ~= cur.group.gid or not deps.features_on() then return false end
-            local known = p.resetAll == true and {} or scale.catalog(cur.target.source).known
-            local draft = { model_scale = cfg.model_scale }
+            local known = (p.resetAll == true or p.camera ~= nil) and {} or scale.catalog(cur.target.source).known
+            local draft = { model_scale = cfg.model_scale, model_camera = cfg.model_camera }
             if not OpsV3.set_model_scale(draft, p, known) then return false end
             if p.live == true then
-                scale.preview(cfg, draft.model_scale)
+                scale.preview(cfg, draft.model_scale, draft.model_camera)
                 return "saved"
             end
             scale.preview(nil)
-            local previous = cfg.model_scale
-            cfg.model_scale = draft.model_scale
+            local previous, camera = cfg.model_scale, cfg.model_camera
+            cfg.model_scale, cfg.model_camera = draft.model_scale, draft.model_camera
             local ok, result, saved = pcall(deps.commit, cur.kind_id, true, false)
             if not ok or saved == false then
-                cfg.model_scale = previous
-                error(not ok and result or (language() == "zh" and "无法保存模型缩放" or "Could not save model scale"))
+                cfg.model_scale, cfg.model_camera = previous, camera
+                error(not ok and result or (language() == "zh" and "无法保存模型缩放或镜头设置" or "Could not save model scale or camera settings"))
             end
             return "saved"
         end,

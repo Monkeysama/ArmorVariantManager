@@ -410,7 +410,24 @@ function OpsV3.set_height(cfg, layer, option, cm)
 end
 
 -- 先构造一份新表，拖动预览也走相同的校验，但不修改磁盘配置。
+local function set_camera(cfg, edit)
+    if type(edit) ~= "table" then return false end
+    local out = {}
+    for key, v in pairs(cfg.model_camera or {}) do out[key] = v end
+    if edit.reset == true then
+        out.follow = nil
+        for key in pairs(M3.CAMERA_RANGES) do out[key] = nil end
+    elseif M3.valid_camera_value(edit.field, edit.value) then
+        out[edit.field] = edit.value
+    else
+        return false
+    end
+    cfg.model_camera = M3.clean_camera(out)
+    return true
+end
+
 function OpsV3.set_model_scale(cfg, p, known)
+    if p.camera ~= nil then return set_camera(cfg, p.camera) end
     if p.resetAll == true then
         cfg.model_scale = nil
         return true

@@ -2,7 +2,7 @@
 import { computed, onDeactivated, ref, shallowRef, watch } from 'vue';
 import Re4Num from './Re4Num.vue';
 import type { Re4Translate } from './i18n';
-import type { Re4LiveWrite, Re4ModelScale, Re4Perform, Re4ScaleVector } from './types';
+import type { Re4CameraAxis, Re4CameraEdit, Re4LiveWrite, Re4ModelScale, Re4Perform, Re4ScaleVector } from './types';
 
 const props = defineProps<{ scale: Re4ModelScale; character: string; disabled: boolean; busy: boolean;
   t: Re4Translate; perform: Re4Perform; liveWrite: Re4LiveWrite }>();
@@ -13,6 +13,11 @@ const search = ref('');
 const linked = ref(true);
 const mirror = ref(false);
 const confirming = ref(false);
+const cameraOpen = ref(false);
+const cameraDraft = shallowRef<{ field: Re4CameraAxis; value: number }>();
+const cameraFields = [
+  ['distance', 'scaleDistance'], ['height', 'scaleHeight'], ['shoulder', 'scaleShoulder'], ['fov', 'scaleFov'],
+] as const;
 const unit = { x: 1, y: 1, z: 1 };
 type Axis = keyof Re4ScaleVector;
 const axes: Axis[] = ['x', 'y', 'z'];
@@ -47,7 +52,11 @@ onDeactivated(() => { if (props.scale.open) void view(false); });
 function action(value: Re4ScaleVector) {
   return { kind: 'scale-set' as const, character: props.character, bone: name.value, value, mirror: paired.value && mirror.value };
 }
-let pending: ReturnType<typeof action> | undefined;
+function cameraAction(camera: Re4CameraEdit) {
+  return { kind: 'scale-set' as const, character: props.character, camera };
+}
+type Edit = ReturnType<typeof action> | ReturnType<typeof cameraAction>;
+let pending: Edit | undefined;
 let flight: Promise<void> | undefined;
 async function send() {
   while (pending) {
@@ -61,11 +70,23 @@ function vector(axis: Axis, v: number) {
 }
 function preview(axis: Axis, e: Event) {
   draft.value = vector(axis, (e.target as HTMLInputElement).valueAsNumber);
-  pending = action(draft.value);
+  queue(action(draft.value));
+}
+function previewCamera(field: Re4CameraAxis, e: Event) {
+  cameraDraft.value = { field, value: (e.target as HTMLInputElement).valueAsNumber };
+  queue(cameraAction(cameraDraft.value));
+}
+function queue(a: Edit) {
+  pending = a;
   flight ??= send().finally(() => { flight = undefined; });
 }
-async function save(value: Re4ScaleVector) {
-  const a = action(value);
+function save(value: Re4ScaleVector) {
+  return commit(action(value));
+}
+function saveCamera(camera: Re4CameraEdit) {
+  return commit(cameraAction(camera));
+}
+async function commit(a: Edit) {
   saving.value = true;
   pending = undefined;
   try {
@@ -73,6 +94,7 @@ async function save(value: Re4ScaleVector) {
     await props.perform(a);
   } finally {
     draft.value = undefined;
+    cameraDraft.value = undefined;
     saving.value = false;
   }
 }
@@ -135,6 +157,32 @@ function resetAll() {
           <button :disabled="locked || !modified.length" @click="confirming = true">{{ t('scaleClear') }}</button>
         </template>
       </div>
+      <div v-if="name === 'root' && scale.camera && scale.cameraRanges" class="camera">
+        <div class="camera-top">
+          <label><input type="checkbox" :checked="scale.camera.follow" :disabled="locked"
+            @change="saveCamera({ field: 'follow', value: !scale.camera.follow })">{{ t('scaleFollow') }}</label>
+          <button class="adjust" :aria-expanded="cameraOpen" :disabled="locked" @click="cameraOpen = !cameraOpen">
+            {{ cameraOpen ? '▾' : '▸' }} {{ t('scaleCamera') }}
+          </button>
+        </div>
+        <template v-if="cameraOpen">
+          <div v-for="[field, label] in cameraFields" :key="field" class="axis">
+            <span>{{ t(label) }}</span>
+            <input type="range" :aria-label="t(label)" :min="scale.cameraRanges[field].min" :max="scale.cameraRanges[field].max"
+              :step="scale.cameraRanges[field].step" :disabled="locked"
+              :value="cameraDraft?.field === field ? cameraDraft.value : scale.camera[field]"
+              @input="previewCamera(field, $event)"
+              @change="saveCamera({ field, value: ($event.target as HTMLInputElement).valueAsNumber })">
+            <Re4Num :aria-label="t(label)" :value="cameraDraft?.field === field ? cameraDraft.value : scale.camera[field]"
+              :min="scale.cameraRanges[field].min" :max="scale.cameraRanges[field].max" :disabled="locked"
+              @change="v => v !== undefined && saveCamera({ field, value: v })" />
+          </div>
+          <div class="camera-foot">
+            <span class="re4-small re4-muted">{{ t('scaleCameraHint') }}</span>
+            <button class="adjust" :disabled="locked" @click="saveCamera({ reset: true })">{{ t('scaleCameraReset') }}</button>
+          </div>
+        </template>
+      </div>
     </template>
   </section>
 </template>
@@ -154,5 +202,15 @@ strong { overflow-wrap: anywhere; }
 .axis { font-variant-numeric: tabular-nums; margin: 6px 0; }
 .axis span { width: 2em; }
 .axis input[type=range] { min-width: 0; flex: 1; accent-color: var(--avm-accent); }
+.camera { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--avm-line); }
+.camera-top, .camera-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.camera-top { flex-wrap: wrap; }
+.camera-top label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.camera-top input { accent-color: var(--avm-accent); }
+.camera .axis span { width: 7em; }
+.camera .axis { margin: 9px 0; }
+.camera-foot { margin-top: 12px; }
+.adjust { background: transparent; color: var(--avm-accent); border: 1px solid var(--avm-line); border-radius: 5px; padding: 5px 10px; font: inherit; cursor: pointer; white-space: nowrap; }
+.adjust:hover { background: var(--re4-soft); }
 @media (max-width: 820px) { .editor { grid-template-columns: 1fr; } }
 </style>

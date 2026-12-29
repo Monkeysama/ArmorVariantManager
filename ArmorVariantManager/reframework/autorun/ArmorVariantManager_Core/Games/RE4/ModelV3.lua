@@ -249,6 +249,43 @@ function M.clamp_height(v)
     return math.floor(v * 10 + 0.5) / 10
 end
 
+-- 镜头的距离是倍率，位移是厘米，视野是角度。旧配置默认跟随整体缩放。
+M.CAMERA_RANGES = {
+    distance = { min = 0.5, max = 2, step = 0.01, default = 1 },
+    height = { min = -100, max = 100, step = 1, default = 0 },
+    shoulder = { min = -100, max = 100, step = 1, default = 0 },
+    fov = { min = -30, max = 30, step = 0.5, default = 0 },
+}
+
+function M.valid_camera_value(key, v)
+    if key == "follow" then return type(v) == "boolean" end
+    local r = M.CAMERA_RANGES[key]
+    return r and type(v) == "number" and v >= r.min and v <= r.max
+end
+
+function M.camera_values(saved)
+    saved = is_tbl(saved) and saved or {}
+    local out = { follow = saved.follow ~= false }
+    for key, r in pairs(M.CAMERA_RANGES) do
+        out[key] = M.valid_camera_value(key, saved[key]) and saved[key] or r.default
+    end
+    return out
+end
+
+function M.clean_camera(saved)
+    if not is_tbl(saved) then return nil end
+    local out = {}
+    for key, v in pairs(saved) do
+        local r = M.CAMERA_RANGES[key]
+        if key == "follow" then
+            if v == false then out.follow = false end
+        elseif not r or (M.valid_camera_value(key, v) and v ~= r.default) then
+            out[key] = v
+        end
+    end
+    return next(out) and out or nil
+end
+
 -- 每个骨骼只记相对动画姿态的三轴倍率。root 就是整体缩放，不再另乘一次。
 M.SCALE_MIN, M.SCALE_MAX = 0.1, 3
 function M.scale_vector(v)
@@ -593,7 +630,10 @@ function M.normalize(cfg)
     cfg.conditions = cond
 
     cfg.axes, cfg.axis_order = nil, nil
-    if profile.name == "RE4" then cfg.model_scale = clean_scale(cfg.model_scale) end
+    if profile.name == "RE4" then
+        cfg.model_scale = clean_scale(cfg.model_scale)
+        cfg.model_camera = M.clean_camera(cfg.model_camera)
+    end
     if is_tbl(cfg.height_override) then
         cfg.height_override = { enabled = cfg.height_override.enabled == true, cm = M.clamp_height(cfg.height_override.cm) or 0 }
     else

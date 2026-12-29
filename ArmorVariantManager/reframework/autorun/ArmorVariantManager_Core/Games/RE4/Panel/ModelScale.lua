@@ -12,6 +12,47 @@ function UI.leave(ctx, st)
     end
 end
 
+local camera_fields = {
+    { "distance", "scaleDistance" }, { "height", "scaleHeight" },
+    { "shoulder", "scaleShoulder" }, { "fov", "scaleFov" },
+}
+
+local function draw_camera(ctx, st, s, x, y, w)
+    local t, options = ctx.t, s.camera
+    local function write(key, value, live)
+        ctx.act({ kind = "scale-set", camera = { field = key, value = value }, live = live })
+    end
+    local changed, follow = W.checkbox(t("scaleFollow"), x, y + 4, options.follow)
+    if changed then write("follow", follow, false) end
+    local clicked, h = W.header(t("scaleCamera"), x, y + 30, w, st.cameraOpen)
+    if clicked then st.cameraOpen = not st.cameraOpen end
+    local cy = y + 30 + h + 4
+    if not st.cameraOpen then return cy end
+    for _, row in ipairs(camera_fields) do
+        local key, label = row[1], t(row[2])
+        local range = s.cameraRanges[key]
+        local id = "camera:" .. st.character .. ":" .. key
+        local value = st.cameraKey == key and st.cameraValue or options[key]
+        D.text_mid(label, x, cy, 26, C.muted, W.small(), 100)
+        local moved, n, released = W.slider(id, x + 106, cy, w - 192, 26, value, range.min, range.max, { step = range.step })
+        if moved then
+            st.cameraKey, st.cameraValue = key, n
+            write(key, n, true)
+        end
+        if released and st.cameraKey == key then
+            write(key, st.cameraValue, false)
+            st.cameraKey, st.cameraValue = nil, nil
+        end
+        W.num_box(st.drafts, id .. ":num", x + w - 72, cy + 1, 70, n, range, function(v) write(key, v, false) end)
+        cy = cy + 30
+    end
+    cy = cy + W.note(t("scaleCameraHint"), x, cy + 4, w) + 10
+    if W.button(t("scaleCameraReset"), x, cy, W.button_w(t("scaleCameraReset")), 26) then
+        ctx.act({ kind = "scale-set", camera = { reset = true } })
+    end
+    return cy + 32
+end
+
 function UI.draw(ctx, x, y, w)
     local snap, t = ctx.snap, ctx.t
     local s = snap.modelScale
@@ -116,7 +157,9 @@ function UI.draw(ctx, x, y, w)
             ctx.act({ kind = "scale-set", character = st.character, resetAll = true })
         end)
     end
-    return cy + flow:height() + 8 - y
+    cy = cy + flow:height() + 8
+    if name == "root" and s.camera and s.cameraRanges then cy = draw_camera(ctx, st, s, x, cy, w) end
+    return cy - y
 end
 
 return UI

@@ -3,7 +3,7 @@
 //   &re4-v2    先给一份旧配置（configVersion = 2），点「迁移旧配置」后变成 v3
 //   &re4-empty 没有角色
 //   &re4-null  空表按 REFramework 的习惯序列化成 null
-import type { HitField, Re4Action, Re4ConditionDef, Re4DissolveEdge, Re4DissolvePreset, Re4Hotkey, Re4Palette, Re4PaletteMaterial, Re4PaletteOverride, Re4PaletteProfile, Re4PaletteValue, Re4Result, Re4Snapshot, Re4State, Re4StateKind } from '../src/re4/types';
+import type { HitField, Re4CameraSettings, Re4Action, Re4ConditionDef, Re4DissolveEdge, Re4DissolvePreset, Re4Hotkey, Re4Palette, Re4PaletteMaterial, Re4PaletteOverride, Re4PaletteProfile, Re4PaletteValue, Re4Result, Re4Snapshot, Re4State, Re4StateKind } from '../src/re4/types';
 
 type Win = Window & { reffNativeCall?: (method: string, params: Record<string, unknown>) => Promise<unknown>; re4Calls?: unknown[] };
 type Values = Record<string, boolean>;
@@ -131,6 +131,8 @@ export function installRe4Fixture() {
   // 模型高度(夹具简化:不跟改名 / 删除走)。键:'base|预设' / 'g:组|选项'
   const heights: Record<string, number> = {};
   const scales: Record<string, Record<string, { x: number; y: number; z: number }>> = {};
+  const cameras: Record<string, Re4CameraSettings> = {};
+  const neutral = { follow: true, distance: 1, height: 0, shoulder: 0, fov: 0 };
   let scaleOpen = '';
   const heightOverride = { enabled: false, cm: 0 };
   // 快捷键(Alt + 数字),规则同 Lua 的 OpsV3.set_hotkey(夹具简化:不跟改名 / 删除走)
@@ -338,6 +340,11 @@ export function installRe4Fixture() {
     const source = presets.find(p => p.id === config.source);
     return { ...base,
       modelScale: re9 ? undefined : { min: .1, max: 3, values: { ...scales[character] }, open: scaleOpen === character,
+        camera: { ...neutral, ...cameras[character] },
+        cameraRanges: {
+          distance: { min: .5, max: 2, step: .01, default: 1 }, height: { min: -100, max: 100, step: 1, default: 0 },
+          shoulder: { min: -100, max: 100, step: 1, default: 0 }, fov: { min: -30, max: 30, step: .5, default: 0 },
+        },
         names: ['root', 'Hip', 'Spine_0', 'Spine_1', 'Spine_2', 'Neck_0', 'Head', 'L_UpperArm', 'L_Hand', 'R_UpperArm', 'R_Hand', 'Tail_01'],
         depths: [0,1,2,3,4,5,6,5,6,5,6,2] },
       status: { hp: Number(live.hp_ratio), flags: defs.filter(d => d.kind === 'bool' && live[d.id] === true).map(d => d.label) },
@@ -581,6 +588,13 @@ export function installRe4Fixture() {
         break;
       case 'scale-view': scaleOpen = a.open ? character : ''; break;
       case 'scale-set': {
+        if ('camera' in a) {
+          if (!a.live) {
+            if ('reset' in a.camera) delete cameras[character];
+            else cameras[character] = { ...neutral, ...cameras[character], [a.camera.field]: a.camera.value };
+          }
+          break;
+        }
         if (a.resetAll) { scales[character] = {}; break; }
         if (a.live) break;
         const values = scales[character] ??= {};

@@ -63,6 +63,8 @@ local function fixture(character, version)
     if character == "" then snap.characters = {}; snap.configVersion = nil; return snap end
     if snap.configVersion ~= 3 then return snap end
     snap.modelScale = { min = 0.1, max = 3, values = { root = { x=1.2, y=1.2, z=1.2 } },
+        camera = { follow = true, distance = 1, height = 0, shoulder = 0, fov = 0 },
+        cameraRanges = require("ArmorVariantManager_Core.Games.RE4.ModelV3").CAMERA_RANGES,
         names = { "root", "L_Hand", "R_Hand" }, depths = {0, 1, 1} }
     snap.status = { hp = 25.5, flags = { "战斗中", "瞄准" } }
     snap.conditions = {
