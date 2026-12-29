@@ -383,7 +383,12 @@ do
             end
         end
     end
-    assert(count == 14)
+    assert(count == 15)
+    local cutout = { EF3_ClothTint=F4, EF3_ProbeControl=F4, EF3_AlphaClip=F, EF3_SourceP=F, EF_ClearCoatColor=F4 }
+    assert(Palette.match(profiles, cutout).id == "re4_endfield3_cutoutforward")
+    assert(mapped.re4_endfield3_cutoutforward.EF3_ClothTint == "xyzw")
+    assert(mapped.re4_endfield3_cutoutforward.EF3_AlphaClip == "x")
+    assert(not mapped.re4_endfield3_clothforward.EF3_AlphaClip)
     local stepped = Palette.discrete_params(profiles)
     assert(stepped.EF_EmotionIndex and not stepped.EF_UseMatcap and not stepped.EF_ClearCoat)
     assert(not stepped.couples.EF_ClearCoat and not stepped.couples["EF3_Adjustment|w"])
