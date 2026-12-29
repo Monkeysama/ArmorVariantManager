@@ -1,0 +1,170 @@
+-- RE4 模型缩放。主骨架优先，头发、衣物等同步部件只补主骨架上没有的骨骼。
+-- 在 PrepareRendering 末尾像 EMV 的姿态编辑器一样写局部缩放。这里保存的是倍率，
+-- 每次乘动画的原值；只写选中的骨骼，子级由引擎继承。
+local Scale = {}
+
+local function transforms(utils, source)
+    local list, seen = {}, {}
+    local function add(tr)
+        if tr and not seen[tr] then
+            seen[tr], list[#list + 1] = true, tr
+        end
+    end
+    add(utils.get_skeleton_transform(source))
+    for _, slot in ipairs(utils.slots(source)) do
+        local mesh = utils.get_mesh(source, slot)
+        local go = mesh and mesh:call("get_GameObject")
+        local tr = go and go:call("get_Transform")
+        if tr and tr:call("get_SameJointsConstraint") then add(tr) end
+    end
+    return list
+end
+
+-- 只在打开列表、换件或手动刷新时枚举。网页只接收名字和层级，不传引擎对象。
+local function inspect(utils, source)
+    local names, depths, known = {}, {}, {}
+    for _, tr in ipairs(transforms(utils, source)) do
+        local joints = tr:call("get_Joints")
+        for i = 0, joints and joints:get_size() - 1 or -1 do
+            local j = joints:get_element(i)
+            local name = j and j:call("get_Name")
+            if name and name ~= "" and not known[name] then
+                local parent = j:call("get_Parent")
+                local depth = parent and (known[parent:call("get_Name")] or 0) + 1 or 0
+                known[name] = depth
+                names[#names + 1], depths[#depths + 1] = name, depth
+            end
+        end
+    end
+    return { names = names, depths = depths, known = known }
+end
+
+local function same(a, b)
+    return a and b and math.abs(a.x-b.x) < 1e-5 and math.abs(a.y-b.y) < 1e-5 and math.abs(a.z-b.z) < 1e-5
+end
+
+local function lookup(tr, name)
+    return tr:call("getJointByName(System.String)", name)
+end
+
+local function restore(a)
+    if not sdk.is_managed_object(a.tr) then return end
+    local go = a.tr:call("get_GameObject")
+    if not go or not go:call("get_Valid") then return end
+    local joint = lookup(a.tr, a.name)
+    if joint and joint:get_address() == a.address and same(joint:call("get_LocalScale"), a.written) then
+        joint:call("set_LocalScale", a.base)
+    end
+end
+
+function Scale.new(utils, events, on_error)
+    local api = {}
+    local wanted, applied, bindings = {}, {}, {}
+    local catalog, preview, installed, stopped
+    local reported = {}
+
+    local function report(err)
+        local message = tostring(err)
+        if not reported[message] then
+            reported[message] = true
+            on_error(message)
+        end
+    end
+
+    function api.refresh() catalog, bindings = nil, {} end
+
+    function api.catalog(source)
+        local key = utils.get_mesh_identity(source)
+        if not catalog or catalog.key ~= key then
+            catalog = inspect(utils, source)
+            catalog.key = key
+        end
+        return catalog
+    end
+
+    -- 拖动的临时值不会写进角色存档。界面意外中断时自动过期。
+    function api.preview(cfg, values)
+        preview = cfg and { cfg = cfg, values = values, until_t = os.clock() + 2 } or nil
+    end
+
+    function api.previewing(cfg) return preview and preview.cfg == cfg end
+
+    local function restore_all()
+        for id, a in pairs(applied) do
+            applied[id] = nil
+            local ok, err = pcall(restore, a)
+            if not ok then report(err) end
+        end
+    end
+
+    local function write(entry, name, mul)
+        for _, tr in ipairs(entry.transforms) do
+            if sdk.is_managed_object(tr) then
+                local j = lookup(tr, name)
+                if j then
+                    local id = j:get_address()
+                    if applied[id] then return end
+                    local v = assert(j:call("get_LocalScale"), "Missing LocalScale: " .. name)
+                    local base = Vector3f.new(v.x, v.y, v.z)
+                    local result = Vector3f.new(v.x * mul.x, v.y * mul.y, v.z * mul.z)
+                    j:call("set_LocalScale", result)
+                    applied[id] = { address = id, tr = tr, name = name, base = base, written = result }
+                    return
+                end
+            end
+        end
+    end
+
+    local function render()
+        if stopped then return end
+        -- 暂停或多视图渲染可能连续触发两次，中间没有 UpdateMotion。
+        if next(applied) then restore_all() end
+        for _, entry in pairs(wanted) do
+            entry.error = nil
+            for name, mul in pairs(entry.values) do
+                local ok, err = pcall(write, entry, name, mul)
+                if not ok then entry.error = tostring(err); report(err) end
+            end
+        end
+    end
+
+    function api.begin_frame()
+        if not installed and not preview then return end
+        if preview and os.clock() > preview.until_t then preview = nil end
+        for key in pairs(bindings) do
+            if not wanted[key] then bindings[key] = nil end
+        end
+        for key in pairs(wanted) do wanted[key] = nil end
+    end
+
+    function api.track(source, cfg, key)
+        local values = cfg.model_scale
+        if preview and preview.cfg == cfg then values = preview.values end
+        if not values or not next(values) then return end
+        if not installed then
+            events.on_pre_application_entry("UpdateMotion", restore_all)
+            events.on_application_entry("PrepareRendering", render)
+            installed = true
+        end
+        local entry = bindings[key]
+        if not entry or #entry.transforms == 0 then
+            entry = { transforms = transforms(utils, source) }
+            bindings[key] = entry
+        end
+        entry.values, wanted[key] = values, entry
+    end
+
+    function api.status(source)
+        local entry = wanted[utils.get_mesh_identity(source)]
+        return entry and entry.error
+    end
+
+    events.on_script_reset(function()
+        stopped = true
+        restore_all()
+        wanted, bindings, catalog, preview = {}, {}, nil, nil
+    end)
+    return api
+end
+
+return Scale

@@ -6,9 +6,11 @@ local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
 local U = require("ArmorVariantManager_Core.Games.RE4.Panel.Common")
 local R = require("ArmorVariantManager_Core.Games.RE4.Panel.Refs")
 
+local Scale = require("ArmorVariantManager_Core.Games.RE4.Panel.ModelScale")
 local C = T.c
 local max = math.max
 local Page = {}
+Page.leave = Scale.leave
 
 local function owner(snap, i) return U.state_label(snap.states or {}, i) or "" end
 
@@ -263,6 +265,7 @@ function Page.draw(ctx, x, y, w)
     D.text_mid("cm", x + 256, cy, 26, C.muted, W.small())
     D.paragraph(t("heightOverrideHint"), x + 284, cy + 5, w - 284, C.muted, W.small())
     cy = cy + 40
+    cy = cy + Scale.draw(ctx, x, cy, w)
     return cy - y
 end
 

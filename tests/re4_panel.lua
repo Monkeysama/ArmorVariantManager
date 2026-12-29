@@ -62,6 +62,8 @@ local function fixture(character, version)
     }
     if character == "" then snap.characters = {}; snap.configVersion = nil; return snap end
     if snap.configVersion ~= 3 then return snap end
+    snap.modelScale = { min = 0.1, max = 3, values = { root = { x=1.2, y=1.2, z=1.2 } },
+        names = { "root", "L_Hand", "R_Hand" }, depths = {0, 1, 1} }
     snap.status = { hp = 25.5, flags = { "战斗中", "瞄准" } }
     snap.conditions = {
         { id = "hp_ratio", kind = "number", label = "HP %", category = "hp", ops = { "<=", "<", ">=", ">", "==" }, value = 25.5 },
@@ -161,7 +163,7 @@ end
 local KNOWN = {}
 for _, k in ipairs({ "character", "setting", "migrate", "manual", "auto", "armor-mirror", "note", "locate", "base-new", "base-duplicate",
     "base-rename", "base-move", "base-delete", "base-recapture", "palette-view", "palette-set", "palette-reset", "palette-reload",
-    "palette-export", "palette-replace", "base-height", "option-height", "height-override", "base-material", "group-new", "group-rename", "group-move",
+    "scale-view", "scale-set", "palette-export", "palette-replace", "base-height", "option-height", "height-override", "base-material", "group-new", "group-rename", "group-move",
     "group-delete", "option-new", "option-duplicate", "option-rename", "option-move",
     "option-delete", "option-material", "state-new", "state-delete", "state-move", "state-rename", "state-field", "state-hp",
     "state-base", "state-target", "state-target-group", "state-target-remove", "condition-add", "condition-set", "condition-delete",
@@ -176,6 +178,7 @@ local function fake_controller(start)
     local c = { actions = {}, character = start or "leon", palette_open = false, version = 3 }
     function c.snapshot()
         local s = fixture(c.character, c.version)
+        if c.scale_open and s.modelScale then s.modelScale.open = true end
         if c.palette_open and s.configVersion == 3 then s.palette = palette() end
         return s
     end
@@ -186,6 +189,7 @@ local function fake_controller(start)
         end
         c.actions[#c.actions + 1] = a
         if a.kind == "character" then c.character = a.id end
+        if a.kind == "scale-view" then c.scale_open = a.open end
         if a.kind == "palette-view" then c.palette_open = a.open == true end
         if a.kind == "rejected" then error("nope") end
         return c.snapshot()

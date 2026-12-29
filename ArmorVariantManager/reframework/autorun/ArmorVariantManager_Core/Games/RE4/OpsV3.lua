@@ -409,6 +409,34 @@ function OpsV3.set_height(cfg, layer, option, cm)
     return true, true
 end
 
+-- 先构造一份新表，拖动预览也走相同的校验，但不修改磁盘配置。
+function OpsV3.set_model_scale(cfg, p, known)
+    if p.resetAll == true then
+        cfg.model_scale = nil
+        return true
+    end
+    local name, v = p.bone, M3.scale_vector(p.value)
+    if type(name) ~= "string" or name == "" or not v then return false end
+    local clear = v.x == 1 and v.y == 1 and v.z == 1
+    local values = {}
+    for k, old in pairs(cfg.model_scale or {}) do values[k] = old end
+    -- 换了 MOD 仍能清除已不在当前骨架中的设置。
+    if not known[name] and not (clear and values[name]) then return false end
+    local function put(k)
+        if clear then values[k] = nil else values[k] = v end
+    end
+    put(name)
+    if p.mirror == true then
+        local side, suffix = name:match("^([LR])_(.+)$")
+        if not side then return false end
+        local other = (side == "L" and "R_" or "L_") .. suffix
+        if not known[other] then return false end
+        put(other)
+    end
+    cfg.model_scale = next(values) and values or nil
+    return true
+end
+
 -- 全局覆盖(快速切换页):enabled / cm 给哪个改哪个,另一个保持。关掉时保留数值,下次打开接着用
 function OpsV3.set_height_override(cfg, enabled, cm)
     local cur = type(cfg.height_override) == "table" and cfg.height_override or { enabled = false, cm = 0 }

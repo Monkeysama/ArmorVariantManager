@@ -130,6 +130,8 @@ export function installRe4Fixture() {
     newFeatures: !params.has('nf-off'), newFeaturesAuto: true, extrasInstalled: false };
   // 模型高度(夹具简化:不跟改名 / 删除走)。键:'base|预设' / 'g:组|选项'
   const heights: Record<string, number> = {};
+  const scales: Record<string, Record<string, { x: number; y: number; z: number }>> = {};
+  let scaleOpen = '';
   const heightOverride = { enabled: false, cm: 0 };
   // 快捷键(Alt + 数字),规则同 Lua 的 OpsV3.set_hotkey(夹具简化:不跟改名 / 删除走)
   const hotkeys: Record<number, Re4Hotkey> = {};
@@ -335,6 +337,9 @@ export function installRe4Fixture() {
     }));
     const source = presets.find(p => p.id === config.source);
     return { ...base,
+      modelScale: re9 ? undefined : { min: .1, max: 3, values: { ...scales[character] }, open: scaleOpen === character,
+        names: ['root', 'Hip', 'Spine_0', 'Spine_1', 'Spine_2', 'Neck_0', 'Head', 'L_UpperArm', 'L_Hand', 'R_UpperArm', 'R_Hand', 'Tail_01'],
+        depths: [0,1,2,3,4,5,6,5,6,5,6,2] },
       status: { hp: Number(live.hp_ratio), flags: defs.filter(d => d.kind === 'bool' && live[d.id] === true).map(d => d.label) },
       conditions: defs.map(d => ({ ...d, value: live[d.id] as number | boolean })), auto: config.auto, armorMirror: config.armorMirror,
       slots: Object.entries(catalog).map(([id, mats]) => ({ id, label: labels[id], mirrored: false, materials: mats.map(name => ({ name, note: config.notes[`${id}/${name}`] })) })),
@@ -574,6 +579,17 @@ export function installRe4Fixture() {
           ? { kind: 'palette-exported', path: `reframework/data/ArmorVariantManager/mdf2_presets/RE4/${a.name}.json`, exact: false, reason: `natives/STM/_Chainsaw/Character/ch/hair.mdf2.32: not found` }
           : { kind: 'palette-exported', path: `reframework/data/ArmorVariantManager/mdf2_presets/RE4/${a.name}.json`, exact: true };
         break;
+      case 'scale-view': scaleOpen = a.open ? character : ''; break;
+      case 'scale-set': {
+        if (a.resetAll) { scales[character] = {}; break; }
+        if (a.live) break;
+        const values = scales[character] ??= {};
+        for (const name of a.mirror ? [a.bone, (a.bone.startsWith('L_') ? 'R_' : 'L_') + a.bone.slice(2)] : [a.bone]) {
+          if (a.value.x === 1 && a.value.y === 1 && a.value.z === 1) delete values[name];
+          else values[name] = a.value;
+        }
+        break;
+      }
       case 'height-override': if (a.enabled !== undefined) heightOverride.enabled = a.enabled; if (a.cm !== undefined) heightOverride.cm = a.cm; break;
       case 'option-height': { const g = groupOf(a.group) ?? fail(); if (!g.options[a.option]) fail();
         if (a.cm === undefined) delete heights[`g:${a.group}|${a.option}`]; else heights[`g:${a.group}|${a.option}`] = a.cm; break; }

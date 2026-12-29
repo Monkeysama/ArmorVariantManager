@@ -558,6 +558,7 @@ function Main.start(ctx)
     -- 配置文件被旁路掉(别名指向别处),里面的预设就成了孤儿。
     -- 判据:没有状态组,且整套造型预设最多只有一个自动生成的 default。
     local function config_is_trivial(cfg)
+        if profile.name == "RE4" and cfg and cfg.model_scale then return false end
         for _ in pairs((cfg or {}).axes or {}) do return false end
         local n = 0
         for name, _ in pairs(((cfg or {}).base or {}).presets or {}) do
@@ -571,11 +572,12 @@ function Main.start(ctx)
     local function save_config(kind_id)
         local key = cfg_key(kind_id)
         if not loaded_configs[key] then return end
-        json.dump_file(get_config_path(kind_id), loaded_configs[key])
+        local saved = json.dump_file(get_config_path(kind_id), loaded_configs[key])
         -- 新建了文件的话,键解析的结果可能变(比如 Leon.json 从"不存在"变"存在")
         invalidate_key_cache()
         -- 配置改过:解算不能再沿用上一帧的叠加结果
         TransformManager.invalidate()
+        return saved ~= false
     end
 
     -- 溶解预设改名(全局库):登记过的每份角色配置里的引用跟着改,有改动的存盘。共用同一份配置的只处理一次
@@ -1211,9 +1213,9 @@ function Main.start(ctx)
 
     -- Ops 的返回值 → 存盘 / 重写。ImGui 和 REFF 改配置都走这里。
     local function commit(kind_id, changed, reapply)
-        if changed then save_config(kind_id) end
+        local saved = changed and save_config(kind_id)
         if changed and reapply then request_reapply() end
-        return changed
+        return changed, saved
     end
 
     -- ============================================================
@@ -1644,6 +1646,10 @@ function Main.start(ctx)
             identity = Utils.get_mesh_identity(source)
             if target.material_counts then target.verified_identity = identity end
         end
+        if Main.model_scale and Main.nf and info.v3 and (config.model_scale or Main.model_scale.previewing(config)) then
+            local ok, err = pcall(Main.model_scale.track, source, config, identity)
+            if not ok then note_error("model_scale", err) end
+        end
         local mesh_swapped = (last_mesh_identity[target.id] ~= identity)
         if mesh_swapped and last_mesh_identity[target.id] ~= nil and Targets.on_mesh_swapped then Targets.on_mesh_swapped(target) end
         last_mesh_identity[target.id] = identity
@@ -1922,6 +1928,7 @@ function Main.start(ctx)
     end
 
     local function frame_logic()
+        if Main.model_scale then Main.model_scale.begin_frame() end
         if Targets.tick then Targets.tick() end
         Main.nf = Main.features_on()
         if Main.nf and Main.ensure_extras then Main.ensure_extras() end
@@ -3845,7 +3852,12 @@ function Main.start(ctx)
         portrait.status = "preview_features_off"
         Main.portrait = portrait
         end
+        if profile.name == "RE4" then
+            Main.model_scale = require("ArmorVariantManager_Core.Games.RE4.ModelScale").new(Utils, re,
+                function(err) note_error("model_scale", err) end)
+        end
         Main.reff = require("ArmorVariantManager_Core.Games.RE4.Reff").connect({
+            model_scale = Main.model_scale,
             game = ctx.game.name, hit_record = Main.hit_record,
             version = version, global_config = global_config, save_global_settings = save_global_settings, T = T,
             rename_dissolve = rename_dissolve_everywhere,

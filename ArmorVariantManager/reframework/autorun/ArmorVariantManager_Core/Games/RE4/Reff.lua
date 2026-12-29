@@ -68,6 +68,7 @@ local CATEGORY = {
 function Reff.new(deps)
     local controller = {}
     local selected = nil
+    local scale_view  -- 只在展开模型缩放时传骨骼列表，按当前角色隔离
     local notice = nil     -- 一次性提示(迁移结果之类),随下一份快照交给网页
     local T, TM, Registry, Utils = deps.T, deps.TransformManager, deps.Registry, deps.Utils
 
@@ -486,6 +487,21 @@ function Reff.new(deps)
         local o = config.height_override
         snapshot.heightOverride = { enabled = type(o) == "table" and o.enabled == true, cm = type(o) == "table" and o.cm or 0 }
 
+        if profile.name == "RE4" and deps.model_scale then
+            local s = { values = config.model_scale or {}, min = M3.SCALE_MIN, max = M3.SCALE_MAX }
+            snapshot.modelScale = s
+            if scale_view == cur.group.gid and snapshot.settings.newFeatures then
+                s.open = true
+                local ok, list = pcall(deps.model_scale.catalog, source)
+                if ok then
+                    s.names, s.depths = list.names, list.depths
+                    s.error = deps.model_scale.status(source)
+                else
+                    s.error = tostring(list)
+                end
+            end
+        end
+
         -- 调色方案:列表(按 palette_order)、各自被引用几次、这一帧生效的(从下到上,不含编辑预览)
         local schemes = config.palettes or {}
         local used = {}
@@ -601,11 +617,21 @@ function Reff.new(deps)
             snapshot.characters[#snapshot.characters + 1] = row
         end
         snapshot.settings.effects = Effects.view(g, cur and cur.group.gid, language())
+        if scale_view and (not cur or cur.group.gid ~= scale_view or not snapshot.settings.newFeatures) then
+            scale_view = nil
+            deps.model_scale.preview(nil)
+        end
         if not cur then return snapshot end
         snapshot.character = cur.group.gid
         snapshot.configVersion = M3.is_v3(cur.config) and 3 or 2
         if snapshot.configVersion == 3 then v3_snapshot(snapshot, cur) end
         fit_message(snapshot)
+        local scale = snapshot.modelScale
+        if scale and scale.names and rawget(_G, "reff_native") and json and json.dump_string
+            and encoded_size(snapshot) > MESSAGE_BUDGET then
+            scale.names, scale.depths = nil, nil
+            scale.error = language() == "zh" and "骨骼列表过长，请使用独立面板" or "Joint list too large. Use the standalone panel."
+        end
         return snapshot
     end
 
@@ -805,6 +831,34 @@ function Reff.new(deps)
             return OpsV3.set_hotkey_skip(cfg, { kind = str(s.kind), group = str(s.group) }, str(p.item), p.included == true)
         end,
         ["option-height"] = function(p, cfg) return OpsV3.set_height(cfg, p.group, p.option, p.cm) end,
+        ["scale-view"] = function(p, cfg, cur)
+            if profile.name ~= "RE4" or not deps.model_scale or p.character ~= cur.group.gid then return false end
+            if p.open == true and not deps.features_on() then return false end
+            scale_view = p.open == true and p.character or nil
+            deps.model_scale.preview(nil)
+            if scale_view then deps.model_scale.refresh() end
+            return "saved"
+        end,
+        ["scale-set"] = function(p, cfg, cur)
+            local scale = deps.model_scale
+            if profile.name ~= "RE4" or not scale or p.character ~= cur.group.gid or not deps.features_on() then return false end
+            local known = p.resetAll == true and {} or scale.catalog(cur.target.source).known
+            local draft = { model_scale = cfg.model_scale }
+            if not OpsV3.set_model_scale(draft, p, known) then return false end
+            if p.live == true then
+                scale.preview(cfg, draft.model_scale)
+                return "saved"
+            end
+            scale.preview(nil)
+            local previous = cfg.model_scale
+            cfg.model_scale = draft.model_scale
+            local ok, result, saved = pcall(deps.commit, cur.kind_id, true, false)
+            if not ok or saved == false then
+                cfg.model_scale = previous
+                error(not ok and result or (language() == "zh" and "无法保存模型缩放" or "Could not save model scale"))
+            end
+            return "saved"
+        end,
         ["height-override"] = function(p, cfg)
             local enabled = nil
             if p.enabled ~= nil then enabled = p.enabled == true end
@@ -1064,9 +1118,9 @@ function Reff.new(deps)
         if not handler then error(T("reff_action_rejected")) end
         local changed, reapply = handler(p, cur.config, cur)
         if not changed then error(T("reff_action_rejected")) end
-        -- 调色拖动中(live):只改了内存、不存盘,回一个小确认就够了 —— 每一步都重建、编码、发送整份快照,
+        -- 调色或缩放拖动中(live):只改了内存、不存盘,回一个小确认就够了 —— 每一步都重建、编码、发送整份快照,
         -- 网页再整页重算,拖动就会一顿一顿的。松手那一次不带 live,照常返回完整快照
-        if p.kind == "palette-set" and p.live == true and changed == "saved" then return { live = true } end
+        if (p.kind == "palette-set" or p.kind == "scale-set") and p.live == true and changed == "saved" then return { live = true } end
         if changed ~= "saved" then deps.commit(cur.kind_id, changed, reapply) end
         -- 面板上正在填的表单按旧值缓存,改过之后让它重新读
         deps.reset_ui_state()

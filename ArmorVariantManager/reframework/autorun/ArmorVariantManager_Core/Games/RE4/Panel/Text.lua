@@ -4,6 +4,12 @@
 
 local Text = {
     zh = {
+        scaleTitle = "模型与骨骼缩放", scaleHint = "1 为原始大小。子骨骼随父级缩放。松手后保存到当前角色配置，整体缩放可能影响瞄准和脚部接地。",
+        scaleRoot = "整体缩放", scaleFind = "搜索骨骼",
+        scaleLink = "等比缩放", scaleMirror = "左右同步",
+        scaleReset = "重置当前", scaleClear = "重置全部缩放",
+        scaleConfirm = "清除当前角色的全部缩放设置？", scaleReload = "刷新骨骼",
+        scaleCount = "已修改 {0} 项", scaleEmpty = "未找到骨骼",
         title = "差分管理器", loading = "正在连接 REFF…", wait = "等待角色", retry = "重试连接", saving = "正在应用…", dismiss = "关闭", character = "角色",
         onField = "场上", noCharacter = "未找到当前控制角色。进入游戏后会自动显示。", noConfig = "未配置", tabQuick = "快速切换", tabBase = "整套造型", tabGroups = "状态组",
         tabStates = "条件状态", tabPresets = "预设", tabMisc = "杂项", tabPalette = "材质调色", paletteMaterials = "材质", paletteClear = "清空选择",
@@ -225,6 +231,12 @@ local Text = {
         previewDistance = "预览镜头距离", previewHeight = "预览镜头高度", meters = "米",
     },
     en = {
+        scaleTitle = "Model and bone scale", scaleHint = "1 is the original size. Children inherit the scale. Release to save to this character. Scaling the model may affect aiming and foot placement.",
+        scaleRoot = "Whole model", scaleFind = "Search bones",
+        scaleLink = "Uniform scale", scaleMirror = "Mirror L/R",
+        scaleReset = "Reset selected", scaleClear = "Reset all scales",
+        scaleConfirm = "Clear all scales for this character?", scaleReload = "Reload bones",
+        scaleCount = "{0} modified", scaleEmpty = "No bones found",
         title = "Armor Variant Manager", loading = "Connecting to REFF…", wait = "Waiting for a character", retry = "Retry",
         saving = "Applying…", dismiss = "Dismiss", character = "Character", onField = "On field",
         noCharacter = "No controllable character found. It will appear once you are in game.", noConfig = "not configured",

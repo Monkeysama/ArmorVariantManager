@@ -286,6 +286,50 @@ local function plain(value, path)
         end
     end
 end
+-- 走实际桥和帧回调。预览不能提前覆盖角色文件，角色切换和功能关闭都拒绝写入。
+do
+    local render
+    local scale = { x = 1, y = 2, z = 1 }
+    local root = managed({get_Name = "root", get_LocalScale = function() return scale end,
+        set_LocalScale = function(v) scale = v end})
+    local tr = managed({get_Joints = { get_size = function() return 1 end, get_element = function() return root end },
+        ["getJointByName(System.String)"] = function(n) if n == "root" then return root end end})
+    local go = managed({get_Transform = tr, get_Valid = true})
+    local old = objects[tr].call
+    objects[tr].call = function(self, m, ...) if m == "get_GameObject" then return go end; return old(self, m, ...) end
+    local f, _, methods, step = run({player = true, global = {known = {"Leon"}}, config = {version = 3}, reff = true, setup = function(parts)
+        local body = objects[parts.body]
+        local get = body.call
+        body.call = function(self, m, ...) if m == "get_GameObject" then return go end; return get(self, m, ...) end
+        _G.Vector3f = {new = function(x,y,z) return {x=x,y=y,z=z} end}
+        re.on_application_entry = function(k, fn) if k == "PrepareRendering" then render = fn end end
+    end})
+    local edit = methods["monkeysama.avm.action"]
+    local s = edit({kind = "scale-view", character = "Leon", open = true})
+    plain(s.modelScale, "scale")
+    assert(s.modelScale.names[1] == "root")
+    local cmd = {kind = "scale-set", character = "Ada", bone = "root", value = {x=1.1, y=1.5, z=1.3}, live = true}
+    assert(not pcall(edit, cmd))
+    cmd.character = "Leon"
+    assert(edit(cmd).live and not f[CONFIG_PATH].model_scale)
+    step(); assert(render)()
+    S.equal(scale, {x=1.1,y=3,z=1.3})
+    cmd.live = nil
+    assert(edit(cmd).modelScale.values.root.x == 1.1 and f[CONFIG_PATH].model_scale.root.y == 1.5)
+    edit({kind = "setting", id = "new_features", value = false})
+    step(); render()
+    S.equal(scale, {x=1,y=2,z=1})
+    assert(not pcall(edit, cmd))
+    edit({kind = "setting", id = "new_features", value = true})
+    local dump = json.dump_file
+    json.dump_file = function() return false end
+    assert(not pcall(edit, {kind = "scale-set", character = "Leon", resetAll = true}))
+    assert(methods["monkeysama.avm.snapshot"]().modelScale.values.root.y == 1.5)
+    json.dump_file = dump
+    edit({kind = "scale-set", character = "Leon", resetAll = true})
+    assert(not f[CONFIG_PATH].model_scale)
+end
+
 local handlers, tick
 local SLOTS_PATH = "ArmorVariantManager/backup/Leon.slots.json"
 files, meshes, handlers, tick = run({player = true, config = leon, reff = true,

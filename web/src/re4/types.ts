@@ -167,6 +167,11 @@ export interface Re4EffectProvider {
 export type Re4Game = 'RE4' | 'RE9' | 'Onimusha';
 // 游戏不支持的功能为 false;缺省(RE4)即全部可用
 export interface Re4Supports { height?: boolean; weaponHide?: boolean; mouseGuard?: boolean; mdfReplace?: boolean }
+export interface Re4ScaleVector { x: number; y: number; z: number }
+export interface Re4ModelScale {
+  values: Record<string, Re4ScaleVector>; min: number; max: number;
+  open?: boolean; names?: string[]; depths?: number[]; error?: string;
+}
 export interface Re4Snapshot {
   game: Re4Game; version: string; language: 'zh' | 'en'; supports?: Re4Supports;
   settings: Re4Settings; characters: Re4Character[]; character: string;
@@ -180,6 +185,7 @@ export interface Re4Snapshot {
   base?: Re4Base; groups?: Re4Group[]; states?: Re4State[];
   height?: number;   // 这一帧生效的模型高度（厘米）；没有 = 不抬高
   heightSource?: { layer: string; option?: string };   // layer: 'override' / 'base' / 状态组名
+  modelScale?: Re4ModelScale;
   heightOverride?: { enabled: boolean; cm: number };   // 快速切换页的全局覆盖（存在当前配置里）
   sks?: Re4Sks;
   palette?: Re4Palette;   // 只在调色页打开时出现
@@ -195,6 +201,9 @@ export interface Re4Snapshot {
 export type Re4ConditionInput = { type: string; op?: Re4Op; value: number | string | boolean };
 type C = { character: string };
 export type Re4Action =
+  | C & { kind: 'scale-view'; open: boolean }
+  | C & { kind: 'scale-set'; bone: string; value: Re4ScaleVector; mirror?: boolean; live?: boolean; resetAll?: false }
+  | C & { kind: 'scale-set'; resetAll: true }
   | C & { kind: 'dissolve-light'; preset: string }
   | C & { kind: 'effect-scope'; page: 'dissolve' | 'damage'; keys: string[] }
   | HitEdit

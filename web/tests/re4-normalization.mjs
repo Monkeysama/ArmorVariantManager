@@ -5,6 +5,14 @@ import { isRe4Snapshot } from '../src/types.ts';
 
 const settings = { weaponHideStorage: false, uiDissolveEnabled: true, uiDissolveTime: 1 };
 
+test('normalizes an empty RE4 scale editor', () => {
+  for (const empty of [null, {}]) {
+    const modelScale = { min: 0.1, max: 3, open: true, values: empty, names: empty, depths: empty };
+    const s = normalizeSnapshot({ game: 'RE4', settings, characters: [], character: 'Leon', configVersion: 3, modelScale });
+    assert.deepEqual(s.modelScale, { ...modelScale, values: {}, names: [], depths: [] });
+  }
+});
+
 test('fills RE4 defaults without adding MH fields', () => {
   const re4 = normalizeSnapshot({ game: 'RE4', version: '4.3.4', language: 'zh', settings, characters: null, character: '' });
   assert.deepEqual(re4, { game: 'RE4', version: '4.3.4', language: 'zh', settings, characters: [], character: '' });

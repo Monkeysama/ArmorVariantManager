@@ -1,14 +1,15 @@
 <script setup lang="ts">
+import Re4Scale from './Re4Scale.vue';
 import Re4Num from './Re4Num.vue';
 import { computed, shallowRef } from 'vue';
 import { ElSwitch } from '@reff/ui';
 import type { Re4Translate } from './i18n';
-import type { Re4Perform, Re4Snapshot } from './types';
+import type { Re4LiveWrite, Re4Perform, Re4Snapshot } from './types';
 import { baseLabel, conditionSentence, groupLabel, kindText, labelOf, optionLabel, stateLabel, targetSentence } from './util';
 import { cycleOf, keyOf as hotkeyFor } from './hotkeys';
 
 // 快速切换：一切从简。被条件状态接管的层锁定（只在这里锁，编辑页照常能改手动选择）。
-const props = defineProps<{ snapshot: Re4Snapshot; busy: boolean; perform: Re4Perform; t: Re4Translate }>();
+const props = defineProps<{ snapshot: Re4Snapshot; busy: boolean; perform: Re4Perform; liveWrite: Re4LiveWrite; t: Re4Translate }>();
 const nfOff = computed(() => props.snapshot.settings.newFeatures === false);   // 新版特性关闭:相关界面灰掉、不可改
 const c = () => ({ character: props.snapshot.character });
 const states = computed(() => props.snapshot.states ?? []);
@@ -179,6 +180,9 @@ const cycleKey = (layer: string) => cycleOf(props.snapshot, layerTarget(layer))?
         </span>
       </div>
     </section>
+    <Re4Scale v-if="snapshot.game === 'RE4' && snapshot.modelScale" :key="snapshot.character"
+      :character="snapshot.character" :scale="snapshot.modelScale" :busy="busy" :disabled="nfOff"
+      :perform="perform" :live-write="liveWrite" :t="t" />
   </div>
 </template>
 

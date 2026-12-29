@@ -53,6 +53,7 @@
 local M = {}
 M.VERSION = 3
 
+local profile = require("ArmorVariantManager_Core.Games.RE4.GameProfile")
 local Registry = require("ArmorVariantManager_Core.Games.RE4.Conditions.Registry")
 local Condition_HP = require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_HP")
 local Textures = require("ArmorVariantManager_Core.Games.RE4.TextureOverrides")
@@ -246,6 +247,26 @@ function M.clamp_height(v)
     if not v or v ~= v or v == math.huge or v == -math.huge then return nil end
     v = math.max(M.HEIGHT_MIN, math.min(M.HEIGHT_MAX, v))
     return math.floor(v * 10 + 0.5) / 10
+end
+
+-- 每个骨骼只记相对动画姿态的三轴倍率。root 就是整体缩放，不再另乘一次。
+M.SCALE_MIN, M.SCALE_MAX = 0.1, 3
+function M.scale_vector(v)
+    if not is_tbl(v) then return nil end
+    for _, axis in ipairs({ "x", "y", "z" }) do
+        local n = v[axis]
+        if type(n) ~= "number" or not (n >= M.SCALE_MIN and n <= M.SCALE_MAX) then return nil end
+    end
+    return { x = v.x, y = v.y, z = v.z }
+end
+
+local function clean_scale(values)
+    local out = {}
+    for name, value in pairs(is_tbl(values) and values or {}) do
+        local v = M.scale_vector(value)
+        if type(name) == "string" and name ~= "" and v and (v.x ~= 1 or v.y ~= 1 or v.z ~= 1) then out[name] = v end
+    end
+    return next(out) and out or nil
 end
 
 -- 只留指向现有预设 / 选项的合法数值
@@ -572,6 +593,7 @@ function M.normalize(cfg)
     cfg.conditions = cond
 
     cfg.axes, cfg.axis_order = nil, nil
+    if profile.name == "RE4" then cfg.model_scale = clean_scale(cfg.model_scale) end
     if is_tbl(cfg.height_override) then
         cfg.height_override = { enabled = cfg.height_override.enabled == true, cm = M.clamp_height(cfg.height_override.cm) or 0 }
     else

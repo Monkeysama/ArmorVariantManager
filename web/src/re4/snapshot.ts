@@ -78,6 +78,10 @@ export function normalizeRe4(value: Re4Snapshot): Re4Snapshot {
       options: list<Re4Option>(g.options, 'group.options').map(o => ({ ...o, values: record(o.values) })) }));
   }
   if (value.states !== undefined) out.states = list<Re4State>(value.states, 'states').map(state);
+  if (value.modelScale) {
+    const s = value.modelScale;
+    out.modelScale = { ...s, values: record(s.values), names: list(s.names, 'modelScale.names'), depths: list(s.depths, 'modelScale.depths') };
+  }
   if (value.palette) out.palette = palette(value.palette);
   // 快捷键:没有绑定 / 没有跳过的项时 Lua 发来空表 → null
   if (value.hotkeys !== undefined) {

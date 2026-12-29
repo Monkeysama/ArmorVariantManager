@@ -151,7 +151,7 @@ watch(() => snapshot.value?.notice, value => { if (value) notice.value = value; 
               </div>
               <!-- 切页签不丢折叠 / 展开状态：页签组件用 KeepAlive 缓存（键里带角色，换角色才重置） -->
               <KeepAlive v-else :max="12">
-                <Re4Quick v-if="tab === 'quick'" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
+                <Re4Quick :live-write="liveWrite" v-if="tab === 'quick'" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
                 <Re4Layers v-else-if="tab === 'base'" :key="'base-' + snapshot.character" mode="base" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
                 <Re4Layers v-else-if="tab === 'groups'" :key="'groups-' + snapshot.character" mode="groups" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
                 <Re4States v-else-if="tab === 'states'" :key="'states-' + snapshot.character" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
