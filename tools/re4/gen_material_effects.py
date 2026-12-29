@@ -61,24 +61,47 @@ def runtime_masters(masters):
         yield m
 
 
+def profile_masters(nulls):
+    """Custom shaders are maintained with their palette, outside the vanilla library import."""
+    for path in sorted((SRC.parent / "material_profiles").glob("*.json")):
+        profile = json.loads(path.read_text(encoding="utf-8"))
+        spec = profile.get("effects")
+        if not spec:
+            continue
+        slots = [slot["texture"] for slot in profile["textures"]]
+        params = {e["param"] for g in profile["groups"] for e in g["params"]}
+        if len(set(slots)) != len(slots) or any(s not in slots for g in profile["groups"] for s in g.get("slots", [])):
+            raise ValueError(f"{path.name}: duplicate or unknown texture")
+        for rule in spec["rules"]:
+            if (rule["param"] not in params or rule["texture"] not in slots
+                    or not rule["components"] or not set(rule["components"]) <= set("xyzw")
+                    or not rule["nulls"] or not set(rule["nulls"]) <= set(nulls)):
+                raise ValueError(f"{path.name}: invalid null rule {rule}")
+        if spec.get("path_required") and profile["match"].get("master") != spec["id"]:
+            raise ValueError(f"{path.name}: mismatched master")
+        yield dict(spec, textures=sorted(slots))
+
+
 def render():
     data = json.loads(SRC.read_text(encoding="utf-8"))
     nulls = data["nulls"]
     index = {n: i + 1 for i, n in enumerate(nulls)}
     lines = [
-        "-- 由 tools/re4/gen_material_effects.py 从 tools/re4/material_effects.json 生成,不要手改。",
+        "-- 由 tools/re4/gen_material_effects.py 从 material_effects.json 和自定义材质映射生成,不要手改。",
         "-- 来源:" + data["source"] + "。",
         "-- 贴图槽绑定 null 贴图时哪些参数(分量)改了不生效:rule = { 参数名, 分量, 贴图槽, null 序号列表 | \"*\"(任意 null) }。",
-        "-- 母材质按签名认:参数个数 + 贴图槽名集合(运行时拿不到 mmtr 路径)。",
+        "-- 母材质按参数个数和贴图槽集合识别。标有 path_required 的同布局材质另核对 MDF 母材质文件名。",
         "return {",
         "    nulls = {",
     ]
     lines += ["        %s," % q(n) for n in nulls]
     lines += ["    },", "    masters = {"]
-    for m in runtime_masters(data["masters"]):
+    for m in [*runtime_masters(data["masters"]), *profile_masters(nulls)]:
         lines.append("        {")
         lines.append("            id = %s," % q(m["id"]))
         lines.append("            params = %d," % m["params"])
+        if m.get("path_required"):
+            lines.append("            path_required = true,")
         lines.append("            textures = { %s }," % ", ".join(q(t) for t in m["textures"]))
         lines.append("            rules = {")
         for r in m["rules"]:

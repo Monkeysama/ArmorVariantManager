@@ -348,6 +348,78 @@ assert(autos >= 10, "auto vanilla profiles shipped: " .. autos)
 -- 真实规则(离线材质库):lilToon 的 LIL_EmissiveMap 绑 NullBlack 时自发光颜色失效
 local Effects = require("ArmorVariantManager_Core.Games.RE4.MaterialEffects")
 local fxr = Palette.effects_index(Effects)
+do
+    local count, mapped = 0, {}
+    for _, master in ipairs(Effects.masters) do
+        local id = master.id:match("/(re4_endfield[23]_[^/]+)%.mmtr$")
+        if id then
+            count = count + 1
+            local p, tex, fields = assert(by_id[id]), {}, {}
+            for _, t in ipairs(master.textures) do tex[t] = "custom/test" end
+            for _, g in ipairs(p.groups) do
+                for _, t in ipairs(g.slots or {}) do assert(tex[t], id .. " bad slot " .. t) end
+                for _, e in ipairs(g.params) do
+                    assert(e.label.zh and e.label.en and not e.param:find("_Auto_") and e.param ~= "EF_DebugView")
+                    fields[e.param] = (fields[e.param] or "") .. (e.kind == "color" and "xyz" or e.component or "x")
+                end
+            end
+            mapped[id] = fields
+            local resolve = function(name)
+                assert(master.path_required and name == "Part", "only identical layouts need a file lookup")
+                return "SiInkV18\\" .. id:upper() .. ".MMTR.221007879"
+            end
+            assert(Palette.find_master(fxr, master.params, tex, resolve, "Part") == master, id)
+            if master.path_required then
+                assert(not Palette.find_master(fxr, master.params, tex))
+                assert(not Palette.find_master(fxr, master.params, tex, function() return false end))
+                assert(not Palette.find_master(fxr, master.params, tex, function() return "x/Other_" .. id .. ".mmtr" end))
+            end
+            if tex.EF_MatcapTex then tex.EF_MatcapTex = Palette.norm_texture("natives\\STM\\systems\\rendering\\NullBlack.tex.143221013") end
+            if tex.EF_EmissionMap then tex.EF_EmissionMap = "systems/rendering/nullblack" end
+            local dead = Palette.ineffective(fxr, master, tex) or {}
+            if fields.EF_EmissionColor then assert(dead.EF_EmissionColor.comps == fields.EF_EmissionColor) end
+            if id:find("_eye") then
+                assert(dead.EF_MatcapColor.comps == "w" and not dead.EF_UseMatcap, "black RGB still has alpha one")
+            end
+        end
+    end
+    assert(count == 14)
+    local stepped = Palette.discrete_params(profiles)
+    assert(stepped.EF_EmotionIndex and not stepped.EF_UseMatcap and not stepped.EF_ClearCoat)
+    assert(not stepped.couples.EF_ClearCoat and not stepped.couples["EF3_Adjustment|w"])
+    local cloth = { EF3_ClothTint=F4, EF_ClearCoatColor=F4, EF3_ProbeControl=F4, EF3_SourceP=F }
+    local common = Palette.match(profiles, cloth)
+    assert(common.id == "re4_endfield3_shared")
+    for _, g in ipairs(common.groups) do
+        for _, e in ipairs(g.params) do assert(e.param ~= "EF_ClearCoatColor") end
+    end
+    for _, role in ipairs({"cloth", "outline", "sheer"}) do
+        local id = "re4_endfield3_" .. role .. "forward"
+        assert(Palette.match(profiles, cloth, "_chainsaw/mastermaterial/dimcirui/" .. id .. ".mmtr").id == id)
+    end
+    assert(mapped.re4_endfield3_outlineforward.EF_ClearCoatColor == "xyz")
+    assert(not mapped.re4_endfield3_outlineforward.EF_ClearCoat and not mapped.re4_endfield3_outlineforward.EF_EmissionColor)
+    assert(mapped.re4_endfield3_sheerforward.EF3_ClothTint == "xyzw" and mapped.re4_endfield3_clothforward.EF3_ClothTint == "xyz")
+    local skin = { EF_SDFStrength=F, EF_EmotionBlend=F, EF_ToonNormal=F, EF_Auto_LightDir=F4 }
+    assert(Palette.match(profiles, skin).id == "re4_endfield2_skin")
+    skin.EF3_Body, skin.EF3_Response, skin.EF3_Auto_KeyDir = F, F, F4
+    assert(Palette.match(profiles, skin).id == "re4_endfield3_skin")
+    assert(not mapped.re4_endfield3_skinforward.BaseColor and mapped.re4_endfield3_skinforward.EF3_AdjustBlend == "xyzw")
+    local g = by_id.re4_endfield3_sheerforward.groups
+    local old = g[1].note
+    local annotated = Palette.bound_groups(g, { BaseDielectricMap = "custom/silk" })
+    assert(annotated[1].note.zh:find("BaseDielectricMap = silk", 1, true) and g[1].note == old)
+    local mesh = fake_mesh({{name="Line", vars={
+        {name="EF_ClearCoatColor", t=F4, v={0.35, 1.5, 1, 0}}, {name="EF_Auto_LightDir", t=F4, v={1,0,0,1}}
+    }}})
+    local state = {}
+    Palette.apply_mesh(mesh, {Line={EF_ClearCoatColor={y=2.2}}}, state)
+    local line = var(mesh, 0, "EF_ClearCoatColor")
+    assert(line[1] == 0.35 and line[2] == 2.2 and line[3] == 1 and mesh.writes == 1)
+    Palette.apply_mesh(mesh, {}, state)
+    assert(var(mesh, 0, "EF_ClearCoatColor")[2] == 1.5 and mesh.writes == 2)
+    print("PASS: Endfield RE4 v2/v3 signatures, shared layouts, slots, channel-specific nulls and sparse restore")
+end
 local lil
 for _, mm in ipairs(Effects.masters) do if mm.id:find("re4_liltoon.mmtr", 1, true) then lil = mm end end
 local tex = {}

@@ -1,0 +1,233 @@
+{
+  "format": 1,
+  "id": "re4_endfield2_hair",
+  "label": {"zh": "终末地 V2 · 头发", "en": "Endfield V2 · Hair"},
+  "source": "REE-lilToon/Endfield/shaders/re4_hair.src.hlsl",
+  "priority": 110,
+  "no_lend": true,
+  "match": {"all": ["EF_AnisotropyValue2", "EF_LineSaturation", "EF_SpecGain"], "none": ["EF3_Body", "EF3_Tint", "EF3_ClothTint"]},
+  "sections": [
+    {"id": "color", "label": {"zh": "颜色", "en": "Colour"}},
+    {"id": "lighting", "label": {"zh": "光照", "en": "Lighting"}},
+    {"id": "surface", "label": {"zh": "表面", "en": "Surface"}},
+    {"id": "detail", "label": {"zh": "细节", "en": "Details"}},
+    {"id": "fx", "label": {"zh": "特效", "en": "Effects"}}
+  ],
+  "groups": [
+    {
+      "id": "base",
+      "section": "color",
+      "label": {"zh": "基础色", "en": "Base colour"},
+      "tier": "basic",
+      "slots": ["BaseDielectricMap"],
+      "params": [
+        {"param": "BaseColor", "kind": "color", "channels": "rgb", "label": {"zh": "发色", "en": "Hair tint"}}
+      ]
+    },
+    {
+      "id": "shadow",
+      "section": "color",
+      "label": {"zh": "阴影色", "en": "Shadow colour"},
+      "tier": "basic",
+      "slots": ["EF_ShadowLut"],
+      "note": {"zh": "启用查找表时，亮度与饱和度由贴图接管。", "en": "The LUT replaces manual brightness and saturation at full weight."},
+      "params": [
+        {"param": "EF_UseShadowLut", "kind": "float", "label": {"zh": "阴影查找表权重", "en": "Shadow LUT weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_ShadowColorBrightness", "kind": "float", "label": {"zh": "暗面亮度", "en": "Shadow brightness"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF_ShadowColorSaturation", "kind": "float", "label": {"zh": "暗面饱和度", "en": "Shadow saturation"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF_ShadowTint", "kind": "float", "label": {"zh": "阴影染色", "en": "Shadow tint"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_ShadowMaskStrength", "kind": "float", "label": {"zh": "阴影遮罩强度", "en": "Shadow mask strength"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "toon",
+      "section": "lighting",
+      "label": {"zh": "明暗交界", "en": "Toon shading"},
+      "tier": "more",
+      "slots": ["EF_DiffRamp"],
+      "params": [
+        {"param": "EF_LitCos", "kind": "float", "label": {"zh": "亮面余弦", "en": "Lit cosine"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_ShadowCos", "kind": "float", "label": {"zh": "暗面余弦", "en": "Shadow cosine"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_ToonNormal", "kind": "float", "label": {"zh": "法线偏转", "en": "Normal rotation"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_ToonJitter", "kind": "float", "label": {"zh": "逐帧扰动", "en": "Temporal jitter"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "lobe",
+      "section": "surface",
+      "label": {"zh": "发丝主高光", "en": "Primary hair highlight"},
+      "tier": "basic",
+      "slots": ["EF_HairP", "EF_SpecRamp"],
+      "params": [
+        {"param": "EF_AnisotropyIntensity", "kind": "float", "label": {"zh": "主高光强度", "en": "Primary intensity"}, "min": 0, "max": 6, "step": 0.01},
+        {"param": "EF_AnisotropyValue", "kind": "float", "label": {"zh": "主高光偏移", "en": "Primary shift"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_AnisotropyEdgeFade", "kind": "float", "label": {"zh": "侧视衰减指数", "en": "Side fade exponent"}, "min": 0, "max": 10, "step": 0.01},
+        {"param": "EF_AnisotropyDirX", "kind": "float", "label": {"zh": "发丝方向偏移", "en": "Strand direction offset"}, "min": -2, "max": 2, "step": 0.01},
+        {"param": "EF_SpecGain", "kind": "float", "label": {"zh": "整体高光倍率", "en": "Overall specular gain"}, "min": 0, "max": 4, "step": 0.01}
+      ]
+    },
+    {
+      "id": "lobe2",
+      "section": "color",
+      "label": {"zh": "发丝副高光", "en": "Secondary hair highlight"},
+      "tier": "basic",
+      "slots": ["EF_HairP"],
+      "params": [
+        {"param": "EF_AnisotropyColor2", "kind": "color", "channels": "rgb", "label": {"zh": "副高光色", "en": "Secondary tint"}},
+        {"param": "EF_AnisotropyValue2", "kind": "float", "label": {"zh": "偏移", "en": "Shift"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_AnisotropyRange2", "kind": "float", "label": {"zh": "范围", "en": "Spread"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "strand",
+      "section": "surface",
+      "label": {"zh": "发丝法线", "en": "Hair normals"},
+      "tier": "more",
+      "slots": ["EF_SpecNormal"],
+      "params": [
+        {"param": "EF_UseSpecNormal", "kind": "float", "label": {"zh": "高光法线权重", "en": "Specular normal weight"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "lines",
+      "section": "detail",
+      "label": {"zh": "发丝线条", "en": "Hair streaks"},
+      "tier": "basic",
+      "slots": ["EF_LineMap"],
+      "params": [
+        {"param": "EF_LineIntensity", "kind": "float", "label": {"zh": "线条强度", "en": "Streak strength"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF_LineSaturation", "kind": "float", "label": {"zh": "线条饱和度", "en": "Streak saturation"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF_LineValue", "kind": "float", "label": {"zh": "位置", "en": "Position"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_LineRange", "kind": "float", "label": {"zh": "范围", "en": "Spread"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_UseLineMap", "kind": "float", "label": {"zh": "线条贴图权重", "en": "Line map weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_LineAmount", "kind": "float", "label": {"zh": "程序线条密度", "en": "Procedural frequency"}, "min": 0, "max": 100, "step": 1}
+      ]
+    },
+    {
+      "id": "line_uv",
+      "section": "detail",
+      "label": {"zh": "线条贴图坐标", "en": "Line map UV"},
+      "tier": "more",
+      "slots": ["EF_LineMap"],
+      "params": [
+        {"param": "EF_LineST", "kind": "float", "component": "x", "label": {"zh": "U 缩放", "en": "U scale"}, "min": -4, "max": 4, "step": 0.01},
+        {"param": "EF_LineST", "kind": "float", "component": "y", "label": {"zh": "V 缩放", "en": "V scale"}, "min": -4, "max": 4, "step": 0.01},
+        {"param": "EF_LineST", "kind": "float", "component": "z", "label": {"zh": "U 偏移", "en": "U offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_LineST", "kind": "float", "component": "w", "label": {"zh": "V 偏移", "en": "V offset"}, "min": -1, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "stroke_uv",
+      "section": "detail",
+      "label": {"zh": "高光笔触", "en": "Highlight strokes"},
+      "tier": "more",
+      "slots": ["EF_StrokeMap"],
+      "params": [
+        {"param": "EF_StrokeScale", "kind": "float", "label": {"zh": "笔触强度", "en": "Stroke amount"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_StrokeST", "kind": "float", "component": "x", "label": {"zh": "U 缩放", "en": "U scale"}, "min": -4, "max": 4, "step": 0.01},
+        {"param": "EF_StrokeST", "kind": "float", "component": "y", "label": {"zh": "V 缩放", "en": "V scale"}, "min": -4, "max": 4, "step": 0.01},
+        {"param": "EF_StrokeST", "kind": "float", "component": "z", "label": {"zh": "U 偏移", "en": "U offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_StrokeST", "kind": "float", "component": "w", "label": {"zh": "V 偏移", "en": "V offset"}, "min": -1, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "emission",
+      "section": "fx",
+      "label": {"zh": "自发光", "en": "Emission"},
+      "tier": "basic",
+      "slots": ["EF_EmissionMap"],
+      "params": [
+        {"param": "EF_EmissionColor", "kind": "color", "channels": "rgb", "label": {"zh": "自发光色", "en": "Emission tint"}},
+        {"param": "EF_EmissionColor", "kind": "float", "component": "w", "label": {"zh": "贴图发光倍率", "en": "Mapped emission gain"}, "min": 0, "max": 6, "step": 0.01},
+        {"param": "EF_EmissionExposure", "kind": "float", "label": {"zh": "曝光补偿", "en": "Exposure compensation"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_OverflowEmit", "kind": "float", "label": {"zh": "超白转发光", "en": "Overbright emission"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    }
+  ],
+  "ignore": ["EF_DebugView", "EF_Auto_LightDir", "EF_Auto_HeadRight", "EF_Auto_HeadForward"],
+  "textures": [
+    {
+      "texture": "BaseDielectricMap",
+      "label": {"zh": "底图", "en": "Albedo"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "底色", "en": "Base colour"}}
+      ]
+    },
+    {"texture": "NormalRoughnessMap", "label": {"zh": "法线与粗糙度", "en": "Normal and roughness"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "AlphaTranslucentOcclusionCavityMap", "label": {"zh": "透明度与遮罩", "en": "Opacity and masks"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "Rec_Rain_WaterRiple", "label": {"zh": "原生雨滴波纹", "en": "Native rain ripple"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "Rec_Rain_WetMask", "label": {"zh": "原生湿润遮罩", "en": "Native wetness mask"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "MaskMap", "label": {"zh": "原生遮罩", "en": "Native mask"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {
+      "texture": "EF_HairP",
+      "label": {"zh": "发丝参数", "en": "Hair parameters"},
+      "channels": [
+        {"channel": "R", "label": {"zh": "切线权重", "en": "Tangent weight"}},
+        {"channel": "G", "label": {"zh": "主高光遮罩", "en": "Primary highlight mask"}},
+        {"channel": "B", "label": {"zh": "阴影遮罩", "en": "Shadow mask"}},
+        {"channel": "A", "label": {"zh": "副高光遮罩", "en": "Secondary highlight mask"}}
+      ]
+    },
+    {
+      "texture": "EF_SpecNormal",
+      "label": {"zh": "高光法线", "en": "Specular normal"},
+      "channels": [
+        {"channel": "RG", "label": {"zh": "高光法线 XY", "en": "Specular normal XY"}}
+      ]
+    },
+    {
+      "texture": "EF_SpecRamp",
+      "label": {"zh": "高光色阶 RS", "en": "Specular ramp RS"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "高光色", "en": "Specular colour"}}
+      ]
+    },
+    {
+      "texture": "EF_LineMap",
+      "label": {"zh": "发丝线条", "en": "Hair streaks"},
+      "channels": [
+        {"channel": "R", "label": {"zh": "线条遮罩", "en": "Streak mask"}}
+      ]
+    },
+    {
+      "texture": "EF_StrokeMap",
+      "label": {"zh": "笔触", "en": "Highlight strokes"},
+      "channels": [
+        {"channel": "R", "label": {"zh": "高光偏移", "en": "Highlight shift"}}
+      ]
+    },
+    {
+      "texture": "EF_DiffRamp",
+      "label": {"zh": "漫反射色阶 RD", "en": "Diffuse ramp RD"},
+      "channels": [
+        {"channel": "A", "label": {"zh": "明暗权重", "en": "Shading weight"}}
+      ]
+    },
+    {
+      "texture": "EF_ShadowLut",
+      "label": {"zh": "阴影颜色查找表", "en": "Shadow colour LUT"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "阴影色", "en": "Shadow colour"}}
+      ]
+    },
+    {
+      "texture": "EF_EmissionMap",
+      "label": {"zh": "自发光", "en": "Emission"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "自发光", "en": "Emission"}}
+      ]
+    }
+  ],
+  "effects": {
+    "id": "_chainsaw/mastermaterial/dimcirui/re4_endfield2_hair.mmtr",
+    "params": 61,
+    "rules": [
+      {"param": "EF_LineST", "components": "xyzw", "texture": "EF_LineMap", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_StrokeST", "components": "xyzw", "texture": "EF_StrokeMap", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_AnisotropyIntensity", "components": "x", "texture": "EF_SpecRamp", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_AnisotropyValue", "components": "x", "texture": "EF_SpecRamp", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_AnisotropyIntensity", "components": "x", "texture": "EF_HairP", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_EmissionColor", "components": "xyzw", "texture": "EF_EmissionMap", "nulls": ["systems/rendering/nullblack"]}
+    ]
+  }
+}

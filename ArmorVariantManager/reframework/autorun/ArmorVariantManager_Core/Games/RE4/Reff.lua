@@ -75,6 +75,10 @@ function Reff.new(deps)
     -- palette_sel = 网页选中的材质键("slot/材质"),只给它们读当前值;
     -- palette_cache[mesh|序号] = { name, has = {参数 = 类型}, main, addons, missing },mesh 换实例就是新键
     local palette_open, palette_sel, palette_cache = false, {}, {}
+    -- 换图和恢复不改变 MDF 路径。只在成功写回后让这一个材质重新识别贴图。
+    function controller.texture_changed(mesh, j)
+        palette_cache[tostring(mesh) .. "|" .. j] = nil
+    end
     local palette_dirty = false   -- 拖动中的实时写入还没存盘
     -- 一份调色覆盖表(方案)。scheme = "" / nil 表示「选中的那一份」:初始(mdf2 原值)只读,
     -- create = true 时选着初始就自动新建一个方案并选中,接住这次修改。方案不存在返回 nil
@@ -196,7 +200,7 @@ function Reff.new(deps)
     end
 
     -- 一个材质的识别结果(缓存)。missing = 映射里写了、但这个材质没有或类型不对的参数
-    local function palette_info(mesh, j, profiles, resource)
+    local function palette_info(mesh, j, profiles, resource, path_of)
         local key = tostring(mesh) .. "|" .. j
         local c = palette_cache[key]
         if c and c.resource == resource then return c end
@@ -214,7 +218,7 @@ function Reff.new(deps)
                     master = effects_generic
                 else
                     textures = Palette.read_textures(mesh, j)
-                    master = Palette.find_master(effects_index, mesh:call("getMaterialVariableNum", j), textures)
+                    master = Palette.find_master(effects_index, mesh:call("getMaterialVariableNum", j), textures, path_of, name)
                 end
             end)
             if not ok_m then textures, master = nil, nil end
@@ -244,6 +248,7 @@ function Reff.new(deps)
         c = { name = name, vars = vars, has = has, main = main, addons = ids, addon_list = addons, missing = missing,
               generic = (not main) and Palette.generic(has) or nil, ineffective = dead }
         c.resource = resource
+        if main and main.has_slots then c.textures = textures end
         palette_cache[key] = c
         return c
     end
@@ -285,7 +290,7 @@ function Reff.new(deps)
         local pal = palette_table(config, scheme) or {}
         local out = { materials = {}, profiles = {}, values = {}, overrides = {}, selected = {},
                       errors = deps.palette_profile_errors(), scheme = scheme }
-        local used, live, sel, listed = {}, {}, {}, {}
+        local used, live, sel, listed, bound = {}, {}, {}, {}, {}
         for _, k in ipairs(palette_sel) do sel[k] = true end
         local first_key = palette_sel[1]
         local common_mmtr, all_shapes = nil, profile.name == "RE4"
@@ -297,10 +302,14 @@ function Reff.new(deps)
             -- 「替换 mdf」能不能用:ok / packed(不是松散文件)/ plugin(原生插件太旧)
             local replace = profile.name == "RE4" and mesh and MdfReplace.check(mesh) or nil
             local masters
+            local function path_of(name)
+                if not masters then masters = deps.palette_masters and deps.palette_masters(mesh) or {} end
+                return masters[name]
+            end
             local resource = profile.name == "RE4" and Utils.get_material_resource_path(mesh) or nil
             local ok, count = pcall(function() return mesh and mesh:call("get_MaterialNum") or 0 end)
             for j = 0, (ok and count or 0) - 1 do
-                local okc, c = pcall(palette_info, mesh, j, profiles, resource)
+                local okc, c = pcall(palette_info, mesh, j, profiles, resource, path_of)
                 if okc and type(c.name) == "string" then
                     live[tostring(mesh) .. "|" .. j] = true
                     local key = slot .. "/" .. c.name
@@ -322,11 +331,14 @@ function Reff.new(deps)
                         if sel[key] then
                             -- 映射只给选中的材质带(界面只按选中的材质列参数),省得每份快照都把所有映射发一遍
                             if c.main then used[c.main.id] = c.main end
+                            if #palette_sel == 1 and c.textures then
+                                c.bound = c.bound or Palette.bound_groups(c.main.groups, c.textures)
+                                bound[c.main.id] = c.bound
+                            end
                             for _, a in ipairs(c.addon_list) do used[a.id] = a end
                             out.selected[#out.selected + 1] = key
                             -- 比较完整路径，不能以调色映射或文件名判断。每个选中的部位只查一次。
-                            if not masters then masters = deps.palette_masters and deps.palette_masters(mesh) or {} end
-                            local path = masters[c.name]
+                            local path = path_of(c.name)
                             if not DissolveStyles.shape_kind(path) then all_shapes = false end
                             if common_mmtr ~= false then
                                 if not path or (common_mmtr and common_mmtr:lower() ~= path:lower()) then
@@ -357,7 +369,7 @@ function Reff.new(deps)
         if common_mmtr and #out.selected == #palette_sel then out.mmtr = common_mmtr end
         for key in pairs(palette_cache) do if not live[key] then palette_cache[key] = nil end end
         for id, p in pairs(used) do
-            local groups = p.groups
+            local groups = bound[id] or p.groups
             -- 兼容混选旧模板。只改快照，不能改共享的内置材质库。
             if id == "re4_dissolve_v2" and not all_shapes then
                 groups = {}
@@ -647,6 +659,10 @@ function Reff.new(deps)
         end,
         -- 调色盘。view:网页打开 / 关闭调色页、换选中的材质(不改配置)
         ["palette-view"] = function(p, cfg, cur)
+            -- 换贴图后重开页面刷新绑定。保持页面打开时沿用缓存，避免每帧重新枚举。
+            if p.open == true and not palette_open then
+                for key, row in pairs(palette_cache) do if row.textures then palette_cache[key] = nil end end
+            end
             palette_open = p.open == true
 
             local keys = {}

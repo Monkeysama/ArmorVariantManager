@@ -1,0 +1,347 @@
+{
+  "format": 1,
+  "id": "re4_endfield3_clothforward",
+  "label": {"zh": "终末地 V3 · 衣料", "en": "Endfield V3 · Cloth"},
+  "source": "REE-lilToon/Endfield/shaders/ef3/forward/cloth.hlsl",
+  "priority": 110,
+  "no_lend": true,
+  "shader_thresholds": true,
+  "match": {"all": ["EF3_ClothTint", "EF3_SourceP", "EF3_ProbeControl", "EF_ClearCoatColor"], "master": "_chainsaw/mastermaterial/dimcirui/re4_endfield3_clothforward.mmtr"},
+  "sections": [
+    {"id": "color", "label": {"zh": "颜色", "en": "Colour"}},
+    {"id": "lighting", "label": {"zh": "光照", "en": "Lighting"}},
+    {"id": "surface", "label": {"zh": "表面", "en": "Surface"}},
+    {"id": "fx", "label": {"zh": "特效", "en": "Effects"}},
+    {"id": "detail", "label": {"zh": "细节", "en": "Details"}}
+  ],
+  "groups": [
+    {
+      "id": "fabric",
+      "section": "color",
+      "label": {"zh": "主色", "en": "Main colour"},
+      "tier": "basic",
+      "slots": ["BaseDielectricMap"],
+      "params": [
+        {"param": "EF3_ClothTint", "kind": "color", "channels": "rgb", "label": {"zh": "底色乘色", "en": "Base tint"}}
+      ]
+    },
+    {
+      "id": "shadow",
+      "section": "color",
+      "label": {"zh": "阴影色", "en": "Shadow colour"},
+      "tier": "basic",
+      "slots": ["EF_ShadowLut"],
+      "note": {"zh": "启用查找表时，亮度与饱和度由贴图接管。", "en": "The LUT replaces manual brightness and saturation at full weight."},
+      "params": [
+        {"param": "EF_UseShadowLut", "kind": "bool", "label": {"zh": "使用阴影查找表", "en": "Use shadow LUT"}},
+        {"param": "EF_ShadowColorBrightness", "kind": "float", "label": {"zh": "暗面亮度", "en": "Shadow brightness"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF_ShadowColorSaturation", "kind": "float", "label": {"zh": "暗面饱和度", "en": "Shadow saturation"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_ShadowScale", "kind": "float", "label": {"zh": "阴影倍率", "en": "Shadow multiplier"}, "min": 0, "max": 3, "step": 0.01}
+      ]
+    },
+    {
+      "id": "ramp",
+      "section": "lighting",
+      "label": {"zh": "漫反射色阶", "en": "Diffuse ramp"},
+      "tier": "basic",
+      "slots": ["EF_DiffRamp"],
+      "params": [
+        {"param": "EF3_UseRamp", "kind": "bool", "label": {"zh": "使用色阶贴图", "en": "Use ramp texture"}}
+      ]
+    },
+    {
+      "id": "shadow_input",
+      "section": "lighting",
+      "label": {"zh": "照明与遮挡", "en": "Light and occlusion"},
+      "tier": "more",
+      "note": {"zh": "明暗偏移按偏移权重生效。", "en": "The offset is scaled by the offset weight."},
+      "params": [
+        {"param": "EF3_ShadowInputs", "kind": "float", "component": "x", "label": {"zh": "直射光可见度", "en": "Direct visibility"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_ShadowInputs", "kind": "float", "component": "y", "label": {"zh": "自身可见度", "en": "Self visibility"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_ShadowInputs", "kind": "float", "component": "z", "label": {"zh": "明暗偏移", "en": "Shading offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF3_ShadowInputs", "kind": "float", "component": "w", "label": {"zh": "偏移权重", "en": "Offset weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_KeySpecular", "kind": "float", "label": {"zh": "主光高光", "en": "Key specular gain"}, "min": 0, "max": 4, "step": 0.01}
+      ]
+    },
+    {
+      "id": "lights",
+      "section": "lighting",
+      "label": {"zh": "场景光", "en": "Scene lights"},
+      "tier": "more",
+      "params": [
+        {"param": "EF3_NativeShape", "kind": "float", "component": "x", "label": {"zh": "主光强度", "en": "Key light gain"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_NativeShape", "kind": "float", "component": "y", "label": {"zh": "局部光强度", "en": "Local light gain"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_NativeShape", "kind": "float", "component": "z", "label": {"zh": "环境漫反射", "en": "Indirect diffuse"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_NativeShape", "kind": "float", "component": "w", "label": {"zh": "环境反射", "en": "Indirect specular"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_AreaWeight", "kind": "float", "label": {"zh": "面光源权重", "en": "Area light weight"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_BackScale", "kind": "float", "label": {"zh": "逆光强度", "en": "Backlight strength"}, "min": 0, "max": 3, "step": 0.01}
+      ]
+    },
+    {
+      "id": "probe",
+      "section": "lighting",
+      "label": {"zh": "环境探针", "en": "Environment probe"},
+      "tier": "more",
+      "note": {"zh": "沿用游戏中的环境光与曝光。调节亮度时建议保留探针权重。", "en": "Uses scene lighting and exposure. Keep the probe weight when tuning brightness."},
+      "params": [
+        {"param": "EF3_ProbeControl", "kind": "float", "component": "x", "label": {"zh": "探针补光权重", "en": "Probe fill weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_ProbeControl", "kind": "float", "component": "y", "label": {"zh": "探针亮度倍率", "en": "Probe brightness scale"}, "min": 0, "max": 8, "step": 0.01},
+        {"param": "EF3_ProbeControl", "kind": "float", "component": "z", "label": {"zh": "曝光响应", "en": "Exposure response"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_ProbeControl", "kind": "float", "component": "w", "label": {"zh": "场景阴影权重", "en": "Scene shadow weight"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "response",
+      "section": "lighting",
+      "label": {"zh": "明暗响应", "en": "Light response"},
+      "tier": "more",
+      "params": [
+        {"param": "EF3_SourceParams", "kind": "float", "component": "x", "label": {"zh": "亮面增益", "en": "Lit gain"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_SourceParams", "kind": "float", "component": "y", "label": {"zh": "暗面增益", "en": "Shadow gain"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_SourceParams", "kind": "float", "component": "z", "label": {"zh": "亮面环境光去色", "en": "Lit ambient whitening"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_SourceParams", "kind": "float", "component": "w", "label": {"zh": "主光染色", "en": "Key tint weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_AmbientShape", "kind": "float", "component": "x", "label": {"zh": "方向偏移", "en": "Direction bias"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF3_AmbientShape", "kind": "float", "component": "y", "label": {"zh": "方向强度", "en": "Directional gain"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF3_AmbientShape", "kind": "float", "component": "z", "label": {"zh": "基础环境光", "en": "Ambient baseline"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_AmbientShape", "kind": "float", "component": "w", "label": {"zh": "强光增饱和响应", "en": "Bright-light saturation"}, "min": 0, "max": 2, "step": 0.01}
+      ]
+    },
+    {
+      "id": "environment",
+      "section": "lighting",
+      "label": {"zh": "手动环境光", "en": "Manual ambient light"},
+      "tier": "more",
+      "note": {"zh": "亮度为 0 时跟随场景探针，大于 0 时使用手动环境光。", "en": "Zero follows the scene probe. A positive value switches to manual ambient light."},
+      "params": [
+        {"param": "EF3_Ambient", "kind": "color", "channels": "rgb", "label": {"zh": "环境光色", "en": "Ambient tint"}},
+        {"param": "EF3_Ambient", "kind": "float", "component": "w", "label": {"zh": "环境亮度", "en": "Ambient brightness"}, "min": 0, "max": 3, "step": 0.01}
+      ]
+    },
+    {
+      "id": "local",
+      "section": "lighting",
+      "label": {"zh": "局部光", "en": "Local lights"},
+      "tier": "more",
+      "note": {"zh": "响应项的作用随已有的局部光模式变化。", "en": "The response depends on the current local light mode."},
+      "params": [
+        {"param": "EF3_LocalParams", "kind": "float", "component": "x", "label": {"zh": "局部光响应", "en": "Local response"}, "min": -1, "max": 2, "step": 0.01},
+        {"param": "EF3_LocalScale", "kind": "float", "component": "y", "label": {"zh": "局部高光倍率", "en": "Local specular gain"}, "min": 0, "max": 3, "step": 0.01}
+      ]
+    },
+    {
+      "id": "filter",
+      "section": "surface",
+      "label": {"zh": "贴图细节", "en": "Texture detail"},
+      "tier": "more",
+      "params": [
+        {"param": "EF3_MapBias", "kind": "float", "label": {"zh": "Mip 偏移", "en": "Mip bias"}, "min": -3, "max": 3, "step": 0.05}
+      ]
+    },
+    {
+      "id": "rim",
+      "section": "color",
+      "label": {"zh": "边缘光", "en": "Rim light"},
+      "tier": "basic",
+      "params": [
+        {"param": "EF3_RimColor", "kind": "color", "channels": "rgb", "label": {"zh": "边缘光色", "en": "Rim colour"}},
+        {"param": "EF3_RimColor", "kind": "float", "component": "w", "label": {"zh": "强度", "en": "Intensity"}, "min": 0, "max": 5, "step": 0.01}
+      ]
+    },
+    {
+      "id": "rim_shape",
+      "section": "lighting",
+      "label": {"zh": "边缘光方向与宽度", "en": "Rim direction and width"},
+      "tier": "more",
+      "params": [
+        {"param": "EF3_RimParams", "kind": "float", "component": "x", "label": {"zh": "水平分量", "en": "Horizontal direction"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF3_RimParams", "kind": "float", "component": "y", "label": {"zh": "垂直分量", "en": "Vertical direction"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF3_RimParams", "kind": "float", "component": "z", "label": {"zh": "底色影响", "en": "Albedo weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_RimParams", "kind": "float", "component": "w", "label": {"zh": "边缘宽度", "en": "Rim width"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "spec",
+      "section": "surface",
+      "label": {"zh": "织物高光", "en": "Fabric specular"},
+      "tier": "basic",
+      "slots": ["EF_SpecRamp", "EF3_PackedP", "NormalRoughnessMap", "AlphaTranslucentOcclusionCavityMap"],
+      "params": [
+        {"param": "EF_UseSpecRamp", "kind": "bool", "label": {"zh": "使用高光色阶", "en": "Use specular ramp"}},
+        {"param": "EF_SpecRampIridescentMode", "kind": "float", "label": {"zh": "虹彩模式权重", "en": "Iridescent mode weight"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "weave",
+      "section": "surface",
+      "label": {"zh": "各向异性", "en": "Anisotropic highlights"},
+      "tier": "basic",
+      "params": [
+        {"param": "EF_UseAnisotropy", "kind": "bool", "label": {"zh": "使用各向异性", "en": "Use anisotropy"}},
+        {"param": "EF_AnisotropyUseGeometryTangent", "kind": "bool", "label": {"zh": "使用模型切线", "en": "Use mesh tangent"}},
+        {"param": "EF_AnisotropyDirectionMain", "kind": "float", "label": {"zh": "主高光方向", "en": "Primary direction"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_AnisotropyIntensityMultiplier", "kind": "float", "label": {"zh": "强度倍率", "en": "Intensity multiplier"}, "min": 0, "max": 5, "step": 0.01},
+        {"param": "EF_AnisotropyColorAdditional", "kind": "color", "channels": "rgb", "label": {"zh": "副高光色", "en": "Secondary tint"}},
+        {"param": "EF_AnisotropyDirectionAdditional", "kind": "float", "label": {"zh": "副高光方向", "en": "Secondary direction"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_AnisotropyOffsetAdditional", "kind": "float", "label": {"zh": "副高光偏移", "en": "Secondary offset"}, "min": -2, "max": 2, "step": 0.01}
+      ]
+    },
+    {
+      "id": "coat",
+      "section": "surface",
+      "label": {"zh": "清漆层", "en": "Clear coat"},
+      "tier": "basic",
+      "slots": ["EF_ClearCoatMask"],
+      "params": [
+        {"param": "EF_ClearCoat", "kind": "bool", "label": {"zh": "启用清漆", "en": "Enable coat"}},
+        {"param": "EF_ClearCoatColor", "kind": "color", "channels": "rgb", "label": {"zh": "清漆色", "en": "Coat colour"}},
+        {"param": "EF_ClearCoatColor", "kind": "float", "component": "w", "label": {"zh": "清漆金属度", "en": "Coat metallic"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_ClearCoatSmoothness", "kind": "float", "label": {"zh": "清漆平滑度", "en": "Coat smoothness"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_ClearCoatNormalMode", "kind": "float", "label": {"zh": "法线贴图权重", "en": "Normal map weight"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "reflect",
+      "section": "surface",
+      "label": {"zh": "反射与 MatCap", "en": "Reflection and MatCap"},
+      "tier": "basic",
+      "slots": ["EF_MatcapTex"],
+      "params": [
+        {"param": "EF_UseMatcap", "kind": "bool", "label": {"zh": "使用 MatCap 替代环境反射", "en": "Replace environment reflection with MatCap"}},
+        {"param": "EF_MatcapColor", "kind": "color", "channels": "rgb", "label": {"zh": "MatCap 乘色", "en": "MatCap tint"}},
+        {"param": "EF3_CubeColor", "kind": "color", "channels": "rgb", "label": {"zh": "手动反射色", "en": "Manual reflection colour"}},
+        {"param": "EF3_CubeColor", "kind": "float", "component": "w", "label": {"zh": "手动反射权重", "en": "Manual reflection weight"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "parallax",
+      "section": "fx",
+      "label": {"zh": "视差发光", "en": "Parallax glow"},
+      "tier": "basic",
+      "slots": ["EF_ParallaxTex"],
+      "params": [
+        {"param": "EF_UseParallax", "kind": "bool", "label": {"zh": "启用视差", "en": "Enable parallax"}},
+        {"param": "EF_ParallaxColor", "kind": "color", "channels": "rgb", "label": {"zh": "发光色", "en": "Glow colour"}},
+        {"param": "EF_ParallaxScale", "kind": "float", "label": {"zh": "视差深度", "en": "Parallax depth"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_ParallaxMarchNum", "kind": "float", "label": {"zh": "步数", "en": "Ray steps"}, "min": 1, "max": 20, "step": 1},
+        {"param": "EF_ParallaxUseNormal", "kind": "bool", "label": {"zh": "使用贴图法线", "en": "Use mapped normals"}}
+      ]
+    },
+    {
+      "id": "parallax_uv",
+      "section": "detail",
+      "label": {"zh": "视差贴图坐标", "en": "Parallax UV"},
+      "tier": "more",
+      "slots": ["EF_ParallaxTex"],
+      "params": [
+        {"param": "EF_ParallaxST", "kind": "float", "component": "x", "label": {"zh": "U 缩放", "en": "U scale"}, "min": -4, "max": 4, "step": 0.01},
+        {"param": "EF_ParallaxST", "kind": "float", "component": "y", "label": {"zh": "V 缩放", "en": "V scale"}, "min": -4, "max": 4, "step": 0.01},
+        {"param": "EF_ParallaxST", "kind": "float", "component": "z", "label": {"zh": "U 偏移", "en": "U offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_ParallaxST", "kind": "float", "component": "w", "label": {"zh": "V 偏移", "en": "V offset"}, "min": -1, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "emission",
+      "section": "fx",
+      "label": {"zh": "自发光", "en": "Emission"},
+      "tier": "basic",
+      "slots": ["EF_EmissionMap"],
+      "params": [
+        {"param": "EF_EmissionColor", "kind": "color", "channels": "rgb", "label": {"zh": "自发光色", "en": "Emission tint"}}
+      ]
+    }
+  ],
+  "ignore": ["EF3_SourceP", "EF3_SourceDN", "EF3_MapFormat", "EF3_SourceLight", "EF_DebugView"],
+  "textures": [
+    {
+      "texture": "BaseDielectricMap",
+      "label": {"zh": "底图", "en": "Albedo"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "底色", "en": "Base colour"}}
+      ]
+    },
+    {"texture": "NormalRoughnessMap", "label": {"zh": "法线与粗糙度", "en": "Normal and roughness"}},
+    {"texture": "AlphaTranslucentOcclusionCavityMap", "label": {"zh": "透明度与遮罩", "en": "Opacity and masks"}},
+    {"texture": "FakeSphereMap", "label": {"zh": "原生球面反射槽", "en": "Native sphere reflection slot"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "FakeSphereBaseAlphaMap", "label": {"zh": "原生球面颜色槽", "en": "Native sphere overlay slot"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {
+      "texture": "EF_DiffRamp",
+      "label": {"zh": "漫反射色阶 RD", "en": "Diffuse ramp RD"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "色阶颜色", "en": "Ramp tint"}},
+        {"channel": "A", "label": {"zh": "明暗权重", "en": "Shading weight"}}
+      ]
+    },
+    {
+      "texture": "EF_SpecRamp",
+      "label": {"zh": "高光色阶 RS", "en": "Specular ramp RS"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "高光色", "en": "Specular colour"}}
+      ]
+    },
+    {
+      "texture": "EF_ClearCoatMask",
+      "label": {"zh": "清漆遮罩", "en": "Clear coat mask"},
+      "channels": [
+        {"channel": "R", "label": {"zh": "清漆覆盖", "en": "Coat coverage"}}
+      ]
+    },
+    {
+      "texture": "EF_EmissionMap",
+      "label": {"zh": "自发光", "en": "Emission"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "自发光", "en": "Emission"}}
+      ]
+    },
+    {
+      "texture": "EF_ParallaxTex",
+      "label": {"zh": "视差高度", "en": "Parallax height"},
+      "channels": [
+        {"channel": "R", "label": {"zh": "高度", "en": "Height"}}
+      ]
+    },
+    {
+      "texture": "EF_ShadowLut",
+      "label": {"zh": "阴影颜色查找表", "en": "Shadow colour LUT"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "阴影色", "en": "Shadow colour"}}
+      ]
+    },
+    {
+      "texture": "EF_MatcapTex",
+      "label": {"zh": "球面反射", "en": "MatCap"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "反射颜色", "en": "Reflection colour"}}
+      ]
+    },
+    {
+      "texture": "EF3_PackedP",
+      "label": {"zh": "衣料表面参数", "en": "Cloth surface parameters"},
+      "channels": [
+        {"channel": "R", "label": {"zh": "金属度", "en": "Metallic"}},
+        {"channel": "G", "label": {"zh": "高光遮罩", "en": "Specular mask"}},
+        {"channel": "B", "label": {"zh": "遮蔽", "en": "Occlusion"}},
+        {"channel": "A", "label": {"zh": "平滑度", "en": "Smoothness"}}
+      ]
+    }
+  ],
+  "effects": {
+    "id": "_chainsaw/mastermaterial/dimcirui/re4_endfield3_clothforward.mmtr",
+    "params": 68,
+    "path_required": true,
+    "rules": [
+      {"param": "EF_UseSpecRamp", "components": "x", "texture": "EF_SpecRamp", "nulls": ["systems/rendering/nullwhite"]},
+      {"param": "EF_ClearCoatColor", "components": "xyzw", "texture": "EF_ClearCoatMask", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_ClearCoatSmoothness", "components": "x", "texture": "EF_ClearCoatMask", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_ClearCoat", "components": "x", "texture": "EF_ClearCoatMask", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_ClearCoatNormalMode", "components": "x", "texture": "EF_ClearCoatMask", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_MatcapColor", "components": "xyz", "texture": "EF_MatcapTex", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_UseParallax", "components": "x", "texture": "EF_ParallaxTex", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_ParallaxColor", "components": "xyz", "texture": "EF_ParallaxTex", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_ParallaxScale", "components": "x", "texture": "EF_ParallaxTex", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_ParallaxMarchNum", "components": "x", "texture": "EF_ParallaxTex", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_ParallaxUseNormal", "components": "x", "texture": "EF_ParallaxTex", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_ParallaxST", "components": "xyzw", "texture": "EF_ParallaxTex", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_EmissionColor", "components": "xyz", "texture": "EF_EmissionMap", "nulls": ["systems/rendering/nullblack"]}
+    ]
+  }
+}

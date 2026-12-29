@@ -1,0 +1,213 @@
+{
+  "format": 1,
+  "id": "re4_endfield2_skin",
+  "label": {"zh": "终末地 V2 · 皮肤", "en": "Endfield V2 · Skin"},
+  "source": "REE-lilToon/Endfield/shaders/re4_skin.src.hlsl",
+  "priority": 110,
+  "no_lend": true,
+  "match": {"all": ["EF_SDFStrength", "EF_EmotionBlend", "EF_ToonNormal", "EF_Auto_LightDir"], "none": ["EF3_Body", "EF3_Tint", "EF3_ClothTint"]},
+  "sections": [
+    {"id": "color", "label": {"zh": "颜色", "en": "Colour"}},
+    {"id": "lighting", "label": {"zh": "光照", "en": "Lighting"}},
+    {"id": "detail", "label": {"zh": "细节", "en": "Details"}},
+    {"id": "surface", "label": {"zh": "表面", "en": "Surface"}},
+    {"id": "fx", "label": {"zh": "特效", "en": "Effects"}}
+  ],
+  "groups": [
+    {
+      "id": "base",
+      "section": "color",
+      "label": {"zh": "基础色", "en": "Base colour"},
+      "tier": "basic",
+      "slots": ["BaseDielectricMap"],
+      "params": [
+        {"param": "BaseColor", "kind": "color", "channels": "rgb", "label": {"zh": "肤色", "en": "Skin tint"}}
+      ]
+    },
+    {
+      "id": "shadow",
+      "section": "color",
+      "label": {"zh": "阴影色", "en": "Shadow colour"},
+      "tier": "basic",
+      "slots": ["EF_ShadowLut"],
+      "note": {"zh": "启用查找表时，亮度与饱和度由贴图接管。", "en": "The LUT replaces manual brightness and saturation at full weight."},
+      "params": [
+        {"param": "EF_UseShadowLut", "kind": "float", "label": {"zh": "阴影查找表权重", "en": "Shadow LUT weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_ShadowColorBrightness", "kind": "float", "label": {"zh": "暗面亮度", "en": "Shadow brightness"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF_ShadowColorSaturation", "kind": "float", "label": {"zh": "暗面饱和度", "en": "Shadow saturation"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF_ShadowTint", "kind": "float", "label": {"zh": "阴影染色", "en": "Shadow tint"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_ShadowMaskStrength", "kind": "float", "label": {"zh": "阴影遮罩强度", "en": "Shadow mask strength"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "toon",
+      "section": "lighting",
+      "label": {"zh": "明暗交界", "en": "Toon shading"},
+      "tier": "more",
+      "slots": ["EF_DiffRamp"],
+      "params": [
+        {"param": "EF_LitCos", "kind": "float", "label": {"zh": "亮面余弦", "en": "Lit cosine"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_ShadowCos", "kind": "float", "label": {"zh": "暗面余弦", "en": "Shadow cosine"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_ToonNormal", "kind": "float", "label": {"zh": "法线偏转", "en": "Normal rotation"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_ToonJitter", "kind": "float", "label": {"zh": "逐帧扰动", "en": "Temporal jitter"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "sdf_rim",
+      "section": "color",
+      "label": {"zh": "轮廓染色", "en": "Contour tint"},
+      "tier": "basic",
+      "slots": ["EF_SDFMask"],
+      "params": [
+        {"param": "EF_SDFRimColor", "kind": "color", "channels": "rgb", "label": {"zh": "轮廓乘色", "en": "Contour tint"}},
+        {"param": "EF_SDFRimColor", "kind": "float", "component": "w", "label": {"zh": "染色强度", "en": "Tint strength"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF_FaceRimOffScale", "kind": "float", "label": {"zh": "面部边缘权重", "en": "Face edge weight"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF_SkinRimOffScale", "kind": "float", "label": {"zh": "身体边缘权重", "en": "Body edge weight"}, "min": 0, "max": 3, "step": 0.01}
+      ]
+    },
+    {
+      "id": "sdf",
+      "section": "detail",
+      "label": {"zh": "面部阴影", "en": "Face shading"},
+      "tier": "basic",
+      "slots": ["EF_SDFMap", "EF_SDFMask"],
+      "note": {"zh": "SDF 主要作用于面部。身体按法线计算明暗。", "en": "Face shading uses the SDF. The body is shaded by its normals."},
+      "params": [
+        {"param": "EF_SDFStrength", "kind": "float", "label": {"zh": "面部 SDF 权重", "en": "Face SDF weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_SDFBack", "kind": "float", "label": {"zh": "逆光修正", "en": "Backlight correction"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF_SDFViewWeight", "kind": "float", "label": {"zh": "视角权重", "en": "View weight"}, "min": 0, "max": 2, "step": 0.01}
+      ]
+    },
+    {
+      "id": "emotion",
+      "section": "detail",
+      "label": {"zh": "表情叠色", "en": "Expression overlay"},
+      "tier": "basic",
+      "slots": ["EF_EmotionMap"],
+      "params": [
+        {"param": "EF_EmotionIndex", "kind": "enum", "label": {"zh": "表情格", "en": "Expression tile"}, "options": [{"value": 0, "label": {"zh": "第 1 格", "en": "Tile 1"}}, {"value": 1, "label": {"zh": "第 2 格", "en": "Tile 2"}}, {"value": 2, "label": {"zh": "第 3 格", "en": "Tile 3"}}, {"value": 3, "label": {"zh": "第 4 格", "en": "Tile 4"}}]},
+        {"param": "EF_EmotionBlend", "kind": "float", "label": {"zh": "表情混合", "en": "Expression blend"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "skin_glints",
+      "section": "surface",
+      "label": {"zh": "皮肤高光", "en": "Skin highlights"},
+      "tier": "basic",
+      "slots": ["EF_HighlightMap", "NormalRoughnessMap", "AlphaTranslucentOcclusionCavityMap"],
+      "params": [
+        {"param": "EF_HighlightIntensity", "kind": "float", "label": {"zh": "贴图高光强度", "en": "Highlight map intensity"}, "min": 0, "max": 4, "step": 0.01},
+        {"param": "EF_HighlightMapVector", "kind": "float", "component": "x", "label": {"zh": "水平跟随", "en": "Horizontal tracking"}, "min": -0.5, "max": 0.5, "step": 0.001},
+        {"param": "EF_HighlightMapVector", "kind": "float", "component": "y", "label": {"zh": "垂直跟随", "en": "Vertical tracking"}, "min": -0.5, "max": 0.5, "step": 0.001}
+      ]
+    },
+    {
+      "id": "rim",
+      "section": "color",
+      "label": {"zh": "边缘光", "en": "Rim light"},
+      "tier": "basic",
+      "params": [
+        {"param": "EF_RimLightColor", "kind": "color", "channels": "rgb", "label": {"zh": "边缘光色", "en": "Rim colour"}},
+        {"param": "EF_RimLightColor", "kind": "float", "component": "w", "label": {"zh": "强度", "en": "Intensity"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_RimLightStart", "kind": "float", "label": {"zh": "起点", "en": "Start"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_RimLightEnd", "kind": "float", "label": {"zh": "终点", "en": "End"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "emission",
+      "section": "fx",
+      "label": {"zh": "自发光", "en": "Emission"},
+      "tier": "basic",
+      "slots": ["EF_EmissionMap"],
+      "params": [
+        {"param": "EF_EmissionColor", "kind": "color", "channels": "rgb", "label": {"zh": "自发光色", "en": "Emission tint"}},
+        {"param": "EF_EmissionColor", "kind": "float", "component": "w", "label": {"zh": "贴图发光倍率", "en": "Mapped emission gain"}, "min": 0, "max": 6, "step": 0.01},
+        {"param": "EF_EmissionExposure", "kind": "float", "label": {"zh": "曝光补偿", "en": "Exposure compensation"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_OverflowEmit", "kind": "float", "label": {"zh": "超白转发光", "en": "Overbright emission"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    }
+  ],
+  "ignore": ["EF_DebugView", "EF_Auto_LightDir", "EF_Auto_HeadRight", "EF_Auto_HeadForward"],
+  "textures": [
+    {
+      "texture": "BaseDielectricMap",
+      "label": {"zh": "底图", "en": "Albedo"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "底色", "en": "Base colour"}}
+      ]
+    },
+    {"texture": "NormalRoughnessMap", "label": {"zh": "法线与粗糙度", "en": "Normal and roughness"}},
+    {
+      "texture": "AlphaTranslucentOcclusionCavityMap",
+      "label": {"zh": "透明度与遮罩", "en": "Opacity and masks"},
+      "channels": [
+        {"channel": "B", "label": {"zh": "阴影遮罩", "en": "Shadow mask"}}
+      ]
+    },
+    {"texture": "Rec_Rain_WaterRiple", "label": {"zh": "原生雨滴波纹", "en": "Native rain ripple"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "Rec_Rain_WetMask", "label": {"zh": "原生湿润遮罩", "en": "Native wetness mask"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "MaskMap", "label": {"zh": "原生遮罩", "en": "Native mask"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {
+      "texture": "EF_SDFMask",
+      "label": {"zh": "面部与身体分区", "en": "Skin region mask"},
+      "channels": [
+        {"channel": "G", "label": {"zh": "法线与面部阴影混合", "en": "Normal and SDF blend"}},
+        {"channel": "B", "label": {"zh": "面部与身体混合", "en": "Face to body blend"}},
+        {"channel": "A", "label": {"zh": "边缘光遮罩", "en": "Rim mask"}}
+      ]
+    },
+    {
+      "texture": "EF_SDFMap",
+      "label": {"zh": "面部有向距离场", "en": "Face signed distance field"},
+      "channels": [
+        {"channel": "R", "label": {"zh": "面部阴影阈值", "en": "Face shadow threshold"}}
+      ]
+    },
+    {
+      "texture": "EF_DiffRamp",
+      "label": {"zh": "漫反射色阶 RD", "en": "Diffuse ramp RD"},
+      "channels": [
+        {"channel": "A", "label": {"zh": "明暗权重", "en": "Shading weight"}}
+      ]
+    },
+    {
+      "texture": "EF_ShadowLut",
+      "label": {"zh": "阴影颜色查找表", "en": "Shadow colour LUT"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "阴影色", "en": "Shadow colour"}}
+      ]
+    },
+    {
+      "texture": "EF_HighlightMap",
+      "label": {"zh": "皮肤高光", "en": "Skin highlights"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "高光颜色", "en": "Highlight colour"}}
+      ]
+    },
+    {
+      "texture": "EF_EmotionMap",
+      "label": {"zh": "表情图集", "en": "Expression atlas"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "表情色", "en": "Expression tint"}},
+        {"channel": "A", "label": {"zh": "表情权重", "en": "Expression weight"}}
+      ]
+    },
+    {
+      "texture": "EF_EmissionMap",
+      "label": {"zh": "自发光", "en": "Emission"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "自发光", "en": "Emission"}}
+      ]
+    }
+  ],
+  "effects": {
+    "id": "_chainsaw/mastermaterial/dimcirui/re4_endfield2_skin.mmtr",
+    "params": 55,
+    "rules": [
+      {"param": "EF_EmotionIndex", "components": "x", "texture": "EF_EmotionMap", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_HighlightIntensity", "components": "x", "texture": "EF_HighlightMap", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_HighlightMapVector", "components": "xy", "texture": "EF_HighlightMap", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_EmissionColor", "components": "xyzw", "texture": "EF_EmissionMap", "nulls": ["systems/rendering/nullblack"]}
+    ]
+  }
+}

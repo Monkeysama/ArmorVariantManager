@@ -3910,6 +3910,7 @@ function Main.start(ctx)
     -- 独立面板:不依赖 REFF 的图形界面(外观照 SKS)。数据走同一个 Reff 控制器,和网页语义一致。
     -- 装没装 REFF 都给入口;画不了(REFramework 太旧)时 available() 为 false,入口不显示
     if Main.reff then
+        if Main.textures then Main.textures.on_changed = Main.reff.texture_changed end
         local ok_p, err_p = pcall(function()
             Main.panel = require("ArmorVariantManager_Core.Games.RE4.Panel.Panel").new({
                 controller = Main.reff, perf = ctx.perf, global_config = global_config, save_global_settings = save_global_settings,

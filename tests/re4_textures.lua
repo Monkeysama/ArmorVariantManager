@@ -53,6 +53,13 @@ assert(not M.palette_blend_of(cfg, {"dark"}, {1}).textures)
 local mask = {{body = {Jacket = true}}}
 local names = {"dark"}
 local source = {body = mesh("white.tex"), armor = mesh("armor.tex")}
+local changed = {}
+runtime.on_changed = function(m, j)
+    if m == source.body or m == source.armor then
+        assert(j == 0)
+        changed[m] = (changed[m] or 0) + 1
+    end
+end
 local function step(refresh, weights)
     runtime.update("p", "Leon", source, cfg, names, mask, weights, refresh, weights ~= nil)
     runtime.finish({{id = "p"}})
@@ -65,6 +72,7 @@ assert(source.body.values[1] == "black.tex" and source.armor.values[1] == "black
 assert(source.body.values[2] == "white.tex" and writes == 2)
 for i = 1, 100 do step(false, {0.8}) end
 assert(scans == 2 and loads == 3 and writes == 2)
+assert(changed[source.body] == 1 and changed[source.armor] == 1, "only notify the palette for actual writes")
 assert(api.set("Leon", "body", "Jacket", "BaseDielectricMap", "red.tex"))
 step(false)
 now = 2
@@ -77,6 +85,8 @@ assert(source.body.values[1] == "black.tex")
 names = {"dark", "light"}
 step(true)
 assert(source.body.values[1] == "white.tex" and source.armor.values[1] == "armor.tex" and refs == 0)
+assert(changed[source.body] == 4 and changed[source.armor] == 2, "restore invalidates the binding too")
+runtime.on_changed = nil
 names = {"dark"}
 step(true)
 -- Cancel a pending batch before it can touch a mesh.

@@ -1,0 +1,156 @@
+{
+  "format": 1,
+  "id": "re4_endfield2_eye",
+  "label": {"zh": "终末地 V2 · 眼睛与眉毛", "en": "Endfield V2 · Eyes and brows"},
+  "source": "REE-lilToon/Endfield/shaders/re4_eye.src.hlsl",
+  "priority": 110,
+  "no_lend": true,
+  "match": {"all": ["EF_EyeHighLightColor", "EF_UseMatcap", "EF_ToonNormal"], "none": ["EF3_Body", "EF3_Tint", "EF3_ClothTint"]},
+  "sections": [
+    {"id": "color", "label": {"zh": "颜色", "en": "Colour"}},
+    {"id": "lighting", "label": {"zh": "光照", "en": "Lighting"}},
+    {"id": "surface", "label": {"zh": "表面", "en": "Surface"}},
+    {"id": "fx", "label": {"zh": "特效", "en": "Effects"}}
+  ],
+  "groups": [
+    {
+      "id": "base",
+      "section": "color",
+      "label": {"zh": "基础色", "en": "Base colour"},
+      "tier": "basic",
+      "slots": ["BaseDielectricMap", "MaskMap"],
+      "params": [
+        {"param": "BaseColor", "kind": "color", "channels": "rgb", "label": {"zh": "眼睛与眉毛底色", "en": "Eye and brow tint"}},
+        {"param": "BaseColor", "kind": "float", "component": "w", "label": {"zh": "散射遮罩倍率", "en": "Scattering mask gain"}, "min": 0, "max": 2, "step": 0.01}
+      ]
+    },
+    {
+      "id": "shadow",
+      "section": "color",
+      "label": {"zh": "阴影色", "en": "Shadow colour"},
+      "tier": "basic",
+      "slots": ["EF_ShadowLut"],
+      "note": {"zh": "启用查找表时，亮度与饱和度由贴图接管。", "en": "The LUT replaces manual brightness and saturation at full weight."},
+      "params": [
+        {"param": "EF_UseShadowLut", "kind": "float", "label": {"zh": "阴影查找表权重", "en": "Shadow LUT weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_ShadowColorBrightness", "kind": "float", "label": {"zh": "暗面亮度", "en": "Shadow brightness"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF_ShadowColorSaturation", "kind": "float", "label": {"zh": "暗面饱和度", "en": "Shadow saturation"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF_ShadowTint", "kind": "float", "label": {"zh": "阴影染色", "en": "Shadow tint"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "toon",
+      "section": "lighting",
+      "label": {"zh": "明暗交界", "en": "Toon shading"},
+      "tier": "more",
+      "slots": ["EF_DiffRamp"],
+      "params": [
+        {"param": "EF_LitCos", "kind": "float", "label": {"zh": "亮面余弦", "en": "Lit cosine"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_ShadowCos", "kind": "float", "label": {"zh": "暗面余弦", "en": "Shadow cosine"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_ToonNormal", "kind": "float", "label": {"zh": "法线偏转", "en": "Normal rotation"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_ToonJitter", "kind": "float", "label": {"zh": "逐帧扰动", "en": "Temporal jitter"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "eye",
+      "section": "color",
+      "label": {"zh": "眼睛高光与散射", "en": "Eye highlights and scattering"},
+      "tier": "basic",
+      "slots": ["MaskMap"],
+      "note": {"zh": "散射遮罩取 MaskMap 红通道。", "en": "The red channel of MaskMap controls scattering."},
+      "params": [
+        {"param": "EF_UseEyeHighlight", "kind": "float", "label": {"zh": "眼睛高光权重", "en": "Eye highlight weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_EyeHighLightColor", "kind": "color", "channels": "rgb", "label": {"zh": "高光色", "en": "Highlight tint"}},
+        {"param": "EF_EyeScatteringColor", "kind": "color", "channels": "rgb", "label": {"zh": "散射色", "en": "Scattering tint"}}
+      ]
+    },
+    {
+      "id": "iris",
+      "section": "surface",
+      "label": {"zh": "虹膜与 MatCap", "en": "Iris and MatCap"},
+      "tier": "basic",
+      "slots": ["EF_MatcapTex"],
+      "note": {"zh": "RGB 乘贴图 Alpha，强度乘贴图 RGB。", "en": "The tint multiplies texture alpha. Gain multiplies texture RGB."},
+      "params": [
+        {"param": "EF_UseMatcap", "kind": "float", "label": {"zh": "虹膜与 MatCap 权重", "en": "Iris and MatCap weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_MatcapColor", "kind": "color", "channels": "rgb", "label": {"zh": "Alpha 通道叠色", "en": "Alpha channel tint"}},
+        {"param": "EF_MatcapColor", "kind": "float", "component": "w", "label": {"zh": "贴图 RGB 强度", "en": "Texture RGB gain"}, "min": 0, "max": 4, "step": 0.01},
+        {"param": "EF_MatcapNormalScale", "kind": "float", "label": {"zh": "虹膜曲率", "en": "Iris curvature"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF_ParallaxScale", "kind": "float", "label": {"zh": "虹膜视差", "en": "Iris parallax"}, "min": -0.5, "max": 0.5, "step": 0.001}
+      ]
+    },
+    {
+      "id": "emission",
+      "section": "fx",
+      "label": {"zh": "自发光", "en": "Emission"},
+      "tier": "basic",
+      "slots": ["EF_EmissionMap"],
+      "params": [
+        {"param": "EF_EmissionColor", "kind": "color", "channels": "rgb", "label": {"zh": "自发光色", "en": "Emission tint"}},
+        {"param": "EF_EmissionColor", "kind": "float", "component": "w", "label": {"zh": "贴图发光倍率", "en": "Mapped emission gain"}, "min": 0, "max": 6, "step": 0.01},
+        {"param": "EF_EmissionExposure", "kind": "float", "label": {"zh": "曝光补偿", "en": "Exposure compensation"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_OverflowEmit", "kind": "float", "label": {"zh": "超白转发光", "en": "Overbright emission"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    }
+  ],
+  "ignore": ["EF_DebugView", "EF_Auto_LightDir", "EF_Auto_HeadRight", "EF_Auto_HeadForward"],
+  "textures": [
+    {
+      "texture": "BaseDielectricMap",
+      "label": {"zh": "底图", "en": "Albedo"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "底色", "en": "Base colour"}}
+      ]
+    },
+    {"texture": "NormalRoughnessMap", "label": {"zh": "法线与粗糙度", "en": "Normal and roughness"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "AlphaTranslucentOcclusionCavityMap", "label": {"zh": "透明度与遮罩", "en": "Opacity and masks"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "Rec_Rain_WaterRiple", "label": {"zh": "原生雨滴波纹", "en": "Native rain ripple"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "Rec_Rain_WetMask", "label": {"zh": "原生湿润遮罩", "en": "Native wetness mask"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {
+      "texture": "MaskMap",
+      "label": {"zh": "眼部散射遮罩", "en": "Eye scattering mask"},
+      "channels": [
+        {"channel": "R", "label": {"zh": "散射遮罩", "en": "Scattering mask"}}
+      ]
+    },
+    {
+      "texture": "EF_MatcapTex",
+      "label": {"zh": "球面反射", "en": "MatCap"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "反射颜色", "en": "Reflection colour"}},
+        {"channel": "A", "label": {"zh": "叠色权重", "en": "Tint weight"}}
+      ]
+    },
+    {
+      "texture": "EF_DiffRamp",
+      "label": {"zh": "漫反射色阶 RD", "en": "Diffuse ramp RD"},
+      "channels": [
+        {"channel": "A", "label": {"zh": "明暗权重", "en": "Shading weight"}}
+      ]
+    },
+    {
+      "texture": "EF_ShadowLut",
+      "label": {"zh": "阴影颜色查找表", "en": "Shadow colour LUT"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "阴影色", "en": "Shadow colour"}}
+      ]
+    },
+    {
+      "texture": "EF_EmissionMap",
+      "label": {"zh": "自发光", "en": "Emission"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "自发光", "en": "Emission"}}
+      ]
+    }
+  ],
+  "effects": {
+    "id": "_chainsaw/mastermaterial/dimcirui/re4_endfield2_eye.mmtr",
+    "params": 48,
+    "rules": [
+      {"param": "EF_EyeScatteringColor", "components": "xyz", "texture": "MaskMap", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "BaseColor", "components": "w", "texture": "MaskMap", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_MatcapColor", "components": "w", "texture": "EF_MatcapTex", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_EmissionColor", "components": "xyzw", "texture": "EF_EmissionMap", "nulls": ["systems/rendering/nullblack"]}
+    ]
+  }
+}

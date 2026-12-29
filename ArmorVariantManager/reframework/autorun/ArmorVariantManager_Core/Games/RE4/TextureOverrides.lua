@@ -92,7 +92,7 @@ local function matches(row)
         and row.mesh:call("getMaterialTextureName", row.j, row.k) == row.slot
 end
 
-local function write(row, p, cache)
+local function write(row, p, cache, on_changed)
     if not matches(row) then return end
     local before = current(row.mesh, row.j, row.k)
     if before ~= (row.written or row.original) then return end
@@ -101,6 +101,7 @@ local function write(row, p, cache)
         local actual = current(row.mesh, row.j, row.k)
         assert(actual and actual:lower() == p:lower(), "texture write failed: " .. p)
         row.written = actual
+        if on_changed then on_changed(row.mesh, row.j) end
     end
     return true
 end
@@ -174,7 +175,7 @@ function T.new(utils, report, clock)
 
     local function restore(row)
         if row.written then
-            local ok, err = pcall(write, row, row.original, cache)
+            local ok, err = pcall(write, row, row.original, cache, service.on_changed)
             if not ok then report("textures.restore", err) end
         end
     end
@@ -184,7 +185,7 @@ function T.new(utils, report, clock)
         for id, row in pairs(s.rows) do if not rows[id] then restore(row) end end
         s.rows = rows
         for id, row in pairs(rows) do
-            local ok, result = pcall(write, row, row.desired, cache)
+            local ok, result = pcall(write, row, row.desired, cache, service.on_changed)
             if not ok then report("textures.apply", result)
             elseif not result then rows[id] = nil end
         end

@@ -1,0 +1,217 @@
+{
+  "format": 1,
+  "id": "re4_endfield3_eyeforward",
+  "label": {"zh": "终末地 V3 · 眼睛与眉毛", "en": "Endfield V3 · Eyes and brows"},
+  "source": "REE-lilToon/Endfield/shaders/ef3/forward/features.hlsl",
+  "priority": 110,
+  "no_lend": true,
+  "shader_thresholds": true,
+  "match": {"all": ["EF3_Tint", "EF3_EyeGlow", "EF_UseMatcap"]},
+  "sections": [
+    {"id": "color", "label": {"zh": "颜色", "en": "Colour"}},
+    {"id": "lighting", "label": {"zh": "光照", "en": "Lighting"}},
+    {"id": "surface", "label": {"zh": "表面", "en": "Surface"}},
+    {"id": "fx", "label": {"zh": "特效", "en": "Effects"}}
+  ],
+  "groups": [
+    {
+      "id": "tint",
+      "section": "color",
+      "label": {"zh": "主色", "en": "Main colour"},
+      "tier": "basic",
+      "slots": ["EF3_Albedo"],
+      "note": {"zh": "眉毛与虹膜共用模板。眉毛保持关闭 MatCap 和眼睛高光。", "en": "Brows and irises share the same shader. Leave MatCap and eye highlights off for brows."},
+      "params": [
+        {"param": "EF3_Tint", "kind": "color", "channels": "rgb", "label": {"zh": "眼睛与眉毛底色", "en": "Eye and brow tint"}},
+        {"param": "EF3_Tint", "kind": "float", "component": "w", "label": {"zh": "散射遮罩倍率", "en": "Scattering mask gain"}, "min": 0, "max": 2, "step": 0.01}
+      ]
+    },
+    {
+      "id": "shadow",
+      "section": "color",
+      "label": {"zh": "阴影色", "en": "Shadow colour"},
+      "tier": "basic",
+      "slots": ["EF_ShadowLut"],
+      "note": {"zh": "启用查找表时，亮度与饱和度由贴图接管。", "en": "The LUT replaces manual brightness and saturation at full weight."},
+      "params": [
+        {"param": "EF_UseShadowLut", "kind": "bool", "label": {"zh": "使用阴影查找表", "en": "Use shadow LUT"}},
+        {"param": "EF_ShadowColorBrightness", "kind": "float", "label": {"zh": "暗面亮度", "en": "Shadow brightness"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF_ShadowColorSaturation", "kind": "float", "label": {"zh": "暗面饱和度", "en": "Shadow saturation"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_ShadowScale", "kind": "float", "label": {"zh": "阴影倍率", "en": "Shadow multiplier"}, "min": 0, "max": 3, "step": 0.01}
+      ]
+    },
+    {
+      "id": "shadow_input",
+      "section": "lighting",
+      "label": {"zh": "照明与遮挡", "en": "Light and occlusion"},
+      "tier": "more",
+      "slots": ["EF_DiffRamp"],
+      "note": {"zh": "明暗偏移按偏移权重生效。", "en": "The offset is scaled by the offset weight."},
+      "params": [
+        {"param": "EF3_ShadowInputs", "kind": "float", "component": "x", "label": {"zh": "直射光可见度", "en": "Direct visibility"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_ShadowInputs", "kind": "float", "component": "z", "label": {"zh": "明暗偏移", "en": "Shading offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF3_ShadowInputs", "kind": "float", "component": "w", "label": {"zh": "偏移权重", "en": "Offset weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_KeySpecular", "kind": "float", "label": {"zh": "MatCap 亮度", "en": "MatCap brightness"}, "min": 0, "max": 4, "step": 0.01}
+      ]
+    },
+    {
+      "id": "lights",
+      "section": "lighting",
+      "label": {"zh": "场景光", "en": "Scene lights"},
+      "tier": "more",
+      "params": [
+        {"param": "EF3_NativeShape", "kind": "float", "component": "x", "label": {"zh": "主光强度", "en": "Key light gain"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_NativeShape", "kind": "float", "component": "y", "label": {"zh": "局部光强度", "en": "Local light gain"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_NativeShape", "kind": "float", "component": "z", "label": {"zh": "环境漫反射", "en": "Indirect diffuse"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_AreaWeight", "kind": "float", "label": {"zh": "面光源权重", "en": "Area light weight"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_BackScale", "kind": "float", "label": {"zh": "逆光强度", "en": "Backlight strength"}, "min": 0, "max": 3, "step": 0.01}
+      ]
+    },
+    {
+      "id": "probe",
+      "section": "lighting",
+      "label": {"zh": "环境探针", "en": "Environment probe"},
+      "tier": "more",
+      "note": {"zh": "沿用游戏中的环境光与曝光。调节亮度时建议保留探针权重。", "en": "Uses scene lighting and exposure. Keep the probe weight when tuning brightness."},
+      "params": [
+        {"param": "EF3_ProbeControl", "kind": "float", "component": "x", "label": {"zh": "探针补光权重", "en": "Probe fill weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_ProbeControl", "kind": "float", "component": "y", "label": {"zh": "探针亮度倍率", "en": "Probe brightness scale"}, "min": 0, "max": 8, "step": 0.01},
+        {"param": "EF3_ProbeControl", "kind": "float", "component": "z", "label": {"zh": "曝光响应", "en": "Exposure response"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_ProbeControl", "kind": "float", "component": "w", "label": {"zh": "场景阴影权重", "en": "Scene shadow weight"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "response",
+      "section": "lighting",
+      "label": {"zh": "明暗响应", "en": "Light response"},
+      "tier": "more",
+      "params": [
+        {"param": "EF3_SourceParams", "kind": "float", "component": "x", "label": {"zh": "亮面增益", "en": "Lit gain"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_SourceParams", "kind": "float", "component": "y", "label": {"zh": "暗面增益", "en": "Shadow gain"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_SourceParams", "kind": "float", "component": "z", "label": {"zh": "亮面环境光去色", "en": "Lit ambient whitening"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_SourceParams", "kind": "float", "component": "w", "label": {"zh": "主光染色", "en": "Key tint weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF3_AmbientShape", "kind": "float", "component": "x", "label": {"zh": "方向偏移", "en": "Direction bias"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF3_AmbientShape", "kind": "float", "component": "y", "label": {"zh": "方向强度", "en": "Directional gain"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF3_AmbientShape", "kind": "float", "component": "z", "label": {"zh": "基础环境光", "en": "Ambient baseline"}, "min": 0, "max": 3, "step": 0.01},
+        {"param": "EF3_AmbientShape", "kind": "float", "component": "w", "label": {"zh": "强光增饱和响应", "en": "Bright-light saturation"}, "min": 0, "max": 2, "step": 0.01}
+      ]
+    },
+    {
+      "id": "environment",
+      "section": "lighting",
+      "label": {"zh": "手动环境光", "en": "Manual ambient light"},
+      "tier": "more",
+      "note": {"zh": "亮度为 0 时跟随场景探针，大于 0 时使用手动环境光。", "en": "Zero follows the scene probe. A positive value switches to manual ambient light."},
+      "params": [
+        {"param": "EF3_Ambient", "kind": "color", "channels": "rgb", "label": {"zh": "环境光色", "en": "Ambient tint"}},
+        {"param": "EF3_Ambient", "kind": "float", "component": "w", "label": {"zh": "环境亮度", "en": "Ambient brightness"}, "min": 0, "max": 3, "step": 0.01}
+      ]
+    },
+    {
+      "id": "local",
+      "section": "lighting",
+      "label": {"zh": "局部光", "en": "Local lights"},
+      "tier": "more",
+      "note": {"zh": "响应项的作用随已有的局部光模式变化。", "en": "The response depends on the current local light mode."},
+      "params": [
+        {"param": "EF3_LocalParams", "kind": "float", "component": "x", "label": {"zh": "局部光响应", "en": "Local response"}, "min": -1, "max": 2, "step": 0.01}
+      ]
+    },
+    {
+      "id": "filter",
+      "section": "surface",
+      "label": {"zh": "贴图细节", "en": "Texture detail"},
+      "tier": "more",
+      "params": [
+        {"param": "EF3_MapBias", "kind": "float", "label": {"zh": "Mip 偏移", "en": "Mip bias"}, "min": -3, "max": 3, "step": 0.05}
+      ]
+    },
+    {
+      "id": "eye",
+      "section": "color",
+      "label": {"zh": "眼睛高光与散射", "en": "Eye highlights and scattering"},
+      "tier": "basic",
+      "slots": ["EF3_Albedo"],
+      "note": {"zh": "虹膜分支开启后生效。散射遮罩取底图 Alpha。", "en": "Requires iris mode. Albedo alpha masks the scattering."},
+      "params": [
+        {"param": "EF_UseEyeHighlight", "kind": "bool", "label": {"zh": "启用眼睛高光", "en": "Enable eye highlights"}},
+        {"param": "EF_EyeHighLightColor", "kind": "color", "channels": "rgb", "label": {"zh": "高光色", "en": "Highlight tint"}},
+        {"param": "EF_EyeScatteringColor", "kind": "color", "channels": "rgb", "label": {"zh": "散射色", "en": "Scattering tint"}}
+      ]
+    },
+    {
+      "id": "iris",
+      "section": "surface",
+      "label": {"zh": "虹膜与 MatCap", "en": "Iris and MatCap"},
+      "tier": "basic",
+      "slots": ["EF_MatcapTex"],
+      "note": {"zh": "只改变光照方向，保留原视差。水墨祀的虹膜为 21.5°，眉毛为 0°。", "en": "Yaw corrects lighting without moving parallax. Si uses 21.5° for irises and 0° for brows."},
+      "params": [
+        {"param": "EF_UseMatcap", "kind": "bool", "label": {"zh": "启用虹膜分支", "en": "Enable iris mode"}},
+        {"param": "EF_MatcapColor", "kind": "color", "channels": "rgb", "label": {"zh": "Alpha 通道叠色", "en": "Alpha channel tint"}},
+        {"param": "EF_MatcapColor", "kind": "float", "component": "w", "label": {"zh": "贴图 RGB 强度", "en": "Texture RGB gain"}, "min": 0, "max": 4, "step": 0.01},
+        {"param": "EF_MatcapNormalScale", "kind": "float", "label": {"zh": "虹膜曲率", "en": "Iris curvature"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF_ParallaxScale", "kind": "float", "label": {"zh": "虹膜视差", "en": "Iris parallax"}, "min": -0.5, "max": 0.5, "step": 0.001},
+        {"param": "EF3_IrisYawDegrees", "kind": "float", "label": {"zh": "左右虹膜校正角度", "en": "Mirrored iris correction (degrees)"}, "min": -45, "max": 45, "step": 0.1}
+      ]
+    },
+    {
+      "id": "eye_glow",
+      "section": "fx",
+      "label": {"zh": "眼部发光", "en": "Eye glow"},
+      "tier": "basic",
+      "note": {"zh": "需启用虹膜分支和眼睛高光。", "en": "Requires iris mode and eye highlights."},
+      "params": [
+        {"param": "EF3_EyeGlow", "kind": "float", "component": "x", "label": {"zh": "底色贡献", "en": "Albedo contribution"}, "min": 0, "max": 4, "step": 0.01},
+        {"param": "EF3_EyeGlow", "kind": "float", "component": "y", "label": {"zh": "高光贡献", "en": "Highlight contribution"}, "min": 0, "max": 4, "step": 0.01},
+        {"param": "EF3_EyeGlow", "kind": "float", "component": "z", "label": {"zh": "散射贡献", "en": "Scattering contribution"}, "min": 0, "max": 4, "step": 0.01}
+      ]
+    }
+  ],
+  "ignore": ["EF3_MapFormat", "EF3_HeadBindR", "EF3_HeadBindF", "EF3_HeadID", "EF3_SourceLight", "EF_DebugView"],
+  "textures": [
+    {"texture": "BaseDielectricMap", "label": {"zh": "底图", "en": "Albedo"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "NormalRoughnessMap", "label": {"zh": "法线与粗糙度", "en": "Normal and roughness"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "AlphaTranslucentOcclusionCavityMap", "label": {"zh": "透明度与遮罩", "en": "Opacity and masks"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "FakeSphereMap", "label": {"zh": "原生球面反射槽", "en": "Native sphere reflection slot"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "FakeSphereBaseAlphaMap", "label": {"zh": "原生球面颜色槽", "en": "Native sphere overlay slot"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {
+      "texture": "EF3_Albedo",
+      "label": {"zh": "颜色原图", "en": "Source albedo"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "底色", "en": "Base colour"}},
+        {"channel": "A", "label": {"zh": "散射遮罩", "en": "Scattering mask"}}
+      ]
+    },
+    {
+      "texture": "EF_DiffRamp",
+      "label": {"zh": "漫反射色阶 RD", "en": "Diffuse ramp RD"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "色阶颜色", "en": "Ramp tint"}},
+        {"channel": "A", "label": {"zh": "明暗权重", "en": "Shading weight"}}
+      ]
+    },
+    {
+      "texture": "EF_ShadowLut",
+      "label": {"zh": "阴影颜色查找表", "en": "Shadow colour LUT"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "阴影色", "en": "Shadow colour"}}
+      ]
+    },
+    {
+      "texture": "EF_MatcapTex",
+      "label": {"zh": "球面反射", "en": "MatCap"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "反射颜色", "en": "Reflection colour"}},
+        {"channel": "A", "label": {"zh": "叠色权重", "en": "Tint weight"}}
+      ]
+    }
+  ],
+  "effects": {
+    "id": "_chainsaw/mastermaterial/dimcirui/re4_endfield3_eyeforward.mmtr",
+    "params": 52,
+    "rules": [
+      {"param": "EF_MatcapColor", "components": "w", "texture": "EF_MatcapTex", "nulls": ["systems/rendering/nullblack"]}
+    ]
+  }
+}

@@ -66,6 +66,9 @@ local function clean_profile(p, dict)
     local out = {
         id = p.id, label = is_tbl(p.label) and p.label or { zh = p.id, en = p.id },
         addon = p.addon == true, priority = tonumber(p.priority) or 0,
+        -- 专用映射里同名参数可能有完全不同的含义，不能借给未知材质。
+        no_lend = p.no_lend == true,
+        shader_thresholds = p.shader_thresholds == true,
         -- master:按离线材质库认出的母材质(mmtr 路径)匹配,给自动生成的原版母材质映射用
         match = { all = names(match.all), any = names(match.any), none = names(match.none),
                   master = names(type(match.master) == "string" and { match.master } or match.master) },
@@ -86,7 +89,9 @@ local function clean_profile(p, dict)
                 end
             end
             if #params > 0 then
+                if is_tbl(g.slots) then out.has_slots = true end
                 out.groups[#out.groups + 1] = { id = g.id, label = g.label, note = g.note,
+                    slots = is_tbl(g.slots) and names(g.slots) or nil,
                     -- other:含义只能按参数名推断、可能不准的项,单独放在基本 / 进阶之外
                     tier = (g.tier == "more" or g.tier == "other") and g.tier or "basic", params = params,
                     section = type(g.section) == "string" and g.section or nil }
@@ -194,7 +199,7 @@ function Palette.fallback(profiles, has, addons)
 
     local ranked = {}
     for i, p in ipairs(profiles or {}) do
-        if not p.addon then
+        if not p.addon and not p.no_lend then
             local seen, n = {}, 0
             for _, g in ipairs(p.groups) do
                 for _, e in ipairs(g.params) do
@@ -745,7 +750,9 @@ function Palette.discrete_params(profiles)
                 end
             end
             for _, e in ipairs(g.params or {}) do
-                if e.kind == "enum" or e.kind == "bool" then
+                -- V3 由着色器读取阈值。把同名开关全局标成离散值会截断 V2 的连续权重，
+                -- 还会把清漆金属度这类 W 分量误当成换层时需要淡出的透明度。
+                if e.kind == "enum" or (e.kind == "bool" and not prof.shader_thresholds) then
                     local key = e.component and (e.param .. "|" .. e.component) or e.param
                     out[key] = true
                     if layer and e.param ~= layer then couples[key] = layer end
@@ -868,25 +875,69 @@ end
 
 -- effects = MaterialEffects 模块。返回查询用的索引(建一次就行)
 function Palette.effects_index(effects)
-    local index = { nulls = {}, by_sig = {}, by_tex = {} }
+    local index = { nulls = {}, by_sig = {}, by_tex = {}, variants = {} }
     for i, path in ipairs(is_tbl(effects) and is_tbl(effects.nulls) and effects.nulls or {}) do index.nulls[path] = i end
     for _, m in ipairs(is_tbl(effects) and is_tbl(effects.masters) and effects.masters or {}) do
         if is_tbl(m.textures) and is_tbl(m.rules) then
-            index.by_sig[signature(m.params, m.textures)] = m
+            local key = signature(m.params, m.textures)
             local tex_key = signature("", m.textures)
-            index.by_tex[tex_key] = index.by_tex[tex_key] == nil and m or false   -- 只按贴图槽认时,撞了就不认
+            if m.path_required then
+                local choices = index.variants[key] or {}
+                choices[m.id:lower():match("[^/]+$")] = m
+                index.variants[key] = choices
+                index.by_tex[tex_key] = false
+            else
+                index.by_sig[key] = m
+                index.by_tex[tex_key] = index.by_tex[tex_key] == nil and m or false   -- 只按贴图槽认时,撞了就不认
+            end
         end
     end
     return index
 end
 
 -- nparams = getMaterialVariableNum,textures = read_textures 的结果。先按完整签名找,再只按贴图槽名找
-function Palette.find_master(index, nparams, textures)
+function Palette.find_master(index, nparams, textures, path_of, material)
     if not index then return nil end
     local names = {}
     for n in pairs(textures or {}) do names[#names + 1] = n end
     if #names == 0 then return nil end
-    return index.by_sig[signature(nparams, names)] or index.by_tex[signature("", names)] or nil
+    local key = signature(nparams, names)
+    local choices = index.variants[key]
+    if choices then
+        -- 例如 Endfield 3 的衣料、描边和外纱。路径拿不到、同名冲突或未知模板时不能猜。
+        local path = path_of and path_of(material)
+        if type(path) ~= "string" then return nil end
+        return choices[path:lower():gsub("\\", "/"):gsub("%.mmtr%.%d+$", ".mmtr"):match("[^/]+$")]
+    end
+    return index.by_sig[key] or index.by_tex[signature("", names)] or nil
+end
+
+-- 单选的组说明同时给两种面板使用。只拷贝需要标注的组，不能改写共享映射。
+function Palette.bound_groups(groups, textures)
+    if not textures then return groups end
+    local out = {}
+    for i, g in ipairs(groups) do
+        out[i] = g
+        if g.slots then
+            local lines = {}
+            for _, slot in ipairs(g.slots) do
+                local path = textures[slot]
+                if path then lines[#lines + 1] = slot .. " = " .. (path:match("[^/]+$") or path) end
+            end
+            if #lines > 0 then
+                local note = {}
+                local suffix = table.concat(lines, "\n")
+                for _, lang in ipairs({ "zh", "en" }) do
+                    local value = type(g.note) == "table" and g.note[lang]
+                    note[lang] = value and (value .. "\n" .. suffix) or suffix
+                end
+                local copy = {}
+                for k, v in pairs(g) do copy[k] = v end
+                copy.note, out[i] = note, copy
+            end
+        end
+    end
+    return out
 end
 
 -- 返回 { [参数名] = { comps = "xyz", why = { { texture = 槽名, null = 路径 }, ... } } };没有失效项时返回 nil

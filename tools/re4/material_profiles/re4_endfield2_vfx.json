@@ -1,0 +1,249 @@
+{
+  "format": 1,
+  "id": "re4_endfield2_vfx",
+  "label": {"zh": "终末地 V2 · 服装特效", "en": "Endfield V2 · Clothing effects"},
+  "source": "REE-lilToon/Endfield/shaders/re4_vfx.src.hlsl",
+  "priority": 110,
+  "no_lend": true,
+  "match": {"all": ["EF_VFXMode", "EF_MainAffine", "EF_TintColor"]},
+  "sections": [
+    {"id": "color", "label": {"zh": "颜色", "en": "Colour"}},
+    {"id": "fx", "label": {"zh": "特效", "en": "Effects"}},
+    {"id": "detail", "label": {"zh": "细节", "en": "Details"}}
+  ],
+  "groups": [
+    {
+      "id": "vfx_tint",
+      "section": "color",
+      "label": {"zh": "特效主色与遮罩", "en": "Effect colour and mask"},
+      "tier": "basic",
+      "slots": ["EF_MainTex", "EF_MaskTex"],
+      "params": [
+        {"param": "EF_TintColor", "kind": "color", "channels": "rgb", "label": {"zh": "主色", "en": "Main tint"}},
+        {"param": "EF_TintColor", "kind": "float", "component": "w", "label": {"zh": "不透明度", "en": "Opacity"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF_AlphaSource", "kind": "float", "component": "x", "label": {"zh": "主图取红通道", "en": "Use main red as alpha"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_AlphaSource", "kind": "float", "component": "y", "label": {"zh": "遮罩取红通道", "en": "Use mask red as alpha"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_AlphaSource", "kind": "float", "component": "z", "label": {"zh": "遮罩强度", "en": "Mask strength"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "vfx_blend",
+      "section": "color",
+      "label": {"zh": "叠加色", "en": "Additive layer"},
+      "tier": "basic",
+      "slots": ["EF_BlendTex"],
+      "params": [
+        {"param": "EF_AlphaSource", "kind": "float", "component": "w", "label": {"zh": "叠加强度", "en": "Layer weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_BlendTint", "kind": "color", "channels": "rgb", "label": {"zh": "叠加颜色", "en": "Layer tint"}},
+        {"param": "EF_BlendTint", "kind": "float", "component": "w", "label": {"zh": "混合倍率", "en": "Blend gain"}, "min": 0, "max": 4, "step": 0.01}
+      ]
+    },
+    {
+      "id": "vfx_emission",
+      "section": "fx",
+      "label": {"zh": "自发光", "en": "Emission"},
+      "tier": "basic",
+      "slots": ["EF_EmissionTex"],
+      "params": [
+        {"param": "EF_EmissionTexColor", "kind": "color", "channels": "rgb", "label": {"zh": "发光色", "en": "Emission tint"}},
+        {"param": "EF_EmissionTexColor", "kind": "float", "component": "w", "label": {"zh": "发光权重", "en": "Emission weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_EmissionST", "kind": "float", "component": "x", "label": {"zh": "U 缩放", "en": "U scale"}, "min": -4, "max": 4, "step": 0.01},
+        {"param": "EF_EmissionST", "kind": "float", "component": "y", "label": {"zh": "V 缩放", "en": "V scale"}, "min": -4, "max": 4, "step": 0.01},
+        {"param": "EF_EmissionST", "kind": "float", "component": "z", "label": {"zh": "U 偏移", "en": "U offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_EmissionST", "kind": "float", "component": "w", "label": {"zh": "V 偏移", "en": "V offset"}, "min": -1, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "fresnel",
+      "section": "fx",
+      "label": {"zh": "菲涅尔边光", "en": "Fresnel"},
+      "tier": "basic",
+      "slots": ["EF_NormalMap"],
+      "params": [
+        {"param": "EF_FresnelColor", "kind": "color", "channels": "rgb", "label": {"zh": "边光色", "en": "Edge tint"}},
+        {"param": "EF_FresnelColor", "kind": "float", "component": "w", "label": {"zh": "颜色权重", "en": "Colour weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_FresnelParam", "kind": "float", "component": "x", "label": {"zh": "偏移", "en": "Bias"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_FresnelParam", "kind": "float", "component": "y", "label": {"zh": "指数", "en": "Exponent"}, "min": 0.01, "max": 10, "step": 0.01},
+        {"param": "EF_FresnelParam", "kind": "float", "component": "z", "label": {"zh": "反转", "en": "Invert"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_FresnelParam", "kind": "float", "component": "w", "label": {"zh": "影响透明度", "en": "Opacity influence"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_NormalScale", "kind": "float", "label": {"zh": "法线强度", "en": "Normal strength"}, "min": 0, "max": 3, "step": 0.01}
+      ]
+    },
+    {
+      "id": "distort",
+      "section": "fx",
+      "label": {"zh": "扰动", "en": "Distortion"},
+      "tier": "more",
+      "slots": ["EF_DisturbTex"],
+      "params": [
+        {"param": "EF_DisturbParam", "kind": "float", "component": "x", "label": {"zh": "水平强度", "en": "Horizontal strength"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_DisturbParam", "kind": "float", "component": "y", "label": {"zh": "垂直强度", "en": "Vertical strength"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_DisturbParam", "kind": "float", "component": "z", "label": {"zh": "双向扰动", "en": "Signed distortion"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_DisturbParam", "kind": "float", "component": "w", "label": {"zh": "法线模式", "en": "Normal mode"}, "min": 0, "max": 1, "step": 0.01}
+      ]
+    },
+    {
+      "id": "fade",
+      "section": "fx",
+      "label": {"zh": "近距离淡出", "en": "Near fade"},
+      "tier": "more",
+      "params": [
+        {"param": "EF_VFXMode", "kind": "float", "component": "z", "label": {"zh": "淡出权重", "en": "Fade weight"}, "min": 0, "max": 1, "step": 0.01},
+        {"param": "EF_NearFade", "kind": "float", "component": "x", "label": {"zh": "第一段起点", "en": "First start"}, "min": 0, "max": 5, "step": 0.01},
+        {"param": "EF_NearFade", "kind": "float", "component": "y", "label": {"zh": "第一段终点", "en": "First end"}, "min": 0, "max": 5, "step": 0.01},
+        {"param": "EF_NearFade", "kind": "float", "component": "z", "label": {"zh": "第二段起点", "en": "Second start"}, "min": 0, "max": 5, "step": 0.01},
+        {"param": "EF_NearFade", "kind": "float", "component": "w", "label": {"zh": "第二段终点", "en": "Second end"}, "min": 0, "max": 5, "step": 0.01}
+      ]
+    },
+    {
+      "id": "vfx_edge",
+      "section": "fx",
+      "label": {"zh": "材质切边", "en": "Material cut edge"},
+      "tier": "more",
+      "slots": ["EF_DissolveTex"],
+      "note": {"zh": "只影响材质自带的切边。", "en": "Applies to the material’s own cut edge."},
+      "params": [
+        {"param": "EF_DissolveEdgeColor", "kind": "color", "channels": "rgb", "label": {"zh": "切边颜色", "en": "Edge glow colour"}},
+        {"param": "EF_Dissolve", "kind": "float", "component": "z", "label": {"zh": "光带宽度", "en": "Glow width"}, "min": 0, "max": 2, "step": 0.01},
+        {"param": "EF_Dissolve", "kind": "float", "component": "y", "label": {"zh": "边缘锐度", "en": "Sharpness"}, "min": 0, "max": 100, "step": 0.1}
+      ]
+    },
+    {
+      "id": "uv_main",
+      "section": "detail",
+      "label": {"zh": "主图坐标与滚动", "en": "Main UV and scroll"},
+      "tier": "more",
+      "slots": ["EF_MainTex"],
+      "params": [
+        {"param": "EF_MainOffset", "kind": "float", "component": "x", "label": {"zh": "U 偏移", "en": "U offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_MainOffset", "kind": "float", "component": "y", "label": {"zh": "V 偏移", "en": "V offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_MainOffset", "kind": "float", "component": "z", "label": {"zh": "U 速度", "en": "U speed"}, "min": -3, "max": 3, "step": 0.01},
+        {"param": "EF_MainOffset", "kind": "float", "component": "w", "label": {"zh": "V 速度", "en": "V speed"}, "min": -3, "max": 3, "step": 0.01},
+        {"param": "EF_MainUV", "kind": "float", "component": "w", "label": {"zh": "扰动权重", "en": "Distortion weight"}, "min": -2, "max": 2, "step": 0.01}
+      ]
+    },
+    {
+      "id": "uv_mask",
+      "section": "detail",
+      "label": {"zh": "遮罩坐标与滚动", "en": "Mask UV and scroll"},
+      "tier": "more",
+      "slots": ["EF_MaskTex"],
+      "params": [
+        {"param": "EF_MaskOffset", "kind": "float", "component": "x", "label": {"zh": "U 偏移", "en": "U offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_MaskOffset", "kind": "float", "component": "y", "label": {"zh": "V 偏移", "en": "V offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_MaskOffset", "kind": "float", "component": "z", "label": {"zh": "U 速度", "en": "U speed"}, "min": -3, "max": 3, "step": 0.01},
+        {"param": "EF_MaskOffset", "kind": "float", "component": "w", "label": {"zh": "V 速度", "en": "V speed"}, "min": -3, "max": 3, "step": 0.01},
+        {"param": "EF_MaskUV", "kind": "float", "component": "w", "label": {"zh": "扰动权重", "en": "Distortion weight"}, "min": -2, "max": 2, "step": 0.01}
+      ]
+    },
+    {
+      "id": "uv_blend",
+      "section": "detail",
+      "label": {"zh": "叠加坐标与滚动", "en": "Blend UV and scroll"},
+      "tier": "more",
+      "slots": ["EF_BlendTex"],
+      "params": [
+        {"param": "EF_BlendOffset", "kind": "float", "component": "x", "label": {"zh": "U 偏移", "en": "U offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_BlendOffset", "kind": "float", "component": "y", "label": {"zh": "V 偏移", "en": "V offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_BlendOffset", "kind": "float", "component": "z", "label": {"zh": "U 速度", "en": "U speed"}, "min": -3, "max": 3, "step": 0.01},
+        {"param": "EF_BlendOffset", "kind": "float", "component": "w", "label": {"zh": "V 速度", "en": "V speed"}, "min": -3, "max": 3, "step": 0.01},
+        {"param": "EF_BlendUV", "kind": "float", "component": "w", "label": {"zh": "扰动权重", "en": "Distortion weight"}, "min": -2, "max": 2, "step": 0.01}
+      ]
+    },
+    {
+      "id": "uv_disturb",
+      "section": "detail",
+      "label": {"zh": "扰动坐标与滚动", "en": "Distortion UV and scroll"},
+      "tier": "more",
+      "slots": ["EF_DisturbTex"],
+      "params": [
+        {"param": "EF_DisturbOffset", "kind": "float", "component": "x", "label": {"zh": "U 偏移", "en": "U offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_DisturbOffset", "kind": "float", "component": "y", "label": {"zh": "V 偏移", "en": "V offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_DisturbOffset", "kind": "float", "component": "z", "label": {"zh": "U 速度", "en": "U speed"}, "min": -3, "max": 3, "step": 0.01},
+        {"param": "EF_DisturbOffset", "kind": "float", "component": "w", "label": {"zh": "V 速度", "en": "V speed"}, "min": -3, "max": 3, "step": 0.01}
+      ]
+    },
+    {
+      "id": "uv_normal",
+      "section": "detail",
+      "label": {"zh": "法线坐标与滚动", "en": "Normal UV and scroll"},
+      "tier": "more",
+      "slots": ["EF_NormalMap"],
+      "params": [
+        {"param": "EF_NormalOffset", "kind": "float", "component": "x", "label": {"zh": "U 偏移", "en": "U offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_NormalOffset", "kind": "float", "component": "y", "label": {"zh": "V 偏移", "en": "V offset"}, "min": -1, "max": 1, "step": 0.01},
+        {"param": "EF_NormalOffset", "kind": "float", "component": "z", "label": {"zh": "U 速度", "en": "U speed"}, "min": -3, "max": 3, "step": 0.01},
+        {"param": "EF_NormalOffset", "kind": "float", "component": "w", "label": {"zh": "V 速度", "en": "V speed"}, "min": -3, "max": 3, "step": 0.01},
+        {"param": "EF_NormalUV", "kind": "float", "component": "w", "label": {"zh": "扰动权重", "en": "Distortion weight"}, "min": -2, "max": 2, "step": 0.01}
+      ]
+    }
+  ],
+  "ignore": [],
+  "textures": [
+    {"texture": "BaseDielectricMap", "label": {"zh": "底图", "en": "Albedo"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "NormalRoughnessCavityMap", "label": {"zh": "法线、粗糙度与遮蔽", "en": "Normal, roughness and occlusion"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "AlphaTranslucentOcclusionSSSMap", "label": {"zh": "透明度与高光遮罩", "en": "Opacity and specular mask"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "FakeSphereMap", "label": {"zh": "原生球面反射槽", "en": "Native sphere reflection slot"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "RainStreakMaskMap", "label": {"zh": "原生雨痕", "en": "Native rain streaks"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "RainDropsMaskMap", "label": {"zh": "原生雨滴", "en": "Native raindrops"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {"texture": "EmissiveMap", "label": {"zh": "原生发光槽", "en": "Native emission slot"}, "note": {"zh": "继承的贴图槽，不用于本映射的调色项。", "en": "Inherited slot outside these palette controls."}},
+    {
+      "texture": "EF_MainTex",
+      "label": {"zh": "主图", "en": "Main texture"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "颜色", "en": "Colour"}},
+        {"channel": "A", "label": {"zh": "不透明度", "en": "Opacity"}}
+      ]
+    },
+    {"texture": "EF_MaskTex", "label": {"zh": "遮罩", "en": "Mask"}},
+    {
+      "texture": "EF_BlendTex",
+      "label": {"zh": "叠加图", "en": "Blend texture"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "叠加色", "en": "Blend colour"}},
+        {"channel": "A", "label": {"zh": "混合权重", "en": "Blend weight"}}
+      ]
+    },
+    {"texture": "EF_DisturbTex", "label": {"zh": "扰动图", "en": "Distortion"}},
+    {
+      "texture": "EF_NormalMap",
+      "label": {"zh": "特效法线", "en": "Effect normal"},
+      "channels": [
+        {"channel": "RG", "label": {"zh": "法线 XY", "en": "Normal XY"}}
+      ]
+    },
+    {
+      "texture": "EF_DissolveTex",
+      "label": {"zh": "切边噪声", "en": "Cut noise"},
+      "channels": [
+        {"channel": "R", "label": {"zh": "切边阈值", "en": "Cut threshold"}}
+      ]
+    },
+    {
+      "texture": "EF_EmissionTex",
+      "label": {"zh": "发光图", "en": "Emission texture"},
+      "channels": [
+        {"channel": "RGB", "label": {"zh": "发光色", "en": "Emission colour"}}
+      ]
+    }
+  ],
+  "effects": {
+    "id": "_chainsaw/mastermaterial/dimcirui/re4_endfield2_vfx.mmtr",
+    "params": 73,
+    "rules": [
+      {"param": "EF_AlphaSource", "components": "w", "texture": "EF_BlendTex", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_BlendTint", "components": "xyzw", "texture": "EF_BlendTex", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_EmissionTexColor", "components": "xyzw", "texture": "EF_EmissionTex", "nulls": ["systems/rendering/nullblack"]},
+      {"param": "EF_EmissionST", "components": "xyzw", "texture": "EF_EmissionTex", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_MainOffset", "components": "xyzw", "texture": "EF_MainTex", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_MainUV", "components": "w", "texture": "EF_MainTex", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_MaskOffset", "components": "xyzw", "texture": "EF_MaskTex", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_MaskUV", "components": "w", "texture": "EF_MaskTex", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_BlendOffset", "components": "xyzw", "texture": "EF_BlendTex", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_BlendUV", "components": "w", "texture": "EF_BlendTex", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_DisturbOffset", "components": "xyzw", "texture": "EF_DisturbTex", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_NormalOffset", "components": "xyzw", "texture": "EF_NormalMap", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]},
+      {"param": "EF_NormalUV", "components": "w", "texture": "EF_NormalMap", "nulls": ["systems/rendering/nullblack", "systems/rendering/nullwhite", "systems/rendering/nullgray"]}
+    ]
+  }
+}
