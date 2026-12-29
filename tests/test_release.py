@@ -136,7 +136,7 @@ class ReleaseTests(unittest.TestCase):
                     self.assertIn(b"1.2.3-re", z.read("reframework/autorun/ArmorVariantManager.lua"))
                     self.assertTrue(any(f.endswith("portrait.rtex.5") for f in files))
                     self.assertIn("reframework/plugins/" + release.NATIVE_DLL.name, files)
-                    self.assertEqual(sum("/Dissolve/" in f for f in files), 3)
+                    self.assertEqual(sum("/Dissolve/" in f for f in files), 8)
                     manifest = json.loads(z.read("reframework/reff/plugins/monkeysama.avm/manifest.json"))
                     self.assertEqual(manifest["games"], ["RE4", "RE9", "ONIMUSHA_WOTS"])
                     self.assertEqual(manifest["version"], "1.2.3-re")
