@@ -55,6 +55,7 @@ M.VERSION = 3
 
 local Registry = require("ArmorVariantManager_Core.Games.RE4.Conditions.Registry")
 local Condition_HP = require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_HP")
+local Textures = require("ArmorVariantManager_Core.Games.RE4.TextureOverrides")
 local Palette = require("ArmorVariantManager_Core.Games.RE4.Palette")
 
 local function is_tbl(v) return type(v) == "table" end
@@ -581,7 +582,14 @@ function M.normalize(cfg)
     -- 调色方案:空方案也保留(刚建好还没调的)
     local schemes = {}
     for n, pal in pairs(is_tbl(cfg.palettes) and cfg.palettes or {}) do
-        if M.valid_palette_name(n) then schemes[n] = Palette.clean(pal) end
+        if M.valid_palette_name(n) then
+            schemes[n] = Palette.clean(pal)
+            if is_tbl(pal) and pal.textures ~= nil then
+                local textures, err = Textures.clean(pal.textures)
+                schemes[n].textures = textures
+                if err and log and log.warn then log.warn("AVM textures " .. n .. ": " .. err) end
+            end
+        end
     end
     -- 旧的「常驻」调色(cfg.palette,一直生效、垫在方案下面)→ 一个叫「常驻」的方案,外观不变:
     -- 没选方案时选中它;已经选了别的方案时,把选中方案没写的参数从常驻补进去(原来就是叠在常驻上的)
@@ -590,6 +598,7 @@ function M.normalize(cfg)
         local active = type(cfg.palette_active) == "string" and schemes[cfg.palette_active] or nil
         if active then
             schemes[cfg.palette_active] = Palette.merge({ legacy, active })
+            schemes[cfg.palette_active].textures = active.textures
         else
             local name, i = M.LEGACY_PALETTE, 2
             while schemes[name] do name = M.LEGACY_PALETTE .. " " .. i; i = i + 1 end

@@ -1,0 +1,59 @@
+# RE4 作者接口 · 贴图差分
+
+启动 RE4 版 AVM 并启用「新版特性」后，作者可以用 v3 配色或 Lua 改现有材质的普通 2D 贴图。玩家仍用现有配色和状态组切换。此功能不添加编辑页面，也不需要 HotReload。
+
+## 在配色里声明
+
+把下列字段合并进角色 JSON 的现有配色。预设库文件使用同样的结构，位置在 `config.palettes`。照常用状态组选项的 `palettes` 引用方案，选项的 `body.materials` 要包含希望改动的材质名。
+
+```json
+{
+  "palettes": {
+    "黑色": {
+      "body": {
+        "AS_Jacket": { "BaseColor": { "x": 0.6792, "y": 0.6792, "z": 0.6792 } }
+      },
+      "textures": {
+        "body": {
+          "AS_Jacket": { "BaseDielectricMap": "Art/Dimcirui/ShinanoAstraea/UV1_Black.tex" },
+          "AS_Jacket_T": { "BaseDielectricMap": "Art/Dimcirui/ShinanoAstraea/UV1_Black.tex" }
+        }
+      }
+    }
+  }
+}
+```
+
+- 层级依次为部件（`body`、`head`、`hair`、`armor`）、MDF 材质名、贴图槽名。路径相对 `natives/STM/`，写到 `.tex`，实际文件按游戏版本提供。只替换已有槽且原图路径必须可恢复。不要用来覆盖受击记录、溶解噪声等其他系统正在驱动的槽。
+- 沿用调色方案的优先级、选项材质范围和护甲镜像。同一槽后层优先，省略会沿用下层，显式 `false` 可指定使用原图。所有覆盖撤销后恢复首次替换前的路径。
+- 贴图离散切换，血量权重达到 0.5 时生效。颜色按原渐变逻辑更新。冷加载会先请求同批资源，预留 0.35 秒再写入，不能保证慢盘或大图已经上传完毕。
+
+## 从 Lua 调用
+
+在 AVM 初始化后的回调中读取全局表。只在需要改变差分时调用。以下是互相独立的操作，按需要选用。
+
+```lua
+local api = _G.AVM_RE4_Textures
+if not api then return end
+local path = "Art/Dimcirui/ShinanoAstraea/UV1_Black.tex"
+
+-- 改一个槽，保留此角色的其他 Lua 覆盖
+local ok, err = api.set("Leon", "body", "AS_Jacket", "BaseDielectricMap", path)
+if not ok then log.error(err) end
+
+-- 一次替换此角色的全部 Lua 覆盖
+api.replace("Leon", { body = {
+    AS_Jacket = { BaseDielectricMap = path },
+    AS_Jacket_T = { BaseDielectricMap = path }
+} })
+
+-- nil 撤销一个 Lua 覆盖，false 强制使用原图
+api.set("Leon", "body", "AS_Jacket", "BaseDielectricMap", nil)
+
+-- 撤销此角色的所有 Lua 覆盖，回到当前 JSON 的效果
+api.clear("Leon")
+```
+
+角色键是实际使用的配置文件名去掉扩展名（有别名时使用最终文件名）。共用配置的实例一起响应，各自保留原图。Lua 在 JSON 镜像计算后按指定部件覆盖，不自动镜像。调用方共用每个角色的一张覆盖表，多个脚本共存时优先用 `set`，只撤销自己修改的槽。
+
+返回 `true` 表示请求已接受。参数无效返回 `false, reason`。目标尚未出现时保留请求，找不到的材质或槽会跳过，资源创建与写入异常记入 REFramework 日志。换模型后重新匹配，脚本重置时清除请求。Lua 覆盖不写回 JSON。

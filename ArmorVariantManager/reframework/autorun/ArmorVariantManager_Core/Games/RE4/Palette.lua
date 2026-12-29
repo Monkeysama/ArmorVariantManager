@@ -362,7 +362,7 @@ function Palette.merge(list)
     local out = {}
     for _, pal in ipairs(list) do
         for slot, mats in pairs(is_tbl(pal) and pal or {}) do
-            if is_tbl(mats) then
+            if slot ~= "textures" and is_tbl(mats) then
                 local os = out[slot] or {}
                 out[slot] = os
                 for mat, params in pairs(mats) do
@@ -396,7 +396,7 @@ function Palette.blend(list, weights, original, discrete)
     for idx, pal in ipairs(list) do
         local w = tonumber(weights and weights[idx]) or 1
         for slot, mats in pairs((w > 0 and is_tbl(pal)) and pal or {}) do
-            if is_tbl(mats) then
+            if slot ~= "textures" and is_tbl(mats) then
                 local os = out[slot] or {}
                 out[slot] = os
                 for mat, params in pairs(mats) do

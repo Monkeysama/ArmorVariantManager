@@ -187,6 +187,7 @@ local function run(scenario)
         is_managed_object = is_managed,
         typeof = function(name) return {name = name} end,
     }
+    if scenario.setup then scenario.setup(meshes) end
     local texts = {}
     _G.imgui = imgui_stub(scenario.clicks, texts, scenario.no_draw_list)
 
@@ -1021,3 +1022,50 @@ do
     os.clock = real_clock
 end
 print("PASS: RE4 editing a material of the current option uses the UI dissolve (single outfit, new target); instant when UI dissolve is off")
+
+-- Exercise the real frame callback, including the public API and feature toggle.
+do
+    local original_clock, now = os.clock, 0
+    os.clock = function() return now end
+    local path = "white.tex"
+    local function setup(meshes)
+        local obj = objects[meshes.body]
+        local fallback = obj.call
+        obj.call = function(self, method, ...)
+            local j, _, h = ...
+            if method == "get_Valid" then return true end
+            if method == "get_GameObject" then return managed({get_Valid = true}) end
+            if method == "getMaterialTextureNum" then return j == 1 and 1 or 0 end
+            if method == "getMaterialTextureName" then return "BaseDielectricMap" end
+            if method == "getMaterialTexture" then return managed({get_ResourcePath = path}) end
+            if method == "setMaterialTexture" then path = h.path; return end
+            return fallback(self, method, ...)
+        end
+        sdk.create_resource = function(_, p)
+            return { path = p, add_ref = function(self) return self end,
+                create_holder = function(self) return self end, release = function() end }
+        end
+    end
+    local cfg = {version = 3, base = S.copy(leon.base), palette_active = "Black",
+        palettes = {Black = {textures = {body = {Jacket = {BaseDielectricMap = "black.tex"}}}}}}
+    local _, _, _, frame = run({player = true, config = cfg, global = {new_features = true}, reff = true, setup = setup})
+    now = 1
+    frame()
+    assert(path == "black.tex", path)
+    assert(AVM_RE4_Textures.set("Leon", "body", "Jacket", "BaseDielectricMap", "red.tex"))
+    frame()
+    now = 2
+    frame()
+    assert(path == "red.tex", path)
+    assert(AVM_RE4_Textures.clear("Leon"))
+    frame()
+    now = 3
+    frame()
+    assert(path == "black.tex", path)
+    local Main = require("ArmorVariantManager_Core.Games.RE4.Main")
+    Main.reff.action({kind = "setting", id = "new_features", value = false})
+    frame()
+    assert(path == "white.tex", path)
+    os.clock = original_clock
+    print("PASS: RE4 real frame callback applies JSON, API override, clear and feature disable")
+end

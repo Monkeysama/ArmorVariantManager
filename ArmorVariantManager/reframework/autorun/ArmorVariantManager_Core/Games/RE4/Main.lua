@@ -1044,6 +1044,10 @@ function Main.start(ctx)
     local PALETTE_DIR = config_dir .. "/material_profiles/"
     local palette_profiles, palette_by_id, palette_profile_errors = nil, nil, {}
     local palette_state = {}
+    if profile.name == "RE4" then
+        Main.textures = require("ArmorVariantManager_Core.Games.RE4.TextureOverrides").new(Utils, note_error)
+        _G.AVM_RE4_Textures = Main.textures.api
+    end
     -- 调色方案:palette_sig[target.id] = 上次写入时生效的方案组合(名字串);组合变了就重写调色
     local palette_sig = {}
     -- 整套造型快捷键(Hotkeys.lua):这一帧主控角色的配置和解算结果,没有主控 / 不是 v3 时为 nil
@@ -1586,7 +1590,10 @@ function Main.start(ctx)
 
         -- 没有可用配置就**什么都不做**。最典型的是"雕像认出是 Leon,但 Leon 还没有配置" ——
         -- 这时候硬跑一遍会把全启用底层写到雕像身上,是没必要的写入。
-        if not kind_id then return end
+        if not kind_id then
+            if Main.textures then Main.textures.disable(target.id) end
+            return
+        end
 
         local config
         if target.borrowed then
@@ -1784,6 +1791,7 @@ function Main.start(ctx)
         -- 调色属于新版特性:关掉时把写过的参数还原一次,之后整段跳过
         if not Main.nf then
             if Main.hit_layer and Main.hit_layer.target.id == target.id then Main.hit_layer = nil end
+            if Main.textures then Main.textures.disable(target.id) end
             if palette_state[target.id] then
                 apply_palette(target, source, nil)
                 palette_state[target.id], palette_sig[target.id], palette_prev[target.id] = nil, nil, nil
@@ -1837,6 +1845,11 @@ function Main.start(ctx)
         local prev = palette_prev[target.id]
         palette_prev[target.id] = cur
         local fade = palette_fade[target.id]
+        if Main.textures then
+            local key = global_config.aliases and global_config.aliases[kind_id] and cfg_key(kind_id) or kind_id
+            Main.textures.update(target.id, key, source, config, names, pmasks, weights,
+                mesh_swapped or force_reapply or scheme_changed or changed or drifted, weights_changed)
+        end
         if mesh_swapped or force_reapply or scheme_changed or (not fade and (changed or drifted or weights_changed)) then
             local pal
             if weights then
@@ -1943,6 +1956,7 @@ function Main.start(ctx)
         if Dissolve.preview then Dissolve.preview.tick(targets, Main.nf and not preview) end
         if profile.name ~= "RE4" then Main.release_missing_re9_targets(targets) end
         if #targets == 0 then
+            if Main.textures then Main.textures.finish(targets, last_mesh_identity) end
             if profile.re9 then Main.weapon_visibility.apply(nil) end
             if height_fix then height_fix.set_targets(frame_heights) end
             return
@@ -1996,6 +2010,7 @@ function Main.start(ctx)
                 if (target.is_puppet or target.is_figure) and Targets.request_scan then Targets.request_scan() end
             end
         end
+        if Main.textures then Main.textures.finish(targets, last_mesh_identity) end
         if profile.name == "RE4" and Main.nf and not preview_active then
             Dissolve.preview.sync_lights(targets, global_config, Main.effects, Registry)
         end
@@ -2033,6 +2048,11 @@ function Main.start(ctx)
 
     -- 脚本重置时把改过的可见性组还原(材质开关没有原值记录,不还原)
     re.on_script_reset(function()
+        if Main.textures then
+            _G.AVM_RE4_Textures = nil
+            Main.textures.finish({})
+            Main.textures = nil
+        end
         local layer = Main.hit_layer
         if layer then
             local ok, err = pcall(apply_palette, layer.target, layer.source, layer.original)
