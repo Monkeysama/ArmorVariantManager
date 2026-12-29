@@ -5,7 +5,7 @@ import Re4Num from './Re4Num.vue';
 import { computed, reactive, shallowRef, watch, ref, onBeforeUnmount, onDeactivated, onMounted } from 'vue';
 import { ElButton, ElColorPicker, ElDialog, ElInput, ElOption, ElSelect, ElSwitch } from '@reff/ui';
 import type { Re4Key, Re4Translate } from './i18n';
-import type { Re4DissolveEdge, Re4DissolveMotion, Re4DissolvePreset, Re4DissolveScan, Re4EffectLabel, Re4EffectProvider, Re4Perform, Re4LiveWrite, Re4Snapshot } from './types';
+import type { Re4DissolveEdge, Re4DissolveLook, Re4DissolveMotion, Re4DissolvePreset, Re4DissolveScan, Re4EffectLabel, Re4EffectProvider, Re4Perform, Re4LiveWrite, Re4Snapshot } from './types';
 
 // 溶解:手动切换时的过渡(全局)、溶解预设库(全局:形状 + 光边覆盖;条件状态 / 整套造型预设 / 状态组选项按名字引用)、
 // 其他 mod 注册的效果提供者。和调色页一样:上面选要编辑的预设、新建 / 改名 / 删除,下面编辑它。
@@ -71,7 +71,7 @@ watch(presets, list => {
 }, { immediate: true });
 
 // 新建 / 改名共用一个对话框(同调色页)
-const dialog = reactive({ open: false, mode: 'new' as 'new' | 'rename', name: '', from: 'none' as 'none' | 'current' });
+const dialog = reactive({ open: false, mode: 'new' as 'new' | 'rename', name: '', from: 'none' });   // from = none / current / kit:<现成样式>
 const nameTaken = computed(() => presets.value.some(p => p.name === dialog.name.trim()) && !(dialog.mode === 'rename' && dialog.name.trim() === editing.value));
 const dialogOk = computed(() => !!dialog.name.trim() && dialog.name.trim().length <= 48 && dialog.name.trim() !== 'random' && !nameTaken.value);
 function openNew() { Object.assign(dialog, { open: true, mode: 'new', name: '', from: editing.value ? 'current' : 'none' }); }
@@ -81,7 +81,8 @@ async function submitDialog() {
   const name = dialog.name.trim();
   const ok = dialog.mode === 'rename'
     ? await props.perform({ kind: 'dissolve-preset-rename', preset: editing.value, name })
-    : await props.perform({ kind: 'dissolve-preset-new', name, from: dialog.from === 'current' && editing.value ? editing.value : undefined });
+    : await props.perform({ kind: 'dissolve-preset-new', name, from: dialog.from === 'current' && editing.value ? editing.value : undefined,
+        kit: dialog.from.startsWith('kit:') ? dialog.from.slice(4) : undefined });
   if (ok) { dialog.open = false; editing.value = name; }
 }
 const confirmDelete = shallowRef(false);
@@ -122,6 +123,21 @@ const directions = computed<[string, Partial<Re4DissolveScan>][]>(() => scan.val
 async function setBand(key: 'band' | 'fill', n: number) {
   try { await setScan({ [key]: n }); } finally { delete bandDraft[key]; }
 }
+// ---------------------------------------------------------------- 新外观与换色
+const kits = computed(() => Array.isArray(lib.value?.kits) ? lib.value!.kits! : []);
+const look = computed(() => current.value?.fx);
+const lookPresets = computed(() => presets.value.filter(p => p.fx?.on));
+const lookMore = ref(false);
+type LookField = Exclude<keyof Re4DissolveLook, 'on' | 'uv2' | 'curve' | 'color2'>;
+const LOOK_MAIN: [LookField, Re4Key, number][] = [['ahead', 'lookAhead', 1], ['behind', 'lookBehind', 1], ['rim', 'lookRim', 4]];
+const LOOK_MORE: [LookField, Re4Key, number][] = [['white', 'lookWhite', 3], ['ahead_light', 'lookAheadLight', 4], ['ahead_cells', 'lookAheadCells', 1],
+  ['ahead_dark', 'lookAheadDark', 1], ['behind_light', 'lookBehindLight', 4], ['behind_grid', 'lookBehindGrid', 1],
+  ['behind_flicker', 'lookFlicker', 1], ['groups', 'lookGroups', 1]];
+const lookDraft = reactive<Partial<Record<LookField, number>>>({});
+const setLook = (change: Partial<Re4DissolveLook>) => props.perform({ kind: 'dissolve-fx', preset: editing.value, change });
+async function setLookNumber(key: LookField, n: number) {
+  try { await setLook({ [key]: n }); } finally { delete lookDraft[key]; }
+}
 const setShape = (shape: unknown) => props.perform({ kind: 'dissolve-preset-shape', preset: editing.value, shape: String(shape) });
 const edge = (key: string, change: { on?: boolean; value?: number | number[] }) =>
   props.perform({ kind: 'dissolve-edge', preset: editing.value, key, ...change });
@@ -146,10 +162,11 @@ function parseColor(value: string | null): number[] | null {
   return [m[1], m[2], m[3]].map(x => Math.round((isHex ? parseInt(x, 16) : Number(x)) / 255 * 1000) / 1000);
 }
 const colorKey = (key: string) => editing.value + '|' + key;
-const colorOf = (key: string) => shownColor.get(colorKey(key)) ?? hex(current.value?.edge.find(e => e.key === key)?.value);
+const colorOf = (key: string) => shownColor.get(colorKey(key))
+  ?? hex(key === 'color2' ? look.value?.color2 : current.value?.edge.find(e => e.key === key)?.value);
 async function commitColor(ck: string, preset: string, key: string, rgb: number[]) {
   timers.delete(ck);
-  await props.perform({ kind: 'dissolve-edge', preset, key, value: rgb });
+  await props.perform(key === 'color2' ? { kind: 'dissolve-fx', preset, change: { color2: rgb } } : { kind: 'dissolve-edge', preset, key, value: rgb });
   if (!timers.has(ck)) shownColor.delete(ck);
 }
 function setColor(key: string, value: string | null, live = false) {
@@ -352,6 +369,19 @@ onBeforeUnmount(() => {
           @change="v => v !== undefined && setting('ui_dissolve_time', v)" />
         <span class="re4-muted re4-small">{{ t('seconds') }}</span>
       </div>
+      <template v-if="re4 && lib">
+        <div class="re4-row">
+          <span>{{ t('recolorLabel') }}</span>
+          <ElSelect :model-value="lib.recolor ?? ''" :empty-values="[null, undefined]" :disabled="busy" size="small" style="width: 14em"
+            :aria-label="t('recolorLabel')" @change="v => perform({ kind: 'dissolve-recolor', preset: String(v) })">
+            <ElOption value="" :label="t('recolorFade')" />
+            <ElOption v-for="p in lookPresets" :key="p.name" :value="p.name" :label="p.name" />
+          </ElSelect>
+          <ElSwitch v-if="lib.recolor" :model-value="lib.recolorTint !== false" :disabled="busy" size="small" :active-text="t('recolorTint')"
+            @change="v => perform({ kind: 'dissolve-recolor-tint', on: v === true })" />
+        </div>
+        <p class="re4-lead">{{ t('recolorHint') }}</p>
+      </template>
     </section>
 
     <section v-if="lib && snapshot.character && snapshot.configVersion === 3" class="re4-panel re4-panel-body re4-dis-presets">
@@ -430,6 +460,9 @@ onBeforeUnmount(() => {
           <template v-if="dialog.mode === 'new'">
             <label class="re4-small"><input v-model="dialog.from" type="radio" value="none"> {{ t('dissolveFromNone') }}</label>
             <label v-if="editing" class="re4-small"><input v-model="dialog.from" type="radio" value="current"> {{ t('dissolveFromCurrent', editing) }}</label>
+            <template v-if="re4">
+              <label v-for="k in kits" :key="k.id" class="re4-small"><input v-model="dialog.from" type="radio" :value="'kit:' + k.id"> {{ t('lookKit', pick(k.label) ?? k.id) }}</label>
+            </template>
           </template>
         </div>
         <template #footer>
@@ -447,6 +480,39 @@ onBeforeUnmount(() => {
     </section>
 
     <template v-if="current">
+      <section v-if="re4 && look" class="re4-panel re4-panel-body re4-dis-presets">
+        <div class="re4-panel-title">{{ t('lookTitle') }}</div>
+        <p class="re4-lead">{{ t('lookHint') }}</p>
+        <p v-if="capability" class="re4-small">{{ t('lookCap', capability.fx ?? 0, capability.total) }}</p>
+        <div class="re4-row dis-wrap">
+          <span>{{ t('lookSpeed') }}</span>
+          <ElButton v-for="(name, curve) in curves" :key="curve" size="small" :disabled="busy"
+            :type="look.curve === curve ? 'primary' : undefined" :aria-pressed="look.curve === curve" @click="setLook({ curve })">{{ t(name) }}</ElButton>
+          <span class="re4-muted re4-small">{{ t('lookSpeedHint') }}</span>
+        </div>
+        <div class="re4-row dis-wrap">
+          <ElSwitch :model-value="look.on" :disabled="busy" size="small" :active-text="t('lookOn')" @change="v => setLook({ on: v === true })" />
+          <template v-if="look.on">
+            <span>{{ t('lookColor2') }}</span>
+            <ElColorPicker :model-value="colorOf('color2')" @active-change="v => setColor('color2', v, true)" @change="v => setColor('color2', v)" />
+          </template>
+        </div>
+        <template v-if="look.on">
+          <div v-for="[key, name, hi] in (lookMore ? [...LOOK_MAIN, ...LOOK_MORE] : LOOK_MAIN)" :key="key" class="re4-row scan-band">
+            <label :for="'look-' + key">{{ t(name) }}</label>
+            <input :id="'look-' + key" type="range" min="0" :max="hi" step="0.01" :disabled="busy" :value="lookDraft[key] ?? look[key]"
+              @input="lookDraft[key] = ($event.target as HTMLInputElement).valueAsNumber"
+              @change="setLookNumber(key, ($event.target as HTMLInputElement).valueAsNumber)" />
+            <Re4Num :value="lookDraft[key] ?? look[key]" :min="0" :max="hi" :aria-label="t(name)" :disabled="busy"
+              @change="v => v !== undefined && setLookNumber(key, v)" />
+          </div>
+          <div class="re4-row">
+            <ElButton size="small" :aria-expanded="lookMore" @click="lookMore = !lookMore">{{ lookMore ? '−' : '+' }} {{ t('lookMore') }}</ElButton>
+            <ElSwitch v-if="lookMore" :model-value="look.uv2" :disabled="busy" size="small" :active-text="t('lookUv2')" @change="v => setLook({ uv2: v === true })" />
+          </div>
+        </template>
+      </section>
+
       <section v-if="scan" class="re4-panel re4-panel-body re4-dis-presets">
         <div class="re4-panel-title">{{ t('scanMode') }}</div>
         <div class="re4-row">

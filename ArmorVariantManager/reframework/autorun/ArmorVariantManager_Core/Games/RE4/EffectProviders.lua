@@ -15,6 +15,7 @@
 --   bind_material(tx_id, mesh, j)
 --   end_transaction(tx_id)     返回 false = 还没收尾好,下一帧再试
 --   reset(reason)              注销 / 整体复位时调用
+--   unbind_material(tx_id, mesh, j) 可选   单个材质提前退出事务(换色结束、换装接管)时立即复位
 --   reset_mesh(mesh) 可选      定位预览等场合把这个 mesh 上的溶解立即复位时调用
 --
 -- 一次"事务" = 一个提供者在一个角色(scope 的 source)上的一轮过渡:第一个材质绑定时开始、
@@ -143,7 +144,8 @@ function M.new(options)
     end
 
     -- 一个材质开始溶解(定时过渡开始 / 血量驱动进入中间段)时调用;返回有没有被某个提供者接管。
-    -- hint = 这次过渡的附加信息(目前是 { preset = 溶解预设名 },内置样式用),原样交给 supports / begin_transaction
+    -- hint = 这次过渡的附加信息({ preset = 溶解预设名, lane },内置样式用),原样交给 supports / begin_transaction。
+    -- lane 不同的过渡各开一个事务:溶解换色和同一帧的换装可以用不同的预设
     function api.bind(mesh, j, hint)
         if not order[1] then return false end
         local row_key = tostring(mesh) .. "_" .. tostring(j)
@@ -152,7 +154,7 @@ function M.new(options)
             local p = r.provider
             local ok, supported = pcall(p.supports, mesh, j, hint)
             if ok and supported == true then
-                local key = id .. "|" .. (scope and scope.source_key or tostring(mesh))
+                local key = id .. "|" .. (scope and scope.source_key or tostring(mesh)) .. (hint and hint.lane and "|" .. hint.lane or "")
                 local tx = transactions[key]
                 if tx and tx.rows[row_key] then return true end
                 if not tx then
@@ -177,6 +179,18 @@ function M.new(options)
             end
         end
         return false
+    end
+
+    -- 一个材质提前退出事务并立即复位;事务空了就收尾
+    function api.unbind(mesh, j)
+        local row_key = tostring(mesh) .. "_" .. tostring(j)
+        for key, tx in pairs(transactions) do
+            if tx.rows[row_key] and type(tx.provider.unbind_material) == "function" then
+                call(tx.provider, "unbind_material", tx.id, mesh, j)
+                tx.rows[row_key] = nil
+                if not next(tx.rows) then close(key, tx) end
+            end
+        end
     end
 
     -- 每帧:事务里没有材质还在溶解就收尾。is_animating(mesh, j) 由 Dissolve 给

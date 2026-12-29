@@ -324,19 +324,33 @@ local function master_paths(rel, parsed)
     return paths
 end
 
+-- 热重载把同一路径的文件换掉时,路径不变、网格也不变,只有加载的资源换了一份。
+-- 按路径记的东西(文件内容、参数序号)要带上这个后缀,否则会把上一个模组的结果用到新模组上。
+-- holder 每次取都是新对象,不能比 holder 本身。只有 RE4 有热重载,别的游戏返回空串
+function Mdf2.resource_stamp(holder)
+    if mdf51 or not holder then return "" end
+    local ok, address = pcall(function() return holder:read_qword(0x10) end)
+    return ok and math.type(address) == "integer" and address ~= 0 and string.format("#%x", address) or ""
+end
+-- 两个标识(路径加后缀)是不是同一个文件路径
+function Mdf2.same_file(a, b)
+    return type(a) == "string" and type(b) == "string" and a:gsub("#%x+$", "") == b:gsub("#%x+$", "")
+end
+
 -- 与原值查询共用文件缓存的生命周期。缺文件或无法读取时不靠调色映射猜模板。
 function Mdf2.file_masters(mesh, cache)
-    local ok, rel = pcall(function()
+    local ok, rel, key = pcall(function()
         local holder = mesh:call("get_Material")
-        return Mdf2.original_rel(Mdf2.file_path(holder and holder:call("get_ResourcePath")))
+        local file = Mdf2.original_rel(Mdf2.file_path(holder and holder:call("get_ResourcePath")))
+        return file, file and file .. Mdf2.resource_stamp(holder)
     end)
     if not ok or not rel then return nil end
     cache.masters = cache.masters or {}
-    if not cache.masters[rel] then
-        local loaded, paths = pcall(master_paths, rel, cache[rel])
-        cache.masters[rel] = loaded and paths or {}
+    if not cache.masters[key] then
+        local loaded, paths = pcall(master_paths, rel, cache[key])
+        cache.masters[key] = loaded and paths or {}
     end
-    return cache.masters[rel]
+    return cache.masters[key]
 end
 
 -- 运行时材质 j 的预设。先读 mod 的 mdf2;读不到时退回运行时数据。返回 preset, reason(nil = 来自 mdf2)
@@ -447,11 +461,12 @@ function Mdf2.file_value(mesh, material, param, cache)
         local holder = mesh:call("get_Material")
         local rel = Mdf2.original_rel(Mdf2.file_path(holder and holder:call("get_ResourcePath")))
         if not rel then return nil, "no mdf2 resource path" end
-        local parsed = cache and cache[rel]
+        local key = rel .. Mdf2.resource_stamp(holder)
+        local parsed = cache and cache[key]
         if parsed == nil then
             local data = read_file(rel)
             parsed = data and (oni and { bytes=data, blocks={} } or Mdf2.parse(data)) or false
-            if cache then cache[rel] = parsed end
+            if cache then cache[key] = parsed end
         end
         if not parsed then return nil, rel .. ": not readable" end
         if parsed.bytes then
@@ -459,7 +474,7 @@ function Mdf2.file_value(mesh, material, param, cache)
             if fast then return value, reason end
             -- 布局异常或非常规分量数按原解析器处理。成功后该路径沿用完整结果。
             parsed = Mdf2.parse(parsed.bytes)
-            if cache then cache[rel] = parsed end
+            if cache then cache[key] = parsed end
         end
         local mat = Mdf2.find(parsed, material)
         if not mat then return nil, "material not in file" end

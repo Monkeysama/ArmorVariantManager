@@ -2,6 +2,7 @@ local Utils = {}
 local GameProfile = require("ArmorVariantManager_Core.Games.RE4.GameProfile")
 
 local Viscon = require("ArmorVariantManager_Core.Games.RE4.Viscon")
+local Mdf2 = require("ArmorVariantManager_Core.Games.RE4.Mdf2")
 Utils.Viscon = Viscon
 
 -- 显隐开关按下标统一编号:0 .. M-1 是材质,之后是可见性组(Viscon.lua),
@@ -300,6 +301,18 @@ function Utils.get_material_resource_path(mesh)
     local ok2, path = pcall(function() return holder:call("get_ResourcePath") end)
     if ok2 and type(path) == "string" then return path end
     return nil
+end
+
+-- 路径加上实际加载的那份资源:热重载换了同一路径的 mdf2 也认得出来。按材质记的参数序号用它当键
+function Utils.get_material_identity(mesh)
+    if not mesh then return nil end
+    local ok, id = pcall(function()
+        local holder = mesh:call("get_Material")
+        if not holder or not sdk.is_managed_object(holder) then return nil end
+        local path = holder:call("get_ResourcePath")
+        return type(path) == "string" and path .. Mdf2.resource_stamp(holder) or nil
+    end)
+    return ok and id or nil
 end
 
 function Utils.get_material_names(mesh)

@@ -205,7 +205,11 @@ export function installRe4Fixture() {
     show: 'cut' as const, glow: 'material' as const, band: 0, fill: 0, mode: 'original' as const, uv2: false, u0: 0, v0: 0, u1: 0, v1: 1, yaw: 0, pitch: 90, height: 0.9, length: 2 });
   let disList: Re4DissolvePreset[] = [{ name: '默认', shape: 'original', edge: newEdge() },
     { name: '蓝光六边形', shape: 'hex', edge: newEdge().map(e => e.key === 'color' ? { ...e, on: true, value: [0.2, 0.5, 1] } : e) }];
-  let disDefault = '默认';
+  const newLook = (on = false) => ({ on, uv2: true, curve: (on ? 'fast' : 'linear') as 'fast' | 'linear', color2: [0.05, 0.2, 1], white: 1.2, ahead: 0.14, ahead_light: 1,
+    ahead_cells: 0.5, ahead_dark: 0.5, behind: 0.26, behind_light: 1.1, behind_grid: 1, behind_flicker: 0.5, rim: 0, groups: 0 });
+  const KITS: Record<string, string> = { shards: '晶片', hex: '蜂窝', ember: '灰烬', bloom: '绯色' };
+  disList.push({ name: '晶片', shape: 'shards', fx: newLook(true), edge: newEdge() });
+  let disDefault = '默认', disRecolor = '', disRecolorTint = true;
   // 溶解预设引用:'base|预设' / 'g:组|选项' → 预设名
   const disRefs: Record<string, string> = { 'base|原版': '蓝光六边形' };
   const disPreset = (name: string) => disList.find(p => p.name === name) ?? fail('溶解预设不存在');
@@ -299,8 +303,8 @@ export function installRe4Fixture() {
       Object.assign(base.settings.effects, { fields:rows, presets:[...hitPresets.keys()], selected:hitSelected,
         dirty:!!hitSelected && JSON.stringify(hitPresets.get(hitSelected)) !== JSON.stringify({size,strength,recovery,fields:rows}) });
     }
-    base.settings.dissolvePresets = { default: disDefault,
-      list: disList.map(p => ({ name: p.name, motion: { ...(p.motion ?? newMotion()) }, scan: { ...(p.scan ?? newScan()) }, shape: p.shape, edge: p.edge.map(e => ({ ...e, value: Array.isArray(e.value) ? [...e.value] : e.value })) })),
+    base.settings.dissolvePresets = { default: disDefault, recolor: disRecolor, recolorTint: disRecolorTint, kits: Object.entries(KITS).map(([id, zh]) => ({ id, label: { 'zh-CN': zh, 'en-US': id } })),
+      list: disList.map(p => ({ name: p.name, fx: { ...(p.fx ?? newLook()) }, motion: { ...(p.motion ?? newMotion()) }, scan: { ...(p.scan ?? newScan()) }, shape: p.shape, edge: p.edge.map(e => ({ ...e, value: Array.isArray(e.value) ? [...e.value] : e.value })) })),
       shapes: SHAPES.map(id => ({ id, label: { 'zh-CN': SHAPE_LABELS[id], 'en-US': id } })) };
     notice = undefined;
     if (params.has('re4-empty')) return base;
@@ -428,7 +432,7 @@ export function installRe4Fixture() {
       const name = a.name.trim();
       if (!name || name === 'random' || disList.some(p => p.name === name)) fail('已有同名预设');
       const src = a.from ? disPreset(a.from) : undefined;
-      disList.push({ name, motion: { ...(src?.motion ?? newMotion()) }, scan: { ...(src?.scan ?? newScan()) }, shape: src?.shape ?? 'original', edge: src ? src.edge.map(e => ({ ...e, value: Array.isArray(e.value) ? [...e.value] : e.value })) : newEdge() });
+      disList.push({ name, fx: { ...(src?.fx ?? newLook(!!a.kit)) }, motion: { ...(src?.motion ?? newMotion()) }, scan: { ...(src?.scan ?? newScan()) }, shape: src?.shape ?? 'original', edge: src ? src.edge.map(e => ({ ...e, value: Array.isArray(e.value) ? [...e.value] : e.value })) : newEdge() });
       return;
     }
     if (a.kind === 'dissolve-preset-rename') {
@@ -436,6 +440,7 @@ export function installRe4Fixture() {
       if (!name || name === 'random' || disList.some(x => x.name === name)) fail('已有同名预设');
       p.name = name;
       if (disDefault === a.preset) disDefault = name;
+      if (disRecolor === a.preset) disRecolor = name;
       for (const k of Object.keys(disRefs)) if (disRefs[k] === a.preset) disRefs[k] = name;
       config.states.forEach(st => { if (st.dissolve === a.preset) st.dissolve = name; });
       return;
@@ -443,12 +448,24 @@ export function installRe4Fixture() {
     if (a.kind === 'dissolve-preset-delete') {
       disPreset(a.preset); disList = disList.filter(p => p.name !== a.preset);
       if (disDefault === a.preset) disDefault = disList[0]?.name ?? '';
+      if (disRecolor === a.preset) disRecolor = '';
       return;
     }
     if (a.kind === 'dissolve-motion') {
       const preset = disPreset(a.preset);
       preset.motion = { ...(preset.motion ?? newMotion()), ...a.change };
       return;
+    }
+    if (a.kind === 'dissolve-fx') {
+      const preset = disPreset(a.preset);
+      preset.fx = { ...(preset.fx ?? newLook()), ...a.change };
+      if (!preset.fx.on && disRecolor === a.preset) disRecolor = '';
+      return;
+    }
+    if (a.kind === 'dissolve-recolor-tint') { disRecolorTint = a.on; return; }
+    if (a.kind === 'dissolve-recolor') {
+      if (a.preset && !disPreset(a.preset).fx?.on) fail();
+      disRecolor = a.preset; return;
     }
     if (a.kind === 'dissolve-scan') {
       const preset = disPreset(a.preset);

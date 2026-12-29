@@ -7,6 +7,9 @@
 -- 消失 = 比例 0 → 1,结束时关掉材质;出现 = 先写成 1(全消失)再打开材质,比例 1 → 0,即消失倒放。
 -- 以前出现方写 y = 1(IsMorphed)、比例 0 → 1,模板并不按"出现方"解释 y,出现时直接闪现。
 -- 结束时变量恢复成 mdf2 的值。
+-- 例外:DissolveFX 模板用新外观画时,y = 1 是从另一端倒放的消失。出现方改写 y = 1、比例 0 → 1,
+-- 和同时消失的旧衣服共用一条前沿;中途反向时保留这种写法,只把比例往回走。
+-- 溶解换色(recolor_*)也写比例,但材质始终可见:由 Recolor.lua 推进,换装开始时让位。
 --
 -- 两种驱动:
 --   * 定时过渡:Dissolve.use(settings) 选好本次开关用的过渡,再调 set_material;update() 每帧推进
@@ -19,6 +22,8 @@
 local Dissolve = {}
 local EFFECTS_PATH = require("ArmorVariantManager_Core.Games.RE4.GameProfile").config_dir .. "/DissolveEffects.json"
 local GameProfile = require("ArmorVariantManager_Core.Games.RE4.GameProfile")
+local Motion = require("ArmorVariantManager_Core.Games.RE4.DissolveMotion")
+local Mdf2 = require("ArmorVariantManager_Core.Games.RE4.Mdf2")
 local Viscon = require("ArmorVariantManager_Core.Games.RE4.Viscon")
 -- 材质开关:RE9 的 TDB 没有 setMaterialsEnable,改走 Viscon 的材质位图(帧末重建网格才生效)
 local function enable(mesh, j, on)
@@ -33,7 +38,6 @@ Dissolve.set_effect_selection = Effects.select
 Dissolve.get_effect_selection = Effects.selection
 Dissolve.get_effect_providers = Effects.list
 Dissolve.effect_scope = Effects.scope
-Dissolve.reset_effects = Effects.reset
 local RATE, FLAG = "Dissolve_Rate", "Dissolve_Flag"
 local OFF = { enabled = false, dur = 0, forward = true }
 Dissolve.OFF = OFF
@@ -42,7 +46,9 @@ local DRIVE_MAX_SPEED = 0.6 -- 血量驱动:进度每秒最多变化多少
 
 local current = OFF         -- 本次 set_material 用的过渡(Dissolve.use)
 local var_cache = {}        -- mesh_j_材质名 -> { rate = 序号, flag = 序号或 nil, flag0 = mdf2 原值 } 或 false
-local mat_anims = {}        -- 每个材质一个:{ mesh, j, v, phase, forward, u, dur }
+local mat_anims = {}        -- 每个材质一个:{ mesh, j, v, phase, forward, u, dur, appear, curve, u0, t }
+local live_v = {}           -- mesh_j -> 正在被溶解写着的 find_var 结果(热重载换了资源时从它接过底值)
+local recolors = {}         -- 正在溶解换色的材质:{ mesh, j, v, curve, last }
 local drive_p = {}          -- 驱动键 -> 平滑后的进度
 local drive_v = {}          -- 驱动键 -> 进度的变化速度(每秒)
 local driven = {}           -- mesh_j -> 血量驱动上次写入的进度
@@ -82,8 +88,12 @@ local function find_var(mesh, j)
         v = false
         if rate then
             local f0 = flag and try(function() return mesh:call("getMaterialFloat4", j, flag) end)
-            v = { rate = rate, resource = resource, flag = f0 and flag or nil,
+            v = { rate = rate, resource = resource, name = name, flag = f0 and flag or nil,
                   flag0 = f0 and { f0.x, f0.y, f0.z, f0.w } or nil }
+            -- 溶解途中换了资源,热重载会把运行时的值带过去:这时读到的是溶解写的值,底值沿用原来的
+            local old = live_v[tostring(mesh) .. "_" .. tostring(j)]
+            if f0 and old and old.flag0 and old.name == name and Mdf2.same_file(old.resource, resource)
+                and Dissolve.same_value(f0, old.wrote) then v.flag0 = old.flag0 end
         end
         var_cache[key] = v
     end
@@ -96,27 +106,70 @@ function Dissolve.write_flag(mesh, j, index, x, z, w)
     local y
     if Dissolve.styles then x, z, w, y = Dissolve.styles.flag(mesh, j, x, z, w) end
     mesh:call("setMaterialFloat4", j, index, Vector4f.new(x, y or 0, z, w))
+    return { x, y or 0, z, w }
+end
+
+-- 网格上的值还是不是上次写进去的那个(写入会变成 32 位浮点)
+function Dissolve.same_value(value, wrote)
+    if not value or not wrote then return false end
+    for i, c in ipairs({ "x", "y", "z", "w" }) do
+        if math.abs(value[c] - wrote[i]) > 1e-4 * math.max(1, math.abs(wrote[i])) then return false end
+    end
+    return true
 end
 
 -- u = 动画进度 0..1;消失方溶掉 u,出现方溶掉 1 - u。forward 只决定溶解图的走向
-local function write(mesh, j, v, phase, forward, u)
+local function write(mesh, j, v, phase, forward, u, appear)
     local rate = phase == "hide" and u or (1 - u)
+    if appear then rate = 1 - rate end
     if Morph then return Morph.write(mesh, v, rate) end
+    live_v[tostring(mesh) .. "_" .. tostring(j)] = v
     try(function() mesh:call("setMaterialFloat4", j, v.rate, Vector4f.new(rate, rate, rate, forward and 0 or 1)) end)
     if v.flag then
         local f = v.flag0
-        try(function() Dissolve.write_flag(mesh, j, v.flag, f[1], f[3], f[4]) end)
+        v.wrote = try(function() return Dissolve.write_flag(mesh, j, v.flag, f[1], f[3], f[4]) end)
     end
 end
 
 -- 恢复 mdf2 的值(进度 0,IsMorphed 按原值)
 local function restore(mesh, j, v)
     if Morph then return Morph.release(v) end
+    live_v[tostring(mesh) .. "_" .. tostring(j)] = nil
     try(function() mesh:call("setMaterialFloat4", j, v.rate, Vector4f.new(0, 0, 0, 0)) end)
     if v.flag then
         local f = v.flag0
         try(function() mesh:call("setMaterialFloat4", j, v.flag, Vector4f.new(f[1], f[2], f[3], f[4])) end)
     end
+end
+
+-- 内置样式接管了这个材质时,这一轮的曲线和画法(DissolveStyles 的 api.look)
+local function look_of(mesh, j)
+    return Dissolve.styles and Dissolve.styles.look and Dissolve.styles.look(mesh, j) or nil
+end
+
+-- 停掉一个材质的溶解换色,比例和样式参数立即复位
+local function end_recolor(key)
+    local r = recolors[key]
+    if not r then return end
+    recolors[key] = nil
+    restore(r.mesh, r.j, r.v)
+    Effects.unbind(r.mesh, r.j)
+end
+
+function Dissolve.reset_effects(reason)
+    for key in pairs(recolors) do end_recolor(key) end
+    Effects.reset(reason)
+end
+
+-- 资源换了一份时重新认变量位置。返回 false = 换成了别的材质,不能再写
+local function follow(a)
+    if not a.v.resource or a.v.resource == Dissolve.resource(a.mesh) then return true end
+    if not Mdf2.same_file(a.v.resource, Dissolve.resource(a.mesh))
+        or try(function() return a.mesh:call("getMaterialName", a.j) end) ~= a.v.name then return false end
+    local v = find_var(a.mesh, a.j)
+    if not v then return false end
+    a.v = v
+    return true
 end
 
 local function step(dur)
@@ -160,13 +213,23 @@ function Dissolve.set_material(mesh, j, want, cur, instant)
     local v = current.enabled and find_var(mesh, j)
     if not v then
         if a then restore(mesh, j, a.v); mat_anims[key] = nil end
+        if cur ~= (phase == "show") then end_recolor(key) end
         if cur ~= (phase == "show") then enable(mesh, j, phase == "show") end
         return
     end
     if cur == (phase == "show") and not a then return end
+    end_recolor(key)
     Effects.bind(mesh, j, { preset = current.preset })
-    local n = { mesh = mesh, j = j, v = v, phase = phase, forward = current.forward, u = start_u(a), dur = current.dur }
-    write(mesh, j, v, phase, n.forward, n.u)
+    local look = look_of(mesh, j)
+    local n = { mesh = mesh, j = j, v = v, phase = phase, forward = current.forward, u = start_u(a), dur = current.dur,
+        curve = look and look.curve or "linear", t = 0 }
+    n.u0 = n.u
+    if look and look.fx then
+        n.appear = phase == "show"
+        if a then n.appear, n.forward = a.appear, a.forward end
+        Dissolve.styles.set_appear(mesh, j, n.appear)
+    end
+    write(mesh, j, v, phase, n.forward, n.u, n.appear)
     if phase == "show" and cur ~= true then enable(mesh, j, true) end
     mat_anims[key] = n
 end
@@ -184,8 +247,9 @@ end
 -- 定位预览用:预览要的是"只显示这一个材质"的瞬间结果,不能被溶解动画拉扯。
 function Dissolve.reset_mesh(mesh)
     if Dissolve.preview then Dissolve.preview.interrupt(mesh) end
-    Effects.reset_mesh(mesh)
     local prefix = tostring(mesh) .. "_"
+    for key in pairs(recolors) do if key:sub(1, #prefix) == prefix then end_recolor(key) end end
+    Effects.reset_mesh(mesh)
     for key, a in pairs(mat_anims) do
         if key:sub(1, #prefix) == prefix then restore(a.mesh, a.j, a.v); mat_anims[key] = nil end
     end
@@ -201,8 +265,44 @@ end
 
 function Dissolve.is_animating(mesh, j)
     local key = tostring(mesh) .. "_" .. tostring(j)
-    return mat_anims[key] ~= nil or driven[key] ~= nil
+    return mat_anims[key] ~= nil or driven[key] ~= nil or recolors[key] ~= nil
 end
+
+-- 正在跑的换装过渡是出现("show")还是消失("hide");没有就是 nil
+function Dissolve.phase(mesh, j)
+    local a = mat_anims[tostring(mesh) .. "_" .. tostring(j)]
+    return a and a.phase
+end
+
+-- ============================================================ 溶解换色
+-- 材质保持可见,前沿扫过的部分改用 Look2_* 的颜色。values 见 DissolveStyles 的 set_look。
+-- 正在换装或由血量驱动的材质、不支持的模板返回 false,由调用方改用渐变。
+local RECOLOR_LEASE = 0.5   -- 这么久没有推进(目标离场、脚本出错)就复位,不能停在半路
+-- color = 光边颜色 { r, g, b },nil 用预设的
+function Dissolve.recolor_begin(mesh, j, preset, values, color)
+    local key = tostring(mesh) .. "_" .. tostring(j)
+    if Morph or not Dissolve.styles or mat_anims[key] or driven[key] or recolors[key] then return false end
+    local v = find_var(mesh, j)
+    if not v or not v.flag then return false end
+    if Dissolve.preview then Dissolve.preview.interrupt(mesh, j) end
+    if not Effects.bind(mesh, j, { preset = preset, lane = "recolor" }) then return false end
+    local look = look_of(mesh, j)
+    if not (look and look.recolor and Dissolve.styles.set_look(mesh, j, values, color)) then Effects.unbind(mesh, j); return false end
+    recolors[key] = { mesh = mesh, j = j, v = v, curve = look.curve, last = os.clock() }
+    write(mesh, j, v, "hide", true, 0)
+    return true
+end
+
+-- p = 时间进度 0..1。返回 false = 已经被换装或复位接管
+function Dissolve.recolor_write(mesh, j, p)
+    local r = recolors[tostring(mesh) .. "_" .. tostring(j)]
+    if not r then return false end
+    r.last = os.clock()
+    write(mesh, j, r.v, "hide", true, Motion.ease(r.curve, p))
+    return true
+end
+
+function Dissolve.recolor_end(mesh, j) end_recolor(tostring(mesh) .. "_" .. tostring(j)) end
 
 -- 有没有正在跑的定时过渡(有的话差分每帧都要核对,反向切换才接得上)
 function Dissolve.any_running()
@@ -259,12 +359,16 @@ function Dissolve.drive_material(mesh, j, with_on, p, cur)
     local a = mat_anims[key]
     mat_anims[key] = nil
     local v = find_var(mesh, j)
+    if (p > 0 and p < 1) or cur ~= ((p >= 1) == with_on) then end_recolor(key) end
     if v and p > 0 and p < 1 then
         -- 只在刚进入中间段时绑定一次;驱动期间每帧都会走到这里
         if driven[key] == nil then Effects.bind(mesh, j) end
         if cur ~= true then enable(mesh, j, true) end
         if driven[key] ~= p or a then
-            write(mesh, j, v, with_on and "show" or "hide", true, p)
+            local look = look_of(mesh, j)
+            local appear = look and look.fx and with_on or false
+            if look and look.fx then Dissolve.styles.set_appear(mesh, j, appear) end
+            write(mesh, j, v, with_on and "show" or "hide", true, p, appear)
             driven[key] = p
         end
         return
@@ -284,19 +388,30 @@ function Dissolve.update()
     last_clock = now
     frame_dt = dt
     for key, a in pairs(mat_anims) do
-        if not try(function() return a.mesh:call("get_MaterialNum") end)
-            or (a.v.resource and a.v.resource ~= Dissolve.resource(a.mesh)) then
-            mat_anims[key] = nil
+        if not try(function() return a.mesh:call("get_MaterialNum") end) or not follow(a) then
+            mat_anims[key], live_v[key] = nil, nil
         else
-            a.u = math.min(1, a.u + dt * step(a.dur))
+            if a.curve == "linear" or a.dur <= 0 or a.u0 >= 1 then a.u = math.min(1, a.u + dt * step(a.dur))
+            else
+                -- 中途反向时剩下的路按同样的平均速度走,曲线重新开始
+                a.t = math.min(1, a.t + dt * step(a.dur) / (1 - a.u0))
+                a.u = a.u0 + (1 - a.u0) * Motion.ease(a.curve, a.t)
+            end
             if a.u >= 1 then
                 if a.phase == "hide" then try(function() enable(a.mesh, a.j, false) end) end
                 restore(a.mesh, a.j, a.v)
                 mat_anims[key] = nil
             else
-                write(a.mesh, a.j, a.v, a.phase, a.forward, a.u)
+                write(a.mesh, a.j, a.v, a.phase, a.forward, a.u, a.appear)
             end
         end
+    end
+    for key, r in pairs(recolors) do
+        local before = r.v
+        if not try(function() return r.mesh:call("get_MaterialNum") end) or not follow(r) then
+            recolors[key], live_v[key] = nil, nil
+        elseif r.v ~= before then end_recolor(key)   -- 新文件的颜色要重新算,这一轮不再接着扫
+        elseif now - r.last > RECOLOR_LEASE then end_recolor(key) end
     end
     Effects.update(Dissolve.is_animating)
     if Dissolve.styles and not Dissolve.styles.late_update then Dissolve.styles.update_world() end

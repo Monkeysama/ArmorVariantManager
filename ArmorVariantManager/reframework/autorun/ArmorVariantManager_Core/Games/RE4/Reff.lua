@@ -307,7 +307,7 @@ function Reff.new(deps)
                 if not masters then masters = deps.palette_masters and deps.palette_masters(mesh) or {} end
                 return masters[name]
             end
-            local resource = profile.name == "RE4" and Utils.get_material_resource_path(mesh) or nil
+            local resource = profile.name == "RE4" and Utils.get_material_identity(mesh) or nil
             local ok, count = pcall(function() return mesh and mesh:call("get_MaterialNum") or 0 end)
             for j = 0, (ok and count or 0) - 1 do
                 local okc, c = pcall(palette_info, mesh, j, profiles, resource, path_of)
@@ -413,7 +413,7 @@ function Reff.new(deps)
         snapshot.slots, snapshot.look = {}, {}
         local notes = config.material_notes or {}
         local scope = Effects.scope(deps.global_config, "dissolve", cur.group.gid)
-        local shapes = { total = 0, supported = 0, forward = 0 }
+        local shapes = { total = 0, supported = 0, forward = 0, fx = 0 }
         if profile.name == "RE4" and not palette_open and snapshot.settings.effects then snapshot.settings.effects.shapes = shapes end
         for _, slot in ipairs(deps.visible_slots(source)) do
             local mesh = Utils.get_mesh(source, slot)
@@ -430,6 +430,7 @@ function Reff.new(deps)
                     if not kind and Effects.includes(scope, slot, m, config.armor_mirrors_body) then
                         shapes.total = shapes.total + 1
                         if shape then shapes.supported = shapes.supported + 1 end
+                        if DissolveStyles.has_fx(masters[m]) then shapes.fx = shapes.fx + 1 end
                         if shape == "forward" then shapes.forward = shapes.forward + 1 end
                     end
                     row.materials[#row.materials + 1] = { name = m, part = not kind and Motion.part(m) or nil,
@@ -1071,7 +1072,8 @@ function Reff.new(deps)
         end
         -- 溶解预设库(全局,不需要当前角色)
         local dissolve_ops = {
-            ["dissolve-preset-new"] = function(lib) return DissolveStyles.preset_new(lib, p.name, type(p.from) == "string" and p.from or nil) end,
+            ["dissolve-preset-new"] = function(lib) return DissolveStyles.preset_new(lib, p.name, type(p.from) == "string" and p.from or nil,
+                type(p.kit) == "string" and p.kit or nil) end,
             ["dissolve-preset-rename"] = function(lib)
                 if not DissolveStyles.preset_rename(lib, p.preset, p.name) then return false end
                 if deps.rename_dissolve then deps.rename_dissolve(p.preset, p.name) end
@@ -1082,6 +1084,9 @@ function Reff.new(deps)
             ["dissolve-scan"] = function(lib) return DissolveStyles.preset_scan(lib, p.preset, p.change) end,
             ["dissolve-preset-shape"] = function(lib) return DissolveStyles.preset_shape(lib, p.preset, p.shape) end,
             ["dissolve-edge"] = function(lib) return DissolveStyles.preset_edge(lib, p.preset, p.key, p.on, p.value) end,
+            ["dissolve-fx"] = function(lib) return DissolveStyles.preset_fx(lib, p.preset, p.change) end,
+            ["dissolve-recolor"] = function(lib) return DissolveStyles.preset_recolor(lib, p.preset) end,
+            ["dissolve-recolor-tint"] = function(lib) return DissolveStyles.preset_recolor_tint(lib, p.on) end,
             ["dissolve-default"] = function(lib) return DissolveStyles.preset_default(lib, p.preset) end,
         }
         if dissolve_ops[p.kind] then

@@ -19,7 +19,7 @@ export interface HitField {
 export type HitEdit = { kind: 'damage-edit'; op: 'field' | 'reset' | 'apply' | 'save' | 'update' | 'rename' | 'delete';
   key?: string; value?: number | number[]; on?: boolean; name?: string; to?: string };
 export interface Re4Settings {
-  effects?: { light?: string; shapes?: { supported: number; total: number; forward: number };
+  effects?: { light?: string; shapes?: { supported: number; total: number; forward: number; fx?: number };
     dissolve?: string[]; damage?: string[]; fields?: HitField[]; presets?: string[]; selected?: string; dirty?: boolean };
   hitDamage?: { size: number; strength: number; recovery: number; status: { scaled: number; error?: string } };
   weaponHideStorage: boolean; uiDissolveEnabled: boolean; uiDissolveTime: number;
@@ -43,8 +43,14 @@ export interface Re4DissolveMotion {
   rise: number; fall: number; stagger: number; low: number; high: number; pulse: number;
   action: string; invert: boolean; hold: number;
 }
-export interface Re4DissolvePreset { motion?: Re4DissolveMotion; name: string; scan?: Re4DissolveScan; shape: string; edge: Re4DissolveEdge[] }
-export interface Re4DissolvePresets { default: string; list: Re4DissolvePreset[]; shapes: { id: string; label: Re4EffectLabel }[] }
+// 新外观(Lua DissolveStyles 的 fx):on = false 时只有 curve(正式过渡的速度)生效
+export interface Re4DissolveLook {
+  on: boolean; uv2: boolean; curve: Re4DissolveMotion['curve']; color2: number[]; white: number;
+  ahead: number; ahead_light: number; ahead_cells: number; ahead_dark: number;
+  behind: number; behind_light: number; behind_grid: number; behind_flicker: number; rim: number; groups: number;
+}
+export interface Re4DissolvePreset { fx?: Re4DissolveLook; motion?: Re4DissolveMotion; name: string; scan?: Re4DissolveScan; shape: string; edge: Re4DissolveEdge[] }
+export interface Re4DissolvePresets { recolor?: string; recolorTint?: boolean; kits?: { id: string; label: Re4EffectLabel }[]; default: string; list: Re4DissolvePreset[]; shapes: { id: string; label: Re4EffectLabel }[] }
 // 「溶解」页的光边覆盖一项(Lua DissolveStyles.EDGE):on = 是否覆盖模组自己的值;颜色的 value 是 [r, g, b](线性 0~1)
 export interface Re4DissolveEdge { key: string; kind: 'color' | 'float'; on: boolean; value: number | number[]; min?: number; max?: number }
 // 全身预览(和荒野同一个原生插件);只在装了预览插件和新版 REFF 时可用
@@ -221,7 +227,10 @@ export type Re4Action =
   | { kind: 'dissolve-motion'; preset: string; change: Partial<Re4DissolveMotion> }
   | { kind: 'dissolve-scan'; preset: string; change: Partial<Re4DissolveScan> }
   | { kind: 'dissolve-edge'; preset: string; key: string; on?: boolean; value?: number | number[] }
-  | { kind: 'dissolve-preset-new'; name: string; from?: string }
+  | { kind: 'dissolve-fx'; preset: string; change: Partial<Re4DissolveLook> }
+  | { kind: 'dissolve-recolor'; preset: string }
+  | { kind: 'dissolve-recolor-tint'; on: boolean }
+  | { kind: 'dissolve-preset-new'; name: string; from?: string; kit?: string }
   | { kind: 'dissolve-preset-rename'; preset: string; name: string }
   | { kind: 'dissolve-preset-delete'; preset: string }
   | { kind: 'dissolve-preset-shape'; preset: string; shape: string }

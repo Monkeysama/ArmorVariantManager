@@ -15,6 +15,7 @@
 --   * 新贴图要提前加载(异步,太早换上是黄白格子),所以启动后预加载全部样式的噪声图
 local Styles = {}
 local Motion = require("ArmorVariantManager_Core.Games.RE4.DissolveMotion")
+local Mdf2 = require("ArmorVariantManager_Core.Games.RE4.Mdf2")
 
 Styles.PROVIDER_ID = "avm.builtin"
 Styles.NOISE_SLOT = "Dissolve_NoiseMap"
@@ -161,8 +162,16 @@ local SHAPE_MASTERS = {
     ["re4_liltoon2_dissolve_shapetest.mmtr"] = "opaque",
     ["re4_liltoon2_dissolve_hitshapetest.mmtr"] = "opaque",
     ["re4_liltoon2_transparentdepth_dissolve_shapetest.mmtr"] = "forward",
+    ["re4_liltoon2_dissolvefx.mmtr"] = "opaque",
+    ["re4_liltoon2_transparentdepth_dissolvefx.mmtr"] = "forward",
 }
 function Styles.shape_kind(path) return SHAPE_MASTERS[basename(path)] end
+-- 带双色前沿、溶解换色的模板(DissolveFX_* 与 Look2_* 参数)
+local FX_MASTERS = {
+    ["re4_liltoon2_dissolvefx.mmtr"] = true,
+    ["re4_liltoon2_transparentdepth_dissolvefx.mmtr"] = true,
+}
+function Styles.has_fx(path) return FX_MASTERS[basename(path)] == true end
 
 -- 换回旧 MDF 后，调色方案里的动态光边值不能再写进旧模板。
 function Styles.filter_palette(pal, source, utils, masters, palette)
@@ -221,6 +230,77 @@ function Styles.preset_scan(lib, name, change)
     return true
 end
 
+-- 新外观(DissolveFX 模板):前沿的副色、前方的预告格子、后方的残留格线、边缘光。on = false 时不写这些参数。
+-- curve = 正式过渡的速度曲线,任何溶解模板都有效;旧预设没有这一项,按匀速。
+local FX_LIMITS = {
+    white = { 1.2, 0, 3 }, ahead = { 0.1, 0, 1 }, ahead_light = { 1, 0, 4 }, ahead_cells = { 0.5, 0, 1 }, ahead_dark = { 0.5, 0, 1 },
+    behind = { 0.2, 0, 1 }, behind_light = { 1, 0, 4 }, behind_grid = { 1, 0, 1 }, behind_flicker = { 0.3, 0, 1 },
+    rim = { 0, 0, 4 }, groups = { 0, 0, 1 },
+}
+Styles.FX_LIMITS = FX_LIMITS
+local function clean_fx(src)
+    src = type(src) == "table" and src or {}
+    local f = { on = src.on == true, uv2 = src.uv2 ~= false, curve = Motion.is_curve(src.curve) and src.curve or "linear",
+        color2 = clean_value({ kind = "color" }, src.color2) or { 0.08, 0.35, 1 } }
+    for k, lim in pairs(FX_LIMITS) do f[k] = round3(clamp(tonumber(src[k]) or lim[1], lim[2], lim[3])) end
+    return f
+end
+
+function Styles.preset_fx(lib, name, change)
+    local it = lib.items[name]
+    if not it or type(change) ~= "table" or not next(change) then return false end
+    local f = clean_fx(it.fx)
+    for k, v in pairs(change) do
+        if (k == "on" or k == "uv2") and type(v) == "boolean" or k == "curve" and Motion.is_curve(v) then f[k] = v
+        elseif k == "color2" then
+            f[k] = clean_value({ kind = "color" }, v)
+            if not f[k] then return false end
+        elseif FX_LIMITS[k] and type(v) == "number" and v == v then f[k] = round3(clamp(v, FX_LIMITS[k][2], FX_LIMITS[k][3]))
+        else return false end
+    end
+    it.fx = f
+    if not f.on and lib.recolor == name then lib.recolor = nil end
+    return true
+end
+
+-- 切换调色方案时用哪个预设溶解换色;"" = 颜色渐变。只有启用了新外观的预设能换色
+function Styles.preset_recolor(lib, name)
+    if name ~= "" and not (lib.items[name] and lib.items[name].fx and lib.items[name].fx.on) then return false end
+    local v = name ~= "" and name or nil
+    if lib.recolor == v then return false end
+    lib.recolor = v
+    return true
+end
+
+-- 换色时光边用目标方案的颜色(true,默认),还是一直用预设的颜色
+function Styles.preset_recolor_tint(lib, on)
+    if type(on) ~= "boolean" or (lib.recolor_tint ~= false) == on then return false end
+    lib.recolor_tint = on
+    return true
+end
+
+-- 现成样式:新建预设时整份复制,之后和手工做的预设没有区别
+local function kit(id, zh, en, shape, scan, edge, fx)
+    local e = { color = edge.color, width = edge.width, intensity = edge.intensity, border = 0, noise_weight = edge.noise, cell_size = edge.cell, flow = 0 }
+    local on = {}
+    for k, v in pairs(e) do on[k] = { on = true, value = v } end
+    fx.on, fx.curve = true, "fast"
+    return { id = id, label = { ["zh-CN"] = zh, ["en-US"] = en }, item = { shape = shape, scan = scan, edge = on, fx = fx } }
+end
+local UP = { mode = "world", yaw = 0, pitch = 90, height = 0.82, length = 1.6 }
+local CHEST = { mode = "sphere", bone = "Spine_2", length = 1.15 }
+Styles.KITS = {
+    kit("shards", "晶片", "Shards", "shards", CHEST, { color = { 0.06, 1, 0.6 }, width = 0.035, intensity = 2.2, noise = 0.14, cell = 0.143 },
+        { color2 = { 0.05, 0.2, 1 }, white = 1.2, ahead = 0.14, behind = 0.26, behind_light = 1.1, behind_flicker = 0.5 }),
+    kit("hex", "蜂窝", "Honeycomb", "hex", UP, { color = { 0.08, 0.55, 1 }, width = 0.03, intensity = 2.2, noise = 0.08, cell = 0.111 },
+        { color2 = { 0.05, 0.2, 1 }, white = 1.2, ahead = 0.12, ahead_cells = 0.4, behind = 0.3, behind_light = 1.1, behind_flicker = 0.5 }),
+    kit("ember", "灰烬", "Ember", "original", UP, { color = { 1, 0.5, 0.08 }, width = 0.02, intensity = 2.6, noise = 0.16, cell = 0.2 },
+        { color2 = { 1, 0.16, 0.02 }, white = 1, ahead = 0.09, ahead_light = 0, ahead_cells = 0, ahead_dark = 0.95,
+          behind = 0, behind_light = 0, behind_flicker = 0, groups = 0.12 }),
+    kit("bloom", "绯色", "Bloom", "shards", CHEST, { color = { 1, 0.25, 0.55 }, width = 0.025, intensity = 2, noise = 0.12, cell = 0.125 },
+        { color2 = { 0.45, 0.2, 1 }, white = 1.2, ahead = 0.09, behind = 0.2, rim = 0.35 }),
+}
+
 -- 读盘的库 → 规范化;没有库时用 legacy = { shape, edge }(旧版的全局形状和光边)建一个「默认」预设
 function Styles.clean_presets(t, legacy)
     local out = { order = {}, items = {} }
@@ -232,7 +312,7 @@ function Styles.clean_presets(t, legacy)
             local it = items[n]
             if seen[n] or not Styles.valid_preset_name(n) or type(it) ~= "table" then return end
             seen[n] = true
-            out.items[n] = { shape = clean_shape(it.shape), scan = clean_scan(it.scan), motion = Motion.clean(it.motion), edge = Styles.clean_edge(it.edge) }
+            out.items[n] = { shape = clean_shape(it.shape), scan = clean_scan(it.scan), motion = Motion.clean(it.motion), edge = Styles.clean_edge(it.edge), fx = clean_fx(it.fx) }
             out.order[#out.order + 1] = n
         end
         for _, n in ipairs(type(t.order) == "table" and t.order or {}) do add(n) end
@@ -243,21 +323,25 @@ function Styles.clean_presets(t, legacy)
     elseif not t then
         legacy = type(legacy) == "table" and legacy or {}
         local n = Styles.DEFAULT_PRESET
-        out.items[n] = { shape = clean_shape(legacy.shape), scan = clean_scan(legacy.scan), motion = Motion.clean(legacy.motion), edge = Styles.clean_edge(legacy.edge) }
+        out.items[n] = { shape = clean_shape(legacy.shape), scan = clean_scan(legacy.scan), motion = Motion.clean(legacy.motion), edge = Styles.clean_edge(legacy.edge), fx = clean_fx(legacy.fx) }
         out.order[1] = n
     end
     local d = t and t.default
     if d == nil and not t then d = Styles.DEFAULT_PRESET end
     out.default = (d == "random" or out.items[d]) and d or out.order[1]
+    local r = t and out.items[t.recolor]
+    out.recolor = r and r.fx.on and t.recolor or nil
+    out.recolor_tint = not t or t.recolor_tint ~= false
     return out
 end
 
-function Styles.preset_new(lib, name, from)
+function Styles.preset_new(lib, name, from, kit_id)
     if not Styles.valid_preset_name(name) or lib.items[name] then return false end
     local src = from and lib.items[from]
-    if from and not src then return false end
+    for _, k in ipairs(kit_id and Styles.KITS or {}) do if k.id == kit_id then src = k.item end end
+    if (from or kit_id) and not src then return false end
     lib.items[name] = { shape = src and src.shape or "original", scan = clean_scan(src and src.scan), motion = Motion.clean(src and src.motion),
-        edge = Styles.clean_edge(src and src.edge) }
+        edge = Styles.clean_edge(src and src.edge), fx = clean_fx(src and src.fx) }
     lib.order[#lib.order + 1] = name
     if lib.default == nil then lib.default = name end
     return true
@@ -268,6 +352,7 @@ function Styles.preset_rename(lib, old, new)
     lib.items[new], lib.items[old] = lib.items[old], nil
     for i, n in ipairs(lib.order) do if n == old then lib.order[i] = new end end
     if lib.default == old then lib.default = new end
+    if lib.recolor == old then lib.recolor = new end
     return true
 end
 
@@ -277,6 +362,7 @@ function Styles.preset_delete(lib, name)
     lib.items[name] = nil
     for i, n in ipairs(lib.order) do if n == name then table.remove(lib.order, i); break end end
     if lib.default == name then lib.default = lib.order[1] end
+    if lib.recolor == name then lib.recolor = nil end
     return true
 end
 
@@ -300,21 +386,24 @@ function Styles.preset_default(lib, name)
     return true
 end
 
--- 给界面:{ default, list = { { name, shape, edge = edge_list } }, shapes = { { id, label } } }
+-- 给界面:{ default, recolor, list = { { name, shape, fx, edge = edge_list } }, shapes = { { id, label } }, kits 同 shapes }
 function Styles.presets_view(lib)
     local list = {}
     for _, n in ipairs(lib.order) do
         local it = lib.items[n]
-        list[#list + 1] = { name = n, shape = it.shape, scan = clean_scan(it.scan), motion = Motion.clean(it.motion), edge = Styles.edge_list(it.edge) }
+        list[#list + 1] = { name = n, shape = it.shape, scan = clean_scan(it.scan), motion = Motion.clean(it.motion), edge = Styles.edge_list(it.edge), fx = clean_fx(it.fx) }
     end
     local shapes = {}
     for _, s in ipairs(Styles.LIST) do shapes[#shapes + 1] = { id = s.id, label = s.label } end
-    return { default = lib.default or "", list = list, shapes = shapes }
+    local kits = {}
+    for _, k in ipairs(Styles.KITS) do kits[#kits + 1] = { id = k.id, label = k.label } end
+    return { default = lib.default or "", recolor = lib.recolor or "", recolorTint = lib.recolor_tint ~= false, list = list, shapes = shapes, kits = kits }
 end
 
 -- 方式、形状、光边都沿用原样时让给外部提供者。
 local function takes_over(it)
-    return it ~= nil and ((it.scan and (it.scan.mode ~= "original" or needs_shape(it.scan) or GLOW[it.scan.glow])) or it.shape ~= "original" or edge_params(it.edge) ~= nil)
+    return it ~= nil and ((it.scan and (it.scan.mode ~= "original" or needs_shape(it.scan) or GLOW[it.scan.glow])) or it.shape ~= "original" or edge_params(it.edge) ~= nil
+        or (it.fx and (it.fx.on or it.fx.curve ~= "linear")))
 end
 Styles.takes_over = takes_over
 
@@ -390,20 +479,67 @@ function Styles.new(opt)
         local o = p.orig
         local z = want[3] or o[3]
         if name == "Dissolve_Edge" and row.pulse then z = z * row.pulse end
+        if p.scalar then
+            p.wrote = (want[1] or o[1]) + 0.0
+            try(function() row.mesh:call("setMaterialFloat", row.j, p.index, p.wrote) end)
+            return
+        end
+        p.wrote = { want[1] or o[1], want[2] or o[2], z, want[4] or o[4] }
         local v = opt.vec4(want[1] or o[1], want[2] or o[2], z, want[4] or o[4])
         try(function() row.mesh:call("setMaterialFloat4", row.j, p.index, v) end)
     end
 
+    local function texture_slot(mesh, j, name)
+        for t = 0, (try(function() return mesh:call("getMaterialTextureNum", j) end) or 0) - 1 do
+            if try(function() return mesh:call("getMaterialTextureName", j, t) end) == name then return t end
+        end
+    end
+
+    -- 热重载换了资源(同一文件、同一材质):文件没改的参数和贴图会带着运行时的值过去。
+    -- 按名字重新找到位置;还是样式写的那个值才还原,新文件改过的不动。返回 false = 换成了别的材质
+    local function relocate(row)
+        local mesh, j = row.mesh, row.j
+        if not Mdf2.same_file(opt.resource(mesh), row.resource)
+            or try(function() return mesh:call("getMaterialName", j) end) ~= row.name then return false end
+        local key = mat_key(mesh, j)
+        for name, p in pairs(row.params) do
+            p.index = var_index(mesh, j, key, name)
+            local cur = p.index and try(function() return mesh:call(p.scalar and "getMaterialFloat" or "getMaterialFloat4", j, p.index) end)
+            local ours
+            if p.scalar then ours = type(cur) == "number" and math.abs(cur - p.wrote) < 1e-4
+            else ours = cur and p.wrote ~= nil
+                for i, c in ipairs({ "x", "y", "z", "w" }) do
+                    ours = ours and math.abs(cur[c] - p.wrote[i]) <= 1e-4 * math.max(1, math.abs(p.wrote[i]))
+                end
+            end
+            if not ours then row.params[name] = nil end
+        end
+        local function slot_of(name, h)
+            local slot = texture_slot(mesh, j, name)
+            local cur = slot and path_of(try(function() return mesh:call("getMaterialTexture", j, slot) end))
+            local wrote = path_of(h)
+            return cur and wrote and cur:lower() == wrote:lower() and slot or nil
+        end
+        if row.slot then row.slot = slot_of(Styles.NOISE_SLOT, holder(row.style.noise)) end
+        if row.look_slot then row.look_slot = slot_of("Look2_BaseMap", row.look_holder) end
+        return true
+    end
+
     local function restore(row)
         active[row.mkey] = nil
-        if row.resource and row.resource ~= opt.resource(row.mesh) then return end
+        if row.resource and row.resource ~= opt.resource(row.mesh) and not relocate(row) then return end
         if row.slot and row.orig_path then
             local h = holder(row.orig_path)
             if h then try(function() row.mesh:call("setMaterialTexture", row.j, row.slot, h) end) end
         end
+        if row.look_slot then
+            local h = holder(row.look_path)
+            if h then try(function() row.mesh:call("setMaterialTexture", row.j, row.look_slot, h) end) end
+        end
         for _, p in pairs(row.params) do
             local o = p.orig
-            try(function() row.mesh:call("setMaterialFloat4", row.j, p.index, opt.vec4(o[1], o[2], o[3], o[4])) end)
+            if p.scalar then try(function() row.mesh:call("setMaterialFloat", row.j, p.index, o[1] + 0.0) end)
+            else try(function() row.mesh:call("setMaterialFloat4", row.j, p.index, opt.vec4(o[1], o[2], o[3], o[4])) end) end
         end
     end
 
@@ -508,6 +644,61 @@ function Styles.new(opt)
         return row.mode or x, z, row.glow or w, row.y or 0
     end
 
+    -- 这个材质这一轮的过渡:curve = 速度曲线;fx = 用新外观画(出现方可与消失方共用一条前沿);recolor = 能换色。
+    -- 没有被内置样式接管时返回 nil
+    function api.look(mesh, j)
+        local row = active[tostring(mesh) .. "_" .. tostring(j)]
+        return row and row.look
+    end
+    -- 出现方写 Dissolve_Flag.y = 1(只有新外观按「倒放的消失」解释它)
+    function api.set_appear(mesh, j, on)
+        local row = active[tostring(mesh) .. "_" .. tostring(j)]
+        if row then row.y = on and 1 or nil end
+    end
+    -- 换色的目标外观:values[Look2_ 参数] = { x, y, z, w };结束时随这一行一起复位
+    -- color 给出时光边、副色和边缘光都改用它;副色取更深更浓的同一色相
+    function api.set_look(mesh, j, values, color)
+        local row = active[tostring(mesh) .. "_" .. tostring(j)]
+        if not row then return false end
+        if color then
+            local deep = { color[1] ^ 2.2, color[2] ^ 2.2, color[3] ^ 2.2 }
+            for name, c in pairs({ Dissolve_EdgeColor = color, DissolveFX_Rim = color, DissolveFX_Color2 = deep }) do
+                local w = row.want[name]
+                if w and row.params[name] then
+                    w[1], w[2], w[3] = c[1], c[2], c[3]
+                    write_param(row, name)
+                end
+            end
+        end
+        local key = mat_key(mesh, j)
+        for name, value in pairs(values) do
+            local index = var_index(mesh, j, key, name)
+            local cur = index and try(function() return mesh:call("getMaterialFloat4", j, index) end)
+            if cur then
+                row.params[name] = row.params[name] or { index = index, orig = { cur.x, cur.y, cur.z, cur.w } }
+                row.want[name] = value
+                write_param(row, name)
+            end
+        end
+        return true
+    end
+    -- 换色后的底色贴图。h 由调用方加载并持有
+    function api.set_look_texture(mesh, j, h)
+        local row = active[tostring(mesh) .. "_" .. tostring(j)]
+        if not row then return false end
+        local use = var_index(mesh, j, mat_key(mesh, j), "Look2_UseBaseMap")
+        local slot = texture_slot(mesh, j, "Look2_BaseMap")
+        local path = slot and path_of(try(function() return mesh:call("getMaterialTexture", j, slot) end))
+        local cur = use and try(function() return mesh:call("getMaterialFloat", j, use) end)
+        if not path or type(cur) ~= "number" then return false end
+        mesh:call("setMaterialTexture", j, slot, h)
+        row.look_slot, row.look_path, row.look_holder = slot, path, h
+        row.params.Look2_UseBaseMap = { index = use, orig = { cur }, scalar = true }
+        row.want.Look2_UseBaseMap = { 1 }
+        write_param(row, "Look2_UseBaseMap")
+        return true
+    end
+
     api.provider = {
         api_version = 1,
         id = Styles.PROVIDER_ID,
@@ -542,6 +733,8 @@ function Styles.new(opt)
             end
             local key = mat_key(mesh, j)
             local it = lib.items[name]
+            if it and it.fx and (it.fx.curve ~= "linear" or it.fx.on and Styles.has_fx(master(mesh, j)))
+                and var_index(mesh, j, key, "Dissolve_Rate") then return true end
             if hint and hint.pulse and var_index(mesh, j, key, "Dissolve_Edge") then return true end
             if it and it.scan and (it.scan.mode ~= "original" or needs_shape(it.scan) or GLOW[it.scan.glow]) and var_index(mesh, j, key, "Dissolve_Flag") then return true end
             return noise_slot(mesh, j, key) ~= nil
@@ -556,6 +749,7 @@ function Styles.new(opt)
             if shape == "random" then shape = pool[rand(#pool)] end
             -- 光边在开始时定下,这一轮里改设置不影响
             txs[info.id] = { style = by_id[shape] or by_id.original, preset = name, scan = clean_scan(it.scan),
+                fx = clean_fx(it.fx), recolor = info.hint and info.hint.lane == "recolor",
                 source = info.source, preview = info.hint and info.hint.preview, pulse = info.hint and info.hint.pulse, ep = edge_params(it.edge) or {}, rows = {} }
             return true
         end,
@@ -584,7 +778,7 @@ function Styles.new(opt)
             local path = master(mesh, j)
             local supported = Styles.shape_kind(path)
             if tx.preview and needs_shape(s) and not supported then return false end
-            row.resource = opt.resource and opt.resource(mesh)
+            row.resource, row.name = opt.resource and opt.resource(mesh), mesh:call("getMaterialName", j)
             if supported then
                 local flag = available("Dissolve_Flag")
                 if not flag or not available("Dissolve_EdgeColor") then return false end
@@ -624,6 +818,23 @@ function Styles.new(opt)
                 end
             end
             if tx.preview and SPATIAL[s.mode] and not row.mode then return false end
+            local own = Styles.has_fx(path) and available("DissolveFX_Switch")
+            if own then
+                local f = tx.fx
+                want.DissolveFX_Switch = { nil, tx.recolor and 1 or 0 }
+                if f.on then
+                    local c2, c1 = f.color2, want.Dissolve_EdgeColor
+                    local base = available("Dissolve_EdgeColor")
+                    want.DissolveFX_Switch = { 1, tx.recolor and 1 or 0, f.uv2 and 1 or 0, f.groups }
+                    want.DissolveFX_Color2 = { c2[1], c2[2], c2[3], f.white }
+                    want.DissolveFX_Ahead = { f.ahead, f.ahead_light, f.ahead_cells, f.ahead_dark }
+                    want.DissolveFX_Behind = { f.behind, f.behind_light, f.behind_grid, f.behind_flicker }
+                    want.DissolveFX_Rim = { c1[1] or base.x, c1[2] or base.y, c1[3] or base.z, f.rim }
+                end
+            end
+            -- 模式 0 的材质没有溶解方向,新外观不会画出来
+            local fx = own and (tx.fx.on or own.x >= 0.5) and (row.mode or row.flag_base[1]) >= 0.5
+            row.look = { curve = tx.fx.curve, fx = fx or false, recolor = fx and tx.recolor or false }
             if style.noise then
                 local h = holder(style.noise)
                 local slot = noise_slot(mesh, j, key)
@@ -663,6 +874,10 @@ function Styles.new(opt)
                 txs[tx_id] = nil
             end
             return true
+        end,
+        unbind_material = function(tx_id, mesh, j)
+            local tx, mkey = txs[tx_id], tostring(mesh) .. "_" .. tostring(j)
+            if tx and tx.rows[mkey] then restore(tx.rows[mkey]); tx.rows[mkey] = nil end
         end,
         reset_mesh = function(mesh)
             local mk = tostring(mesh) .. "_"

@@ -516,7 +516,7 @@ end
 
 function Palette.read_value(mesh, j, var, param)
     -- 播放期间改一个分量，不能把临时带宽、骨骼位置或模式当成其余分量的底值。
-    if Palette.effect_base and param and param:sub(1, 9) == "Dissolve_" then
+    if Palette.effect_base and param and param:sub(1, 8) == "Dissolve" then
         local base = Palette.effect_base(mesh, j, param)
         if base then return base end
     end
@@ -708,6 +708,12 @@ function Palette.fade_begin(mesh, slot_overrides, state, discrete, original)
         end
     end
     return #plan > 0 and plan or nil
+end
+
+-- 直接写一个参数(溶解换色收尾用);value 同 read_value 的格式
+function Palette.write(mesh, j, var, param, value, on_write)
+    write_value(mesh, j, var, value)
+    if on_write then on_write(mesh, j, param, value) end
 end
 
 local function mix(a, b, p, discrete, dip)

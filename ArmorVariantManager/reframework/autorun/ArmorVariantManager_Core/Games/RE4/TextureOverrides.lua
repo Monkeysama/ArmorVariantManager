@@ -157,6 +157,12 @@ function T.new(utils, report, clock)
                             if p then
                                 local id = tostring(mesh) .. ":" .. j .. ":" .. k
                                 local old = s.rows[id]
+                                if not old or old.mat ~= mat or old.slot ~= slot then
+                                    -- 热重载换了模板时槽的序号会变,按名字接过原贴图
+                                    for _, r in pairs(s.rows) do
+                                        if r.mesh == mesh and r.j == j and r.mat == mat and r.slot == slot then old = r; break end
+                                    end
+                                end
                                 local orig = assert(current(mesh, j, k), "no restorable .tex: " .. mat .. "/" .. slot)
                                 if old and old.mat == mat and old.slot == slot and old.written == orig then
                                     orig = old.original
@@ -205,7 +211,7 @@ function T.new(utils, report, clock)
         return list and table.concat(list, "\0")
     end
 
-    function service.update(id, key, source, cfg, names, masks, weights, refresh, weighted)
+    function service.update(id, key, source, cfg, names, masks, weights, refresh, weighted, held)
         if weighted and not refresh then
             local sig = signature(names, weights, cfg)
             refresh = sig ~= (states[id] and states[id].sig)
@@ -224,8 +230,33 @@ function T.new(utils, report, clock)
             local ok, err = pcall(prepare, s, source, desired)
             if not ok then report("textures.prepare", err); return end
         end
-        if s.pending and clock() >= s.pending.after then commit(s) end
+        if held then s.held = true end
+        if s.pending and not s.held and clock() >= s.pending.after then commit(s) end
         if not s.pending and not next(s.rows) and not overrides[key] and not s.sig then states[id] = nil end
+    end
+
+    -- 溶解换色:update 的 held 先扣住这次换贴图,前沿走完再放开,马上换上(还没加载好就等到加载好)
+    function service.release(id)
+        local s = states[id]
+        if not s then return end
+        s.held = nil
+        if s.pending and clock() >= s.pending.after then commit(s) end
+    end
+
+    -- 等着换的某个槽:{ { mesh, j, holder } },第二个返回值 = 什么时候加载好(clock)
+    function service.pending(id, slot)
+        local s = states[id]
+        if not s or not s.pending then return {}, 0 end
+        local out, rows = {}, s.pending.rows
+        local function add(row, target)
+            local shown = row.written or row.original
+            if row.slot == slot and target:lower() ~= shown:lower() and cache[target] and matches(row) then
+                out[#out + 1] = { mesh = row.mesh, j = row.j, holder = cache[target].holder }
+            end
+        end
+        for id2, row in pairs(s.rows) do if not rows[id2] then add(row, row.original) end end
+        for _, row in pairs(rows) do add(row, row.desired) end
+        return out, s.pending.after
     end
 
     local function drop(id)

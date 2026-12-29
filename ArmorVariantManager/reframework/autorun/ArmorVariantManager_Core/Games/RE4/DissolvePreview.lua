@@ -1,5 +1,6 @@
 -- 手动预览与常驻光带共用快照。显隐和正式过渡始终优先，其次是手动预览。
 local Motion = require("ArmorVariantManager_Core.Games.RE4.DissolveMotion")
+local Mdf2 = require("ArmorVariantManager_Core.Games.RE4.Mdf2")
 local Preview = {}
 
 function Preview.new(utils, dissolve, styles)
@@ -37,7 +38,21 @@ function Preview.new(utils, dissolve, styles)
         if not r.written then return end
         r.written, r.value = nil, nil
         local ok, err = pcall(function()
-            if resource(r.mesh) ~= r.resource or not matches(r) then return end
+            local now = resource(r.mesh)
+            if now ~= r.resource then
+                -- 热重载换了资源:运行时写的值会被带过去,按名字重新找到位置再还原
+                if not Mdf2.same_file(now, r.resource) or r.mesh:call("getMaterialName", r.j) ~= r.name then return end
+                local v = preview_vars(r.mesh, r.j)
+                if not v or v.scalar ~= r.v.scalar then return end
+                r.v = v
+                r.mesh:call(v.scalar and "setMaterialFloat" or "setMaterialFloat4", r.j, v.rate, r.rate)
+                if r.flag and v.flag and dissolve.same_value(r.mesh:call("getMaterialFloat4", r.j, v.flag), r.wrote) then
+                    v.flag0 = { r.flag.x, r.flag.y, r.flag.z, r.flag.w }
+                    r.mesh:call("setMaterialFloat4", r.j, v.flag, r.flag)
+                end
+                return
+            end
+            if not matches(r) then return end
             r.mesh:call(r.v.scalar and "setMaterialFloat" or "setMaterialFloat4", r.j, r.v.rate, r.rate)
             if r.flag then r.mesh:call("setMaterialFloat4", r.j, r.v.flag, r.flag) end
         end)
@@ -78,7 +93,7 @@ function Preview.new(utils, dissolve, styles)
             for _, r in ipairs(s.rows) do
                 if r.mesh == mesh and r.j == j and r.flag then
                     r.flag = Vector4f.new(value[1], r.flag.y, value[3], value[4])
-                    if r.written then dissolve.write_flag(mesh, j, r.v.flag, value[1], value[3], value[4]) end
+                    if r.written then r.wrote = dissolve.write_flag(mesh, j, r.v.flag, value[1], value[3], value[4]) end
                 end
             end
         end
@@ -153,7 +168,7 @@ function Preview.new(utils, dissolve, styles)
             else
                 local f = r.flag
                 r.written = true
-                if f then dissolve.write_flag(r.mesh, r.j, r.v.flag, f.x, f.z, f.w) end
+                if f then r.wrote = dissolve.write_flag(r.mesh, r.j, r.v.flag, f.x, f.z, f.w) end
                 if s.progress then write_rate(r, s.progress) end
             end
         end

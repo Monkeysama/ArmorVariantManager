@@ -38,17 +38,21 @@ local keys = {}
 _G.reframework = { is_drawing_ui = function() return true end, is_key_down = function(_, vk) return keys[vk] == true end }
 
 -- ---------------------------------------------------------------- 快照夹具
+local function look(on)
+    local styles = require("ArmorVariantManager_Core.Games.RE4.DissolveStyles")
+    return styles.presets_view(styles.clean_presets({ items = { a = { fx = { on = on } } } })).list[1].fx
+end
 local function fixture(character, version)
     local snap = {
         game = "RE4", version = "test", language = "zh", character = character or "leon",
         settings = { weaponHideStorage = false, uiDissolveEnabled = true, uiDissolveTime = 1, blockGameMouse = true, heightEnabled = false,
             hitRecordEnabled = true, hitDamage = { size = 1, strength = 1, recovery = 1, status = {scaled = 0} },
-            dissolvePresets = { default = "默认", shapes = { { id = "original", label = { ["zh-CN"] = "模组原样" } }, { id = "hex", label = "六边形" } },
-                list = { { name = "默认", shape = "original", motion = require("ArmorVariantManager_Core.Games.RE4.DissolveMotion").clean({ mode = "action" }), scan = { mode = "cylinder", bone = "Spine_2", ox = 0, oy = 0, oz = 0,
+            dissolvePresets = { default = "默认", recolor = "蓝光", kits = { { id = "hex", label = { ["zh-CN"] = "蜂窝" } } }, shapes = { { id = "original", label = { ["zh-CN"] = "模组原样" } }, { id = "hex", label = "六边形" } },
+                list = { { name = "默认", shape = "original", fx = look(true), motion = require("ArmorVariantManager_Core.Games.RE4.DissolveMotion").clean({ mode = "action" }), scan = { mode = "cylinder", bone = "Spine_2", ox = 0, oy = 0, oz = 0,
                     length = 2, pitch = 90, yaw = 0, show = "light", glow = "animated", band = 0.2, fill = 0.5 }, edge = { { key = "color", kind = "color", on = true, value = { 1, 0.38, 0.06 } },
                     { key = "width", kind = "float", on = false, value = 0.25, min = 0, max = 1 },
                     { key = "border", kind = "float", on = true, value = 1, min = 0, max = 1 } } },
-                    { name = "蓝光", shape = "random", edge = {} } } } },
+                    { name = "蓝光", shape = "random", fx = look(false), edge = {} } } } },
         effectProviders = {
             { id = "avm.builtin", name = { ["zh-CN"] = "内置样式" }, mode = "hex", effects = { "original", "hex", "square" },
                 labels = { original = { ["zh-CN"] = "模组原样" }, hex = { ["zh-CN"] = "六边形" } } },
@@ -171,9 +175,9 @@ for _, k in ipairs({ "character", "setting", "migrate", "manual", "auto", "armor
     "state-base", "state-target", "state-target-group", "state-target-remove", "condition-add", "condition-set", "condition-delete",
     "preset-apply", "preset-save", "preset-update", "preset-blank", "preset-rename", "preset-delete", "preset-dismiss", "autosave-restore",
     "autosave-promote", "restore", "effect-select", "dissolve-edge", "dissolve-default", "dissolve-preset-new", "dissolve-preset-rename",
-    "effect-scope", "dissolve-light", "damage-edit", "hit-record-test", "hit-record-clear", "dissolve-preview", "dissolve-motion", "dissolve-preset-delete", "dissolve-scan", "dissolve-preset-shape" }) do KNOWN[k] = true end
+    "effect-scope", "dissolve-light", "damage-edit", "hit-record-test", "hit-record-clear", "dissolve-preview", "dissolve-motion", "dissolve-preset-delete", "dissolve-scan", "dissolve-preset-shape", "dissolve-fx", "dissolve-recolor", "dissolve-recolor-tint" }) do KNOWN[k] = true end
 -- 全局设置类的操作:不带当前角色
-local GLOBAL = { ["dissolve-scan"] = true, character = true, setting = true, ["effect-select"] = true, ["dissolve-edge"] = true, ["dissolve-default"] = true,
+local GLOBAL = { ["dissolve-fx"] = true, ["dissolve-recolor"] = true, ["dissolve-recolor-tint"] = true, ["dissolve-scan"] = true, character = true, setting = true, ["effect-select"] = true, ["dissolve-edge"] = true, ["dissolve-default"] = true,
     ["dissolve-preset-new"] = true, ["dissolve-preset-rename"] = true, ["dissolve-preset-delete"] = true, ["dissolve-preset-shape"] = true }
 
 local function fake_controller(start)
@@ -341,7 +345,7 @@ for _, page in ipairs(PAGES) do
     local done = {}
     if pass == 3 then for k in pairs(first_done) do done[k] = true end end
     local guard = 0
-    while guard < 400 do
+    while guard < 900 do
         guard = guard + 1
         rects = {}
         frame(p)
@@ -378,7 +382,7 @@ for _, a in ipairs(ctrl.actions) do seen[a.kind] = true end
 for _, k in ipairs({ "manual", "auto", "state-field", "base-new", "base-material", "option-material", "group-move", "group-delete",
     "option-delete", "base-recapture", "option-new", "state-move", "state-delete", "state-hp", "condition-add",
     "condition-delete", "state-target-remove", "preset-apply", "preset-update", "preset-blank", "preset-delete", "preset-dismiss", "autosave-restore", "restore",
-    "palette-view", "palette-reload", "palette-reset", "setting", "armor-mirror", "migrate", "dissolve-scan", "dissolve-edge", "effect-select", "dissolve-default", "dissolve-preset-shape" }) do
+    "palette-view", "palette-reload", "palette-reset", "setting", "armor-mirror", "migrate", "dissolve-scan", "dissolve-edge", "effect-select", "dissolve-default", "dissolve-preset-shape", "dissolve-fx" }) do
     if k ~= "migrate" then assert(seen[k], "never sent " .. k) end
 end
 print("PASS: RE4 panel draws every page and every clickable control sends a known action for the current character")

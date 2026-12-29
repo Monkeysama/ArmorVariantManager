@@ -136,4 +136,23 @@ assert(api.set("Leon", "body", "Jacket", "BaseDielectricMap", nil))
 runtime.update("b", "Leon", b, cfg, {}, nil, nil, false)
 runtime.finish({{id = "b"}})
 assert(b.body.values[1] == "b.tex" and refs == 0 and #errors == 1)
+-- 溶解换色扣住换贴图:加载好也不换,能查到目标;放开后马上换
+do
+    local src = {body = mesh("white.tex")}
+    local c2 = {palettes = {dark = {textures = {body = {Jacket = {BaseDielectricMap = "black.tex"}}}}}}
+    local function go(list, refresh, held) runtime.update("q", "Q", src, c2, list, nil, nil, refresh, nil, held); runtime.finish({{id = "q"}}) end
+    go({"dark"}, true, true)
+    local list, after = runtime.pending("q", "BaseDielectricMap")
+    assert(#list == 1 and list[1].mesh == src.body and list[1].j == 0 and list[1].holder.path == "black.tex" and after > now)
+    now = now + 1; go({"dark"}, false)
+    assert(src.body.values[1] == "white.tex", "held back")
+    runtime.release("q")
+    assert(src.body.values[1] == "black.tex" and #runtime.pending("q", "BaseDielectricMap") == 0)
+    go({}, true, true)      -- 换回原贴图早已加载好,同样要等前沿
+    list = runtime.pending("q", "BaseDielectricMap")
+    assert(#list == 1 and list[1].holder.path == "white.tex" and src.body.values[1] == "black.tex")
+    go({}, false); assert(src.body.values[1] == "black.tex")
+    runtime.release("q"); assert(src.body.values[1] == "white.tex")
+    runtime.pending("none", "x"); runtime.release("none")
+end
 print("PASS: RE4 texture schemes, masks, API precedence, HP, warmup cancellation, mesh swap, restore and resource ownership")

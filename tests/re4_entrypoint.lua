@@ -65,20 +65,43 @@ local function mesh(path, materials, dissolve)
             [2] = {x = 0, y = 0, z = 1, w = 0}}
     end
     local var_names = {[0] = "Dissolve_Rate", [1] = "Dissolve_Flag", [2] = "LIL_HitRate"}
+    if dissolve == "fx" then
+        for _, name in ipairs({"Dissolve_EdgeColor", "DissolveFX_Switch", "BaseColor", "Look2_BaseColor"}) do var_names[#var_names + 1] = name end
+        for index in pairs(vars) do
+            for k = 3, #var_names do vars[index][k] = {x = 1, y = 1, z = 1, w = 0} end
+            vars[index][4] = {x = 0, y = 0, z = 0, w = 0}
+        end
+    end
     local holder = managed({get_ResourcePath = path})
+    local material, material_object = managed({get_ResourcePath = path:gsub("%.mesh$", ".mdf2")})
+    local resource = 0x1000
+    function material_object.read_qword() return resource end
     local result, object = managed({
         get_MaterialNum = #materials,
         getMaterialName = function(index) return names[index] end,
         getMaterialsEnable = function(index) return enabled[index] end,
         setMaterialsEnable = function(index, value) enabled[index] = value end,
-        getMaterialVariableNum = function() return dissolve and 3 or 0 end,
+        getMaterialVariableNum = function() return dissolve and #var_names + 1 or 0 end,
         getMaterialVariableType = function() return 4 end,
         getMaterialVariableName = function(_, k) return dissolve and var_names[k] or nil end,
         getMaterialFloat4 = function(index, k) local v = vars[index][k]; return {x = v.x, y = v.y, z = v.z, w = v.w} end,
         setMaterialFloat4 = function(index, k, v) vars[index][k] = {x = v.x, y = v.y, z = v.z, w = v.w} end,
         getMesh = holder,
-        get_Material = managed({get_ResourcePath = path:gsub("%.mesh$", ".mdf2")}),
+        get_Material = material,
     })
+    -- 热重载:同一路径换了一份资源,参数顺序倒过来,值回到文件里的
+    object.reload = function()
+        resource = resource + 0x100
+        local last = #var_names
+        local renamed, fresh = {}, {}
+        for k = 0, last do renamed[k] = var_names[last - k] end
+        for index in pairs(vars) do
+            fresh[index] = {}
+            for k = 0, last do fresh[index][k] = {x = 1, y = 1, z = 1, w = 0} end
+            for k = 0, last do if renamed[k] == "Dissolve_Rate" then fresh[index][k] = {x = 0, y = 0, z = 0, w = 0} end end
+        end
+        var_names, vars = renamed, fresh
+    end
     object.state = function()
         local state = {}
         for index, name in pairs(names) do state[name] = enabled[index] end
@@ -89,6 +112,11 @@ local function mesh(path, materials, dissolve)
     end
     object.rate = function(name)
         for index, n in pairs(names) do if n == name then return vars[index][0].x end end
+    end
+    object.value = function(name, param)
+        for index, n in pairs(names) do
+            if n == name then for k, v in pairs(var_names) do if v == param then return vars[index][k] end end end
+        end
     end
     return result
 end
@@ -1137,3 +1165,98 @@ do
     os.clock = original_clock
     print("PASS: RE4 real frame callback applies JSON, API override, clear and feature disable")
 end
+
+-- 溶解换色走完整条路:面板选预设 → 切调色方案 → 主循环里扫过去 → 写进原参数并复位
+do
+    local clock, now = os.clock, 100
+    os.clock = function() return now end
+    files, meshes, handlers, tick = run({player = true, config = leon, reff = true, dissolve = "fx",
+        global = {ui_dissolve_enabled = true, ui_dissolve_time = 1}})
+    local act = handlers["monkeysama.avm.action"]
+    package.loaded["ArmorVariantManager_Core.Games.RE4.Mdf2"].file_masters = function()
+        return {Skin = "x/RE4_lilToon2_DissolveFX.mmtr", Jacket = "x/RE4_lilToon2_Dissolve.mmtr"}
+    end
+    local function frames(n) for _ = 1, n do now = now + 0.05; tick() end end
+    local function skin(param) return meshes.body.value("Skin", param) end
+    act({kind = "migrate", character = "Leon"})
+    act({kind = "dissolve-preset-new", name = "Bloom", kit = "bloom"})
+    local snap = act({kind = "dissolve-recolor", preset = "Bloom"})
+    assert(snap.settings.dissolvePresets.recolor == "Bloom" and files[GLOBAL_PATH].dissolve_presets.recolor == "Bloom")
+    assert(not pcall(act, {kind = "dissolve-recolor", preset = "默认"}), "only presets with the new look")
+    for _, scheme in ipairs({{"White", 1}, {"Rose", 0.4}, {"Black", 0}}) do
+        act({kind = "palette-scheme-new", character = "Leon", name = scheme[1]})
+        for _, m in ipairs({"Skin", "Jacket"}) do
+            act({kind = "palette-set", character = "Leon", scheme = scheme[1],
+                writes = {{slot = "body", material = m, param = "BaseColor", component = "y", value = scheme[2]}}})
+        end
+    end
+    local function select(name) act({kind = "palette-scheme-select", character = "Leon", scheme = name}) end
+    select("White"); frames(60)
+    assert(skin("BaseColor").y == 1 and meshes.body.rate("Skin") == 0)
+    select("Rose"); frames(11)
+    assert(meshes.body.rate("Skin") > 0.6 and skin("DissolveFX_Switch").y == 1 and skin("BaseColor").y == 1, "sweeping")
+    assert(math.abs(skin("Look2_BaseColor").y - 0.4) < 1e-6)
+    local edge = skin("Dissolve_EdgeColor")
+    assert(edge.y < 0.2 and edge.x == 1 and edge.z == 1, "the edge takes the colour of the target scheme")
+    local jacket = meshes.body.value("Jacket", "BaseColor").y
+    assert(jacket < 0.9 and jacket > 0.4 and meshes.body.rate("Jacket") == 0, "templates without the look fade as before")
+    -- 途中切回去再切第三套,最后停在第三套
+    select("White"); frames(3)
+    assert(skin("DissolveFX_Switch").y == 1 and skin("BaseColor").y == 1)
+    select("Black"); frames(40)
+    assert(math.abs(skin("BaseColor").y) < 1e-6 and math.abs(meshes.body.value("Jacket", "BaseColor").y) < 1e-6)
+    assert(meshes.body.rate("Skin") == 0 and skin("DissolveFX_Switch").y == 0 and skin("Look2_BaseColor").y == 1, "restored")
+    -- 途中在调色页改值:走完后以新值为准
+    select("Rose"); frames(6)
+    act({kind = "palette-set", character = "Leon", scheme = "Rose",
+        writes = {{slot = "body", material = "Skin", param = "BaseColor", component = "y", value = 0.7}}})
+    frames(30)
+    assert(math.abs(skin("BaseColor").y - 0.7) < 1e-6 and meshes.body.rate("Skin") == 0, "the later edit wins")
+    -- 途中关掉新版特性:立即还原
+    select("Black"); frames(6)
+    act({kind = "setting", id = "new_features", value = false}); frames(2)
+    assert(meshes.body.rate("Skin") == 0 and skin("DissolveFX_Switch").y == 0 and skin("BaseColor").y == 1)
+    act({kind = "setting", id = "new_features", value = true}); frames(30)
+    -- 不跟随配色:光边用预设的颜色。应用范围只管消失和出现,不挡换色
+    act({kind = "dissolve-recolor-tint", on = false})
+    assert(files[GLOBAL_PATH].dissolve_presets.recolor_tint == false)
+    act({kind = "effect-scope", page = "dissolve", keys = {"body/Jacket"}, character = "Leon"})
+    select("Rose"); frames(6)
+    assert(math.abs(skin("Dissolve_EdgeColor").y - 0.25) < 1e-6 and skin("DissolveFX_Switch").y == 1); frames(30)
+    select("Black"); frames(40)
+    -- 关掉换色:照旧渐变
+    act({kind = "dissolve-recolor", preset = ""}); select("Rose"); frames(10)
+    assert(meshes.body.rate("Skin") == 0 and skin("BaseColor").y > 0.1 and skin("BaseColor").y < 0.7, "plain fade")
+    os.clock = clock
+end
+-- 热重载换了身上的材质文件:网格没变,颜色要按新文件的参数位置重新写上
+do
+    local clock, now = os.clock, 200
+    os.clock = function() return now end
+    files, meshes, handlers, tick = run({player = true, config = leon, reff = true, dissolve = "fx", global = {ui_dissolve_enabled = true, ui_dissolve_time = 1}})
+    local act = handlers["monkeysama.avm.action"]
+    local function frames(n) for _ = 1, n do now = now + 0.05; tick() end end
+    act({kind = "migrate", character = "Leon"})
+    for _, s in ipairs({{"White", 0.9}, {"Rose", 0.4}}) do
+        local name, value = s[1], s[2]
+        act({kind = "palette-scheme-new", character = "Leon", name = name})
+        act({kind = "palette-set", character = "Leon", scheme = name,
+            writes = {{slot = "body", material = "Skin", param = "BaseColor", component = "y", value = value}}})
+    end
+    act({kind = "palette-scheme-select", character = "Leon", scheme = "White"}); frames(60)
+    local function body() return meshes.body end
+    assert(math.abs(body().value("Skin", "BaseColor").y - 0.9) < 1e-6)
+    body().reload(); frames(31)
+    assert(math.abs(body().value("Skin", "BaseColor").y - 0.9) < 1e-6, "colours are written again after a hot reload")
+    for _, p in ipairs({"DissolveFX_Switch", "Look2_BaseColor", "Dissolve_EdgeColor"}) do assert(body().value("Skin", p).y == 1, p .. " untouched") end
+    -- 渐变途中换文件:不等定期核对,也不写到别的参数上
+    act({kind = "palette-scheme-select", character = "Leon", scheme = "Rose"}); frames(6)
+    body().reload(); frames(40)
+    assert(math.abs(body().value("Skin", "BaseColor").y - 0.4) < 1e-6)
+    for _, p in ipairs({"DissolveFX_Switch", "Look2_BaseColor", "Dissolve_EdgeColor"}) do assert(body().value("Skin", p).y == 1, p .. " untouched") end
+    act({kind = "palette-scheme-select", character = "Leon", scheme = ""}); frames(40)
+    assert(body().value("Skin", "BaseColor").y == 1, "back to the value of the new file")
+    os.clock = clock
+end
+print("PASS: RE4 hot reload of a worn material re-applies colours on the new file's parameters")
+print("PASS: RE4 recolour sweep through the panel action, the frame loop and the material writes")

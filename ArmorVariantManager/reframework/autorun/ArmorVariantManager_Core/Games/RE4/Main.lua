@@ -1095,7 +1095,7 @@ function Main.start(ctx)
         end,
         presets = function() return global_config.dissolve_presets end,
         masters = profile.name == "RE4" and material_masters or nil,
-        resource = profile.name == "RE4" and Utils.get_material_resource_path or nil,
+        resource = profile.name == "RE4" and Utils.get_material_identity or nil,
         object_pose = function(mesh)
             local go = mesh:call("get_GameObject")
             local tr = go and go:call("get_Transform")
@@ -1118,7 +1118,7 @@ function Main.start(ctx)
     if profile.name ~= "Onimusha" then
         Dissolve.styles = dissolve_styles
         if profile.name == "RE4" then
-            Dissolve.resource = Utils.get_material_resource_path
+            Dissolve.resource = Utils.get_material_identity
             Palette.effect_base = dissolve_styles.palette_base
             Main.effects.update_lights(global_config)
             -- 动作更新完成后读关节位置，每个事务只取一次，避免移动时慢一帧。
@@ -1143,6 +1143,11 @@ function Main.start(ctx)
         dissolve_styles.on_param_write(m, j, param, value)
         if Main.hit_record then Main.hit_record.damage.on_palette_write(m, j, param, value) end
     end
+    if profile.name == "RE4" then
+        Main.recolor = require("ArmorVariantManager_Core.Games.RE4.Recolor").new({ dissolve = Dissolve, styles = dissolve_styles,
+            palette = Palette, on_write = on_palette_write, textures = function() return Main.textures end })
+    end
+    Main.last_palette = {}  -- target.id -> 上次写入(或正在走向)的覆盖表,溶解换色倒着走时用
     -- pal:叠好的覆盖表(v3 = 生效的方案,v2 = config.palette)。还原的目标优先取 mdf2 文件里的原值
     Palette.perf = profile.name == "Onimusha" and ctx.perf or nil
     local function file_original(mesh, _, material, param)
@@ -1169,6 +1174,32 @@ function Main.start(ctx)
         end
         Palette.prune(state, live)
     end
+    -- 网格没换、材质文件换了(热重载装上另一个模组):返回各槽材质标识拼成的串,变了就按换网格处理。
+    -- 平时每 DRIFT_CHECK_INTERVAL 帧看一次;正在渐变或溶解时每帧看,免得按旧的参数序号写进新模板
+    Main.material_ids = {}
+    function Main.materials_of(target, source, identity, busy)
+        local s = Main.material_ids[target.id]
+        if s and s.identity == identity and not busy and frame_counter % DRIFT_CHECK_INTERVAL ~= 0 then return s.sig end
+        local ids, parts = {}, {}
+        for _, slot in ipairs(Utils.slots(source)) do
+            local mesh = Utils.get_mesh(source, slot)
+            local id = mesh and Utils.get_material_identity(mesh)
+            if id then
+                local key = tostring(mesh)
+                ids[key], parts[#parts + 1] = id, slot .. "=" .. id
+                if s and s.ids[key] and s.ids[key] ~= id then
+                    -- 记着的参数序号和原值都是上一个文件的
+                    if palette_state[target.id] then palette_state[target.id][key] = nil end
+                    mdf2_cache = {}
+                    Main.forget_material_caches()
+                end
+            end
+        end
+        s = { identity = identity, ids = ids, sig = table.concat(parts, "|") }
+        Main.material_ids[target.id] = s
+        return s.sig
+    end
+
     -- 调色渐变:palette_fade[target.id] = { plans = { [mesh 键] = { mesh, plan } }, pal = 终点, dur, elapsed, last };
     -- palette_prev[target.id] = 上一帧的方案组合 { names, src, states }(算渐变时长用)
     local palette_fade, palette_prev = {}, {}
@@ -1651,6 +1682,9 @@ function Main.start(ctx)
             local ok, err = pcall(Main.model_scale.track, source, config, identity, player)
             if not ok then note_error("model_scale", err) end
         end
+        if profile.name == "RE4" then
+            identity = identity .. "|" .. Main.materials_of(target, source, identity, palette_fade[target.id] ~= nil or Dissolve.any_running())
+        end
         local mesh_swapped = (last_mesh_identity[target.id] ~= identity)
         if mesh_swapped and last_mesh_identity[target.id] ~= nil and Targets.on_mesh_swapped then Targets.on_mesh_swapped(target) end
         last_mesh_identity[target.id] = identity
@@ -1798,6 +1832,7 @@ function Main.start(ctx)
         -- 调色属于新版特性:关掉时把写过的参数还原一次,之后整段跳过
         if not Main.nf then
             if Main.hit_layer and Main.hit_layer.target.id == target.id then Main.hit_layer = nil end
+            if palette_fade[target.id] and palette_fade[target.id].sweeps then Main.recolor.finish(palette_fade[target.id], target.id) end
             if Main.textures then Main.textures.disable(target.id) end
             if palette_state[target.id] then
                 apply_palette(target, source, nil)
@@ -1847,17 +1882,27 @@ function Main.start(ctx)
         palette_wsig[target.id] = wsig
         local sig = fixed and table.concat(fixed, "\0") or ""
         local scheme_changed = palette_sig[target.id] ~= sig
-        palette_sig[target.id] = sig
+        local fade = palette_fade[target.id]
+        -- 溶解换色进行中:切回去就倒着走;切到别的方案先快速走完,期间不记下新组合,走完的下一帧自然重新开始。
+        -- 其他改动(例如调色页里改值)同样等走完再写,网格换了才立即放弃
+        local sweeping = fade ~= nil and fade.sweeps ~= nil
+        if sweeping and mesh_swapped then
+            Main.recolor.finish(fade, target.id)
+            palette_fade[target.id], fade, sweeping = nil, nil, false
+        end
+        local waiting = sweeping and Main.recolor.route(fade, sig)
+        local old_sig = palette_sig[target.id]
         local cur = fixed and { names = fixed, src = fixed_src, states = config.conditions.states } or nil
         local prev = palette_prev[target.id]
-        palette_prev[target.id] = cur
-        local fade = palette_fade[target.id]
-        if Main.textures then
+        if not waiting then palette_sig[target.id], palette_prev[target.id] = sig, cur end
+        -- 可能要扫过去:先扣住换贴图,否则已经加载过的贴图(切回原来的方案)会抢在前沿之前换掉
+        local hold = scheme_changed and not waiting and not mesh_swapped and Main.recolor ~= nil and global_config.dissolve_presets.recolor ~= nil
+        if Main.textures and not waiting then
             local key = global_config.aliases and global_config.aliases[kind_id] and cfg_key(kind_id) or kind_id
             Main.textures.update(target.id, key, source, config, names, pmasks, weights,
-                mesh_swapped or force_reapply or scheme_changed or changed or drifted, weights_changed)
+                mesh_swapped or force_reapply or scheme_changed or changed or drifted, weights_changed, hold)
         end
-        if mesh_swapped or force_reapply or scheme_changed or (not fade and (changed or drifted or weights_changed)) then
+        if not sweeping and (mesh_swapped or force_reapply or scheme_changed or (not fade and (changed or drifted or weights_changed))) then
             local pal
             if weights then
                 -- 权重不到 1 的方案:没被下面的方案改过的参数从原值(mdf2 文件里的值)插值过去
@@ -1899,11 +1944,36 @@ function Main.start(ctx)
             -- 变了就按规则渐变;没变(调色页里直接改值)才瞬间写
             local dur = (scheme_changed and not mesh_swapped)
                 and ModelV3.palette_fade_time(prev, cur, manual) or 0
-            palette_fade[target.id] = dur > 0 and begin_palette_fade(target, source, pal, dur) or nil
-            if not palette_fade[target.id] then apply_palette(target, source, pal) end
-        elseif fade and step_palette_fade(fade) then
+            local started = dur > 0 and begin_palette_fade(target, source, pal, dur) or nil
+            local preset = dur > 0 and Main.recolor and global_config.dissolve_presets.recolor
+            if preset then
+                -- 只换贴图、没有要渐变的参数时也可以扫
+                started = started or { plans = {}, pal = pal, dur = dur, elapsed = 0, last = os.clock() }
+                started.sig, started.from_sig, started.from_pal = sig, old_sig, Main.last_palette[target.id]
+                local slot_of = {}
+                for _, slot in ipairs(Utils.slots(source)) do
+                    local mesh = Utils.get_mesh(source, slot)
+                    if mesh then slot_of[mesh] = slot end
+                end
+                -- 溶解的应用范围管的是消失和出现;换色不会让材质消失,所以不受它限制
+                local tint = global_config.dissolve_presets.recolor_tint ~= false
+                    and require("ArmorVariantManager_Core.Games.RE4.Recolor").tints(config, names, pmasks)
+                local swept = Main.recolor.begin(started, target.id, source, preset, function(mesh, j)
+                    return slot_of[mesh] ~= nil and Utils.visibility_get(mesh, j) == true
+                end, tint and function(mesh, j) return tint(slot_of[mesh], mesh:call("getMaterialName", j)) end)
+                if not swept and not next(started.plans) then started = nil end
+            end
+            palette_fade[target.id], Main.last_palette[target.id] = started, pal
+            if not started then apply_palette(target, source, pal) end
+            if hold and Main.textures and not (started and started.sweeps) then Main.textures.release(target.id) end
+        elseif sweeping and Main.recolor.step(fade) or fade and not sweeping and step_palette_fade(fade) then
             palette_fade[target.id] = nil
             apply_palette(target, source, fade.pal)
+            if sweeping then
+                Main.recolor.finish(fade, target.id)
+                Main.last_palette[target.id] = fade.pal
+                palette_wsig[target.id] = nil   -- 途中的其他改动下一帧重写一次
+            end
             -- 渐变的终点是开始时按当时权重叠的;渐变期间血量变了的话,下一帧按现在的权重重写
             if weights then palette_wsig[target.id] = nil end
         end

@@ -62,12 +62,15 @@ function Motion.part(name)
     return base
 end
 
+function Motion.is_curve(v) return curves[v] == true end
+
 local function ease(curve, u)
     if curve == "slow" then return u * u end
     if curve == "fast" then return u * (2 - u) end
     if curve == "smooth" then return u * u * (3 - 2 * u) end
     return u
 end
+Motion.ease = ease
 
 function Motion.start(s, m)
     s.motion, s.time, s.last, s.until_time = m, 0, os.clock(), -1

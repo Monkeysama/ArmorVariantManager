@@ -359,6 +359,61 @@ local function scan_settings(ctx, current, x, y, w)
     return y + 10
 end
 
+-- 新外观与正式过渡的速度(DissolveStyles 的 fx)
+local LOOK = { { "ahead", "lookAhead", 1 }, { "behind", "lookBehind", 1 }, { "rim", "lookRim", 4 } }
+local LOOK_MORE = { { "white", "lookWhite", 3 }, { "ahead_light", "lookAheadLight", 4 }, { "ahead_cells", "lookAheadCells", 1 },
+    { "ahead_dark", "lookAheadDark", 1 }, { "behind_light", "lookBehindLight", 4 }, { "behind_grid", "lookBehindGrid", 1 },
+    { "behind_flicker", "lookFlicker", 1 }, { "groups", "lookGroups", 1 } }
+local function look_settings(ctx, current, x, y, w)
+    local s, t, st = current.fx, ctx.t, ctx.state
+    if not s or ctx.snap.game ~= "RE4" then return y end
+    local cap = (ctx.snap.settings.effects or {}).shapes
+    local function change(patch) ctx.act({ kind = "dissolve-fx", preset = current.name, change = patch }) end
+    W.h2(t("lookTitle"), x, y)
+    y = y + 26
+    y = y + W.note(t("lookHint"), x, y, w) + 6
+    if cap then y = y + W.note(t("lookCap", cap.fx or 0, cap.total), x, y, w) + 6 end
+    local f = W.flow(x, y, w, 6, 26)
+    f:text(t("lookSpeed"), C.text)
+    for _, item in ipairs({ { "disLinear", "linear" }, { "disSmooth", "smooth" }, { "disSlow", "slow" }, { "disFast", "fast" } }) do
+        if f:button(t(item[1]), { pressed = s.curve == item[2] }) and s.curve ~= item[2] then change({ curve = item[2] }) end
+    end
+    y = y + f:height() + 4
+    y = y + W.note(t("lookSpeedHint"), x, y, w) + 6
+    f = W.flow(x, y, w, 8, 26)
+    if f:checkbox(t("lookOn"), s.on) then change({ on = not s.on }) end
+    if s.on then
+        f:text(t("lookColor2"), C.text)
+        for k = 1, 3 do
+            local bx, by = f:place(56, 26)
+            W.num_box(st.drafts, "look_c2_" .. current.name .. "_" .. k, bx, by + 1, 56, s.color2[k], { min = 0, max = 1 }, function(n)
+                local v = { s.color2[1], s.color2[2], s.color2[3] }
+                v[k] = n
+                change({ color2 = v })
+            end)
+        end
+        if f:checkbox(t("lookMore"), st.look_more) then st.look_more = not st.look_more end
+        if st.look_more and f:checkbox(t("lookUv2"), s.uv2) then change({ uv2 = not s.uv2 }) end
+    end
+    y = y + f:height() + 6
+    local function rows(list)
+        for _, item in ipairs(list) do
+            local key, id = item[1], "look_" .. current.name .. "_" .. item[1]
+            D.text_mid(t(item[2]), x, y, 26, C.text, W.small(), 140)
+            local ch, v, released = W.slider(id, x + 148, y, math.max(40, w - 228), 26, st[id] or s[key] or 0, 0, item[3], { step = 0.01 })
+            if ch then st[id] = v end
+            if released and st[id] then change({ [key] = st[id] }); st[id] = nil end
+            W.num_box(st.drafts, id .. "_num", x + w - 70, y, 68, v, { min = 0, max = item[3] }, function(n) change({ [key] = n }) end)
+            y = y + 31
+        end
+    end
+    if s.on then
+        rows(LOOK)
+        if st.look_more then rows(LOOK_MORE) end
+    end
+    return y + 10
+end
+
 local function damage_presets(ctx, st, e, x, y, w)
     local t, name, list = ctx.t, e.selected, e.presets or {}
     local function edit(op, n, to)
@@ -553,7 +608,23 @@ function Page.draw(ctx, x, y, w)
     end)
     D.text_mid(t("seconds"), lx + 78, cy, 28, C.muted, W.small())
     cy = cy + 44
-
+    if snap.game == "RE4" and type(s.dissolvePresets) == "table" then
+        local rx, vals, labels, ri = label_row(t("recolorLabel")), { "" }, { t("recolorFade") }, 1
+        for _, p in ipairs(type(s.dissolvePresets.list) == "table" and s.dissolvePresets.list or {}) do
+            if p.fx and p.fx.on then
+                vals[#vals + 1] = p.name; labels[#labels + 1] = p.name
+                if p.name == s.dissolvePresets.recolor then ri = #vals end
+            end
+        end
+        local ch, i = W.select("dis_recolor", rx, cy + 2, 180, 24, labels, ri)
+        if ch and vals[i] then ctx.act({ kind = "dissolve-recolor", preset = vals[i] }) end
+        if ri > 1 then
+            local hit, on = W.toggle(t("recolorTint"), rx + 196, cy, s.dissolvePresets.recolorTint ~= false)
+            if hit then ctx.act({ kind = "dissolve-recolor-tint", on = on }) end
+        end
+        cy = cy + 32
+        cy = cy + W.note(t("recolorHint"), x, cy, w) + 12
+    end
 
     -- 溶解预设库
     local lib = type(s.dissolvePresets) == "table" and s.dissolvePresets or nil
@@ -600,7 +671,7 @@ function Page.draw(ctx, x, y, w)
             ex = ex + D.text_mid(t("dissolveNone"), ex, cy, 28, C.muted, W.small()) + 12
         end
         local clicked, bw = W.button(t("dissolvePresetNew"), ex, cy + 1, nil, 26, { font = W.small() })
-        if clicked then st.dis_naming = { mode = "new" } end
+        if clicked then st.dis_naming, st.dis_kit = { mode = "new" }, nil end
         ex = ex + bw + 6
         if current then
             local c2, bw2 = W.button(t("rename"), ex, cy + 1, nil, 26, { font = W.small() })
@@ -628,17 +699,27 @@ function Page.draw(ctx, x, y, w)
                     if mode == "rename" then
                         ok = current and ctx.act({ kind = "dissolve-preset-rename", preset = current.name, name = name })
                     else
-                        ok = ctx.act({ kind = "dissolve-preset-new", name = name, from = current and current.name or nil })
+                        ok = ctx.act({ kind = "dissolve-preset-new", name = name, from = not st.dis_kit and current and current.name or nil, kit = st.dis_kit })
                     end
                     if ok then st.dis_edit = name; st.dis_naming = nil end
                 end)
             local cc = W.button(t("cancel"), nx + 210, cy + 1, nil, 26, { font = W.small() })
             if cc then st.dis_naming = nil end
             cy = cy + 34
+            if mode == "new" and snap.game == "RE4" then
+                -- 新建时从哪里来:复制正在编辑的预设,或一套现成样式
+                local kf = W.flow(x, cy, w, 6, 26)
+                if current and kf:button(t("dissolveFromCurrent", current.name), { pressed = not st.dis_kit }) then st.dis_kit = nil end
+                for _, k in ipairs(type(lib.kits) == "table" and lib.kits or {}) do
+                    if kf:button(t("lookKit", pick(k.label) or k.id), { pressed = st.dis_kit == k.id }) then st.dis_kit = k.id end
+                end
+                cy = cy + kf:height() + 8
+            end
         end
         cy = cy + 6
 
         if current then
+            cy = look_settings(ctx, current, x, cy, w)
             cy = scan_settings(ctx, current, x, cy, w)
             -- 形状
             W.h2(t("dissolveShape"), x, cy)

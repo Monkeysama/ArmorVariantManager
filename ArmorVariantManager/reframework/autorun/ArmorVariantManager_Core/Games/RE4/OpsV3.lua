@@ -492,6 +492,7 @@ function OpsV3.new_palette(cfg, name, from)
         src = deep_copy(cfg.palettes[from])
     end
     cfg.palettes[name] = src
+    if from and cfg.palette_glow then cfg.palette_glow[name] = deep_copy(cfg.palette_glow[from]) end
     cfg.palette_order = type(cfg.palette_order) == "table" and cfg.palette_order or {}
     table.insert(cfg.palette_order, name)
     -- 新建的方案直接选中(选中就生效)
@@ -525,6 +526,7 @@ function OpsV3.rename_palette(cfg, old, new)
     local schemes = cfg.palettes
     if type(schemes) ~= "table" or not schemes[old] or not M3.valid_palette_name(new) or schemes[new] then return false end
     schemes[new], schemes[old] = schemes[old], nil
+    if cfg.palette_glow then cfg.palette_glow[new], cfg.palette_glow[old] = cfg.palette_glow[old], nil end
     if cfg.palette_active == old then cfg.palette_active = new end
     for i, n in ipairs(cfg.palette_order or {}) do if n == old then cfg.palette_order[i] = new end end
     local function fix(refs)
@@ -542,6 +544,7 @@ function OpsV3.delete_palette(cfg, name)
     local schemes = cfg.palettes
     if type(schemes) ~= "table" or not schemes[name] then return false end
     schemes[name] = nil
+    if cfg.palette_glow then cfg.palette_glow[name] = nil end
     if cfg.palette_active == name then cfg.palette_active = nil end
     for i, n in ipairs(cfg.palette_order or {}) do
         if n == name then table.remove(cfg.palette_order, i); break end

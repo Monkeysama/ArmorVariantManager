@@ -672,6 +672,17 @@ function M.normalize(cfg)
         end
     end
     cfg.palette = nil
+    -- 方案的代表色(溶解换色的光边):{ [方案名] = { r, g, b } }
+    local glow = {}
+    for n, c in pairs(is_tbl(cfg.palette_glow) and cfg.palette_glow or {}) do
+        local v = {}
+        for i = 1, 3 do
+            local x = is_tbl(c) and tonumber(c[i])
+            v[i] = x and x == x and math.max(0, math.min(1, x)) or nil
+        end
+        if schemes[n] and #v == 3 then glow[n] = v end
+    end
+    cfg.palette_glow = next(glow) and glow or nil
     if next(schemes) then
         cfg.palettes = schemes
         cfg.palette_order = M.reconcile_order(cfg.palette_order, schemes)
