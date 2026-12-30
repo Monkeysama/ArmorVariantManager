@@ -407,13 +407,13 @@ function W.text_box(id, x, y, w, h, value, placeholder, on_change, opt)
     local hover = I.hit(x, y, w, h)
     D.rrect(x, y, w, h, 3, C.ink)
     D.outline(x, y, w, h, 3, 1, (TextInput.active == id and C.brass) or (hover and C.muted or C.line))
-    local registered = not opt.disabled and not I.locked and TextInput.register(id, x, y, w, h, value, on_change)
+    local registered = not opt.disabled and not opt.passive and not I.locked and TextInput.register(id, x, y, w, h, value, on_change)
     if not registered and value and value ~= "" then D.text_mid(value, x + 8, y, h, opt.disabled and C.faint or C.text, body(), w - 16)
     elseif (not value or value == "") and TextInput.active ~= id then
         D.text_mid(placeholder or "", x + 8, y, h, C.faint, body(), w - 16)
     end
     if opt.tip then W.tooltip(opt.tip, x, y, w, h) end
-    if I.click(x, y, w, h) and registered then
+    if not opt.passive and I.click(x, y, w, h) and registered then
         TextInput.request_focus(id)
         W.text_clicked = true
     end
@@ -434,8 +434,9 @@ function W.commit_box(drafts, id, x, y, w, h, value, placeholder, on_commit, opt
     W.text_box(id, x, y, w, h, d.text, placeholder, function(t) d.text = t; d.seen = true end, opt)
 end
 
--- 数值框:同 REFF 页的 Re4Num —— 离开时提交;不是数字就退回原值;min / max 是硬范围。
--- allow_empty:清空 = 不设(提交 nil)。显示最多 3 位小数、去掉末尾的 0
+-- 数值框:同 REFF 页的 Re4Num —— 在框上按住左右拖动调值,单击进入输入,离开时提交;不是数字就退回原值;min / max 是硬范围。
+-- opt.step:每移动 1 像素的变化,省略时按范围估;Shift 慢 10 倍,Ctrl 快 10 倍。opt.preview(n):拖动中每次变化调用,
+-- 调用过就一定以 on_commit 收尾。allow_empty:清空 = 不设(提交 nil)。显示最多 3 位小数、去掉末尾的 0
 local function fmt_num(v)
     if type(v) ~= "number" then return "" end
     local s = string.format("%.3f", v):gsub("0+$", ""):gsub("%.$", "")
@@ -443,9 +444,56 @@ local function fmt_num(v)
     return s
 end
 W.fmt_num = fmt_num
+local function num_step(v, lo, hi)
+    local range = lo and hi and hi - lo or math.huge
+    local raw = range < 1000 and max(range, 1e-3) / 300 or max(abs(v), 10) / 50
+    local p = 10 ^ floor(math.log(raw, 10))
+    local m = raw / p
+    return (m >= 5 and 5 or m >= 2 and 2 or 1) * p
+end
+local num_drag   -- { id, x, from, start, at, value, step, moved, tick }
+-- 返回拖动中要显示的值;单击(没拖动就松开)时给输入框焦点
+local function drag_number(id, x, y, w, value, opt, on_commit)
+    local key = "num:" .. id
+    if opt.disabled or I.locked then if num_drag and num_drag.id == id then num_drag = nil end; return nil end
+    if not I.active and I.click(x, y, w, 24) then
+        I.active = key
+        local start = type(value) == "number" and value or 0
+        num_drag = { id = id, x = I.mx, from = I.mx, start = start, at = start, value = start, tick = I.tick,
+            step = opt.step or num_step(start, opt.min, opt.max) }
+    end
+    local d = num_drag
+    if not d or d.id ~= id then return nil end
+    if I.tick - d.tick > 1 then num_drag = nil; return nil end   -- 中途切走过页面
+    d.tick = I.tick
+    if d.moved or abs(I.mx - d.from) >= 3 then
+        d.moved = true
+        local rate = I.modifier("Shift") and 0.1 or I.modifier("Ctrl") and 10 or 1
+        local at = d.at + (I.mx - d.x) * d.step * rate
+        if opt.min then at = max(opt.min, at) end
+        if opt.max then at = min(opt.max, at) end
+        d.x, d.at = I.mx, at
+        local n = floor(at * 1000 + 0.5) / 1000
+        if n ~= d.value then
+            d.value = n
+            -- 松手的那一帧只提交,不再多发一次预览
+            if I.active == key and opt.preview then d.sent = true; opt.preview(n) end
+        end
+    end
+    if I.active == key then return d.value end
+    num_drag = nil
+    if not d.moved then TextInput.request_focus(id); W.text_clicked = true; return nil end
+    if d.value ~= d.start or d.sent then on_commit(d.value) end
+    return d.value
+end
 function W.num_box(drafts, id, x, y, w, value, opt, on_commit)
     opt = opt or {}
-    W.commit_box(drafts, id, x, y, w, 24, fmt_num(value), opt.placeholder, function(raw)
+    local editing = TextInput.active == id or TextInput.focus == id
+    local shown = nil
+    if not editing then shown = drag_number(id, x, y, w, value, opt, on_commit) end
+    editing = editing or TextInput.focus == id
+    opt.passive = not editing
+    W.commit_box(drafts, id, x, y, w, 24, fmt_num(shown or value), opt.placeholder, function(raw)
         raw = raw:gsub("^%s+", ""):gsub("%s+$", ""):gsub("，", "."):gsub("。", ".")
         if raw == "" then
             if opt.allow_empty and value ~= nil then on_commit(nil) end

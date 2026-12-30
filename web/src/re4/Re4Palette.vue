@@ -286,8 +286,8 @@ const setNumber = (e: Re4PaletteEntry, v: number | undefined | null) => {
   if (typeof v !== 'number' || !Number.isFinite(v)) return;
   return write([e.component ? { param: e.param, component: e.component, value: v } : { param: e.param, value: v }]);
 };
-const setVec = (e: Re4PaletteEntry, i: number, v: number | undefined | null) => {
-  if (typeof v === 'number' && Number.isFinite(v)) return write([{ param: e.param, component: COMP[i], value: v }]);
+const setVec = (e: Re4PaletteEntry, i: number, v: number | undefined | null, live = false) => {
+  if (typeof v === 'number' && Number.isFinite(v)) return write([{ param: e.param, component: COMP[i], value: v }], live);
 };
 
 // 颜色：材质里是线性的 0~1(可以超过 1)，取色器只显示 0~1；按显示值改
@@ -622,8 +622,8 @@ const clampSlider = (e: Re4PaletteEntry, v?: number) => Math.max(sliderMin(e), M
                     <template v-else-if="r.entry.kind === 'float'">
                       <ElSlider class="re4-pal-slider" :model-value="sliderShown(r.entry)" :min="sliderMin(r.entry)" :max="sliderMax(r.entry)"
                         :step="step(r.entry)" size="small" @input="v => slide(r.entry, v, true)" @change="v => slide(r.entry, v, false)" />
-                      <Re4Num :value="num(firstKey, r.entry)" :min="r.entry.hard_min" :max="r.entry.hard_max" :aria-label="r.label"
-                        @change="v => setNumber(r.entry, v)" />
+                      <Re4Num :value="num(firstKey, r.entry)" :min="r.entry.hard_min" :max="r.entry.hard_max" :step="step(r.entry)" :aria-label="r.label"
+                        @preview="v => slide(r.entry, v, true)" @change="v => v !== undefined && slide(r.entry, v, false)" />
                     </template>
                     <ElSelect v-else-if="r.entry.kind === 'enum'" :model-value="num(firstKey, r.entry)" size="small" @change="v => setNumber(r.entry, Number(v))">
                       <ElOption v-for="o in r.options ?? []" :key="o.value" :value="o.value" :label="text(o.label, String(o.value))" />
@@ -632,7 +632,7 @@ const clampSlider = (e: Re4PaletteEntry, v?: number) => Math.max(sliderMin(e), M
                       @change="v => setNumber(r.entry, v === true ? 1 : 0)" />
                     <span v-else class="re4-pal-vec">
                       <label v-for="(name, i) in labels(r.entry)" :key="i">{{ name }}
-                        <Re4Num :value="(valueOf(firstKey, r.entry.param) as number[] | undefined)?.[i]" :aria-label="name" @change="v => setVec(r.entry, i, v)" />
+                        <Re4Num :value="(valueOf(firstKey, r.entry.param) as number[] | undefined)?.[i]" :step="0.01" :aria-label="name" @preview="v => setVec(r.entry, i, v, true)" @change="v => setVec(r.entry, i, v)" />
                       </label>
                     </span>
                     <span v-if="chosen.length > 1 && mixed(r.entry)" class="re4-small re4-muted">{{ t('paletteMixed') }}</span>

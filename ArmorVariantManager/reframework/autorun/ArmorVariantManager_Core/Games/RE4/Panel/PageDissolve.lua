@@ -13,6 +13,11 @@ local function fmt(v)
     return (string.format("%.3f", v):gsub("0+$", ""):gsub("%.$", ""))
 end
 
+-- 扫描数字框的范围,和网页一致
+local function limits(lo, hi) return function(preview) return { min = lo, max = hi, preview = preview } end end
+local SCAN_LIMITS = setmetatable({ yaw = limits(-180, 180), pitch = limits(-90, 90), length = limits(0.01, 20), height = limits(-10, 10),
+    ox = limits(-10, 10), oy = limits(-10, 10), oz = limits(-10, 10) }, { __index = function() return limits(-16, 16) end })
+
 local BUILTIN = "avm.builtin"
 -- 提供者没给显示名时的中文兜底:社区测试包里那个提供者的效果 ID(同网页)
 local KNOWN_ZH = { original = "原版紫焰", square = "方块紫焰", hex = "六边形紫焰", height_down = "上下高度扫描",
@@ -71,8 +76,8 @@ end
 local function playback(ctx, st, current, x, y, w)
     local p, t = current and current.motion, ctx.t
     if not p or not st.manual then return y end
-    local function change(patch)
-        ctx.act({ kind = "dissolve-motion", preset = current.name, change = patch })
+    local function change(patch, live)
+        ctx.act({ kind = "dissolve-motion", preset = current.name, change = patch, live = live })
     end
     W.h2(t("disMotion"), x, y)
     y = y + 26
@@ -107,7 +112,7 @@ local function playback(ctx, st, current, x, y, w)
         local bx, by = f:place(width + 56, 26)
         D.text_mid(text, bx, by, 26, C.muted, W.small())
         W.num_box(st.drafts, "motion_" .. current.name .. "_" .. key, bx + width, by + 1, 56,
-            p[key], { min = lo, max = hi }, function(n) change({ [key] = n }) end)
+            p[key], { min = lo, max = hi, preview = function(n) change({ [key] = n }, true) end }, function(n) change({ [key] = n }) end)
     end
     number("rise", "disRise", 0.05, 60)
     if p.mode ~= "repeat_up" then number("fall", "disFall", 0.05, 60) end
@@ -262,8 +267,8 @@ local function scan_settings(ctx, current, x, y, w, part)
     if not s then return y end
     local re4 = snap.game == "RE4"
     local fx = snap.settings.effects or {}
-    local function change(patch)
-        ctx.act({ kind = "dissolve-scan", preset = current.name, change = patch })
+    local function change(patch, live)
+        ctx.act({ kind = "dissolve-scan", preset = current.name, change = patch, live = live })
     end
     local function note(text) y = y + W.note(text, x, y, w) + 6 end
     local function buttons(key, title, options)
@@ -317,7 +322,7 @@ local function scan_settings(ctx, current, x, y, w, part)
             local bx, by = flow:place(width + 66, 26)
             D.text_mid(label, bx, by, 26, C.muted, W.small())
             W.num_box(st.drafts, "scan_" .. current.name .. "_" .. key, bx + width, by + 1, 66,
-                s[key], {}, function(n) change({ [key] = n }) end)
+                s[key], SCAN_LIMITS[key](function(n) change({ [key] = n }, true) end), function(n) change({ [key] = n }) end)
         end
         if s.mode ~= "map" then
             for _, pair in ipairs(world and WORLD_FIELDS or UV_FIELDS) do
@@ -345,10 +350,11 @@ local function scan_settings(ctx, current, x, y, w, part)
         D.text_mid(t(label), x, y, 26, C.text, W.small())
         local ch, v, released = W.slider(id, x+112, y, math.max(40,w-192), 26, st[id] or s[key] or 0,
             0, 1, { step=0.01, disabled=disabled })
-        if ch then st[id] = v end
+        if ch then st[id] = v; change({ [key] = v }, true) end
         if released and st[id] then change({ [key] = st[id] }); st[id] = nil end
-        W.num_box(st.drafts, id .. "_num", x+w-70, y, 68, v, { min=0, max=1, disabled=disabled },
-            function(n) if not disabled then change({ [key] = n }) end end)
+        W.num_box(st.drafts, id .. "_num", x+w-70, y, 68, v, { min=0, max=1, disabled=disabled,
+            preview = function(n) st[id] = n; change({ [key] = n }, true) end },
+            function(n) st[id] = nil; if not disabled then change({ [key] = n }) end end)
         y = y + 31
     end
     ratio("band", "scanBand")
@@ -386,7 +392,7 @@ local function edge_rows(ctx, current, x, y, w, main)
             -- 关着时只显示当前值(灰字),打开才能编辑
             local function value_box(id, bw, val, lo, hi, commit)
                 if e.on == true then
-                    W.num_box(st.drafts, id, vx, y + 2, bw, val, { min = lo, max = hi }, commit)
+                    W.num_box(st.drafts, id, vx, y + 2, bw, val, { min = lo, max = hi, preview = function(n) commit(n, true) end }, commit)
                 else
                     D.text_mid(fmt(val), vx + 6, y, 28, C.faint, W.small(), bw - 6)
                 end
@@ -395,10 +401,10 @@ local function edge_rows(ctx, current, x, y, w, main)
             if e.kind == "color" then
                 local rgb = type(e.value) == "table" and e.value or { 1, 1, 1 }
                 for k = 1, 3 do
-                    value_box("dis_edge_color_" .. preset .. "_" .. k, 56, tonumber(rgb[k]), 0, 1, function(n)
+                    value_box("dis_edge_color_" .. preset .. "_" .. k, 56, tonumber(rgb[k]), 0, 1, function(n, live)
                         local nv = { rgb[1], rgb[2], rgb[3] }
                         nv[k] = n
-                        ctx.act({ kind = "dissolve-edge", preset = preset, key = e.key, value = nv })
+                        ctx.act({ kind = "dissolve-edge", preset = preset, key = e.key, value = nv, live = live })
                     end)
                 end
                 y = y + 32
@@ -414,7 +420,7 @@ local function edge_rows(ctx, current, x, y, w, main)
                 y = y + shades:height() + 6
             else
                 value_box("dis_edge_" .. preset .. "_" .. e.key, 70, tonumber(e.value), e.min, e.max,
-                    function(n) ctx.act({ kind = "dissolve-edge", preset = preset, key = e.key, value = n }) end)
+                    function(n, live) ctx.act({ kind = "dissolve-edge", preset = preset, key = e.key, value = n, live = live }) end)
                 local hint = EDGE_TEXT[e.key] and t(EDGE_TEXT[e.key][2]) or ""
                 y = y + math.max(30, (hint ~= "" and W.note(hint, vx + 4, y + 5, w - (vx + 4 - x)) or 0) + 10) + 4
             end
@@ -431,15 +437,16 @@ local LOOK = { { "ahead", "lookAhead", 1 }, { "rim", "lookRim", 4 }, { "white", 
 local function look_settings(ctx, current, x, y, w, main)
     local s, t, st = current.fx, ctx.t, ctx.state
     if not s or ctx.snap.game ~= "RE4" or main and not s.on then return y end
-    local function change(patch) ctx.act({ kind = "dissolve-fx", preset = current.name, change = patch }) end
+    local function change(patch, live) ctx.act({ kind = "dissolve-fx", preset = current.name, change = patch, live = live }) end
     local function rows(list)
         for _, item in ipairs(list) do
             local key, id = item[1], "look_" .. current.name .. "_" .. item[1]
             D.text_mid(t(item[2]), x, y, 26, C.text, W.small(), 140)
             local ch, v, released = W.slider(id, x + 148, y, math.max(40, w - 228), 26, st[id] or s[key] or 0, 0, item[3], { step = 0.01 })
-            if ch then st[id] = v end
+            if ch then st[id] = v; change({ [key] = v }, true) end
             if released and st[id] then change({ [key] = st[id] }); st[id] = nil end
-            W.num_box(st.drafts, id .. "_num", x + w - 70, y, 68, v, { min = 0, max = item[3] }, function(n) change({ [key] = n }) end)
+            W.num_box(st.drafts, id .. "_num", x + w - 70, y, 68, v, { min = 0, max = item[3],
+                preview = function(n) st[id] = n; change({ [key] = n }, true) end }, function(n) st[id] = nil; change({ [key] = n }) end)
             y = y + 31
         end
     end
@@ -448,11 +455,12 @@ local function look_settings(ctx, current, x, y, w, main)
         f:text(t("lookColor2"), C.text)
         for k = 1, 3 do
             local bx, by = f:place(56, 26)
-            W.num_box(st.drafts, "look_c2_" .. current.name .. "_" .. k, bx, by + 1, 56, s.color2[k], { min = 0, max = 1 }, function(n)
+            local function tint(n, live)
                 local v = { s.color2[1], s.color2[2], s.color2[3] }
                 v[k] = n
-                change({ color2 = v })
-            end)
+                change({ color2 = v }, live)
+            end
+            W.num_box(st.drafts, "look_c2_" .. current.name .. "_" .. k, bx, by + 1, 56, s.color2[k], { min = 0, max = 1, preview = function(n) tint(n, true) end }, tint)
         end
         y = y + f:height() + 6
         rows({ { "behind", "lookBehind", 1 } })
@@ -608,7 +616,7 @@ local function damage_fields(ctx, st, e, x, y, w)
                     row.min, row.max, {step=row.max<=1 and 0.001 or 0.01})
                 if ch then st[id] = v end
                 if released and st[id] then send(st[id]) end
-                W.num_box(st.drafts, id .. "_num", x+w-70, y, 68, v, {min=row.min,max=row.max}, function(n) send(n) end)
+                W.num_box(st.drafts, id .. "_num", x+w-70, y, 68, v, {min=row.min,max=row.max,preview=function(n) st[id] = n end}, function(n) st[id] = nil; if n ~= row.value then send(n) end end)
             end
         end
         y = y + 31
@@ -639,7 +647,8 @@ local function hit_settings(ctx, st, x, y, w)
             st[id] or s[key], lo, hi, { step = 0.05 })
         if changed then st[id] = v end
         if released and st[id] then update(st[id]) end
-        W.num_box(st.drafts, id .. "_value", bx, y + 1, 56, v, { min = lo, max = hi }, update)
+        W.num_box(st.drafts, id .. "_value", bx, y + 1, 56, v, { min = lo, max = hi, preview = function(n) st[id] = n end },
+            function(n) if n == s[key] then st[id] = nil else update(n) end end)
         D.text_mid("×", bx + 60, y, 26, C.muted, W.small())
         if W.button(t("hitReset"), bx + 80, y, 82, 26, { font = W.small(), disabled = s[key] == 1 }) then update(1) end
         if key == "recovery" and W.button(t("hitKeep"), bx + 168, y, 98, 26,

@@ -44,7 +44,7 @@ function color(f: HitField, s: string | null) {
             :disabled="!f.on || busy" :value="draft[f.key] ?? f.value" @input="draft[f.key] = Number(($event.target as HTMLInputElement).value)"
             @change="set(f, Number(($event.target as HTMLInputElement).value))" />
           <Re4Num :value="draft[f.key] ?? Number(f.value)" :min="f.min" :max="f.max" :disabled="!f.on || busy" :aria-label="f.label"
-            @change="v => v !== undefined && set(f,v)" />
+            @preview="v => { draft[f.key] = v; }" @change="v => v !== undefined && (v === Number(f.value) ? void delete draft[f.key] : set(f,v))" />
         </template>
       </div>
     </details>

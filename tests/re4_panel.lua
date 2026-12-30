@@ -438,29 +438,33 @@ do
     D.text_mid = draw
 end
 
--- 模型页横拖只在数字框外开始。通过实际点击矩形找到每一行。
+-- 数字框:按住左右拖动调值,单击进入输入。通过实际点击矩形找到每一行的框。
 do
     local editor = require("ArmorVariantManager_Core.Games.RE4.Panel.ModelScale")
+    local TextInput = require("ArmorVariantManager_Core.Games.RE4.Panel.TextInput")
+    local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
     local t = require("ArmorVariantManager_Core.Games.RE4.Panel.Text").translator("zh")
     local sent = {}
     local ctx = { t = t, state = {}, snap = fixture("leon", 3),
         act = function(a) sent[#sent+1] = a; return true end }
     ctx.snap.modelScale.open = true
+    local paint = function() editor.draw(ctx, 10, 10, 500) end
     local function draw(x, y, clicked, down)
+        I.tick = I.tick + 1
         I.mx, I.my, I.clicked, I.down = x, y, clicked, down
         if not down then I.active = nil end
         rects = {}
-        editor.draw(ctx, 10, 10, 500)
+        paint()
         local rows = {}
-        for _, r in ipairs(rects) do if r[5] == 428 and r[6] == 30 then rows[#rows+1] = r[2] end end
+        for _, r in ipairs(rects) do if r[5] == 110 and r[6] == 24 then rows[#rows+1] = r[2] end end
         rects = nil
         return rows
     end
     local rows = draw(-1, -1, false, false)
     assert(#rows == 1)
-    draw(405, rows[1], true, true)
-    draw(445, rows[1]+60, false, true)
-    draw(445, rows[1]+60, false, false)
+    draw(100, rows[1], true, true)
+    draw(140, rows[1]+60, false, true)
+    draw(140, rows[1]+60, false, false)
     assert(#sent == 2 and sent[1].live and not sent[2].live and sent[2].channel == "scale")
     assert(sent[2].value.x == 1.4 and sent[2].value.z == 1.4)
     ctx.state.scale.channel = "offset"
@@ -471,16 +475,34 @@ do
     draw(100, rows[2], false, false)
     assert(#sent == 4 and sent[3].live and not sent[4].live and sent[4].channel == "offset")
     assert(sent[4].value.x == 0 and sent[4].value.y == -3 and sent[4].value.z == 0)
-    draw(480, rows[1], true, true)
-    draw(160, rows[1], false, false)
-    draw(160, rows[1], true, true)
-    draw(162, rows[1], false, false)
-    assert(#sent == 4, "number box and small movements never start a drag")
-    draw(160, rows[1], true, true)
-    draw(120, rows[1], false, true)
-    draw(160, rows[1], false, false)
-    assert(#sent == 6 and sent[6].cancel and sent[6].live)
-    print("PASS: RE4 standalone relative drag, numeric field exclusion, click tolerance and preview cancellation")
+    draw(30, rows[1], true, true)
+    draw(90, rows[1], false, true)
+    draw(90, rows[1], false, false)
+    assert(#sent == 4 and TextInput.focus == nil, "the row label does not drag")
+    draw(100, rows[1], true, true)
+    draw(102, rows[1], false, false)
+    assert(#sent == 4 and TextInput.focus and TextInput.focus:find(":x:num"), "a click opens the box for typing")
+    TextInput.focus = nil
+    draw(100, rows[1], true, true)
+    draw(60, rows[1], false, true)
+    draw(100, rows[1], false, false)
+    assert(#sent == 6 and sent[6].cancel and sent[6].live, "back at the start value only drops the preview")
+
+    -- 任意数字框:范围封顶、修饰键、中途切走页面不提交
+    local got, live, value = {}, {}, 5
+    paint = function() W.num_box({}, "n", 0, 0, 80, value, { min = 0, max = 10, step = 0.1,
+        preview = function(n) live[#live+1] = n end }, function(n) got[#got+1] = n end) end
+    draw(10, 5, true, true); draw(1000, 5, false, true); draw(990, 5, false, true); draw(990, 5, false, false)
+    assert(live[1] == 10 and live[2] == 9 and #got == 1 and got[1] == 9, "clamped at the limit and answers at once when turned back")
+    keys[0x10] = true
+    draw(10, 5, true, true); draw(20, 5, false, true); draw(20, 5, false, false)
+    keys[0x10] = nil
+    assert(got[2] == 5.1, "Shift is ten times finer")
+    draw(10, 5, true, true); draw(30, 5, false, true)
+    I.tick = I.tick + 5
+    draw(30, 5, false, false)
+    assert(#got == 2, "a drag that lost its page commits nothing")
+    print("PASS: RE4 number boxes drag to change, click to type, clamp, fine-tune and drop previews")
 end
 
 -- 拖动标题栏移动窗口,松手后存位置

@@ -1,40 +1,10 @@
 -- 快速切换页的模型缩放与位移。与网页共用骨架列表、拖动预览和保存操作。
 local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
-local I = require("ArmorVariantManager_Core.Games.RE4.Panel.Input")
 local D = require("ArmorVariantManager_Core.Games.RE4.Panel.Draw")
 local C = require("ArmorVariantManager_Core.Games.RE4.Panel.Theme").c
 local UI = {}
 local unit = { x = 1, y = 1, z = 1 }
 local zero = { x = 0, y = 0, z = 0 }
-
--- 数字框自己处理选字和输入。其余整行都可起拖，离开这行后仍跟随横向位移。
-local function drag_row(st, id, label, x, y, w, start, range, write, cancel)
-    local width = w - 72
-    if not I.active and I.click(x, y, width, 30) then
-        I.active = id
-        st.drag = { id = id, x = I.mx, start = start }
-    end
-    local active = I.active == id
-    local hover = active or (not I.active and I.hit(x, y, width, 30))
-    if hover then D.rrect(x, y, width, 30, 3, C.panel3) end
-    D.text_mid(label, x + 6, y, 30, hover and C.brass or C.muted, W.small())
-    local d = st.drag
-    local n = start
-    if d and d.id == id then
-        local dx = I.mx - d.x
-        if d.value or math.abs(dx) >= 3 then
-            n = math.floor((d.start + dx * range.step) * 1000 + 0.5) / 1000
-            n = math.max(range.min, math.min(range.max, n))
-            if active and n ~= (d.value or d.start) then d.value = n; write(n, true) end
-        end
-        if not active then
-            st.drag = nil
-            if n ~= d.start then write(n, false)
-            elseif d.value then cancel() end
-        end
-    end
-    W.num_box(st.drafts, id .. ":num", x + width, y + 3, 72, n, range, function(v) write(v, false) end)
-end
 
 function UI.leave(ctx, st)
     if st.scale and st.scale.open then
@@ -74,7 +44,13 @@ local function draw_camera(ctx, st, s, x, y, w)
             write(key, st.cameraValue, false)
             st.cameraKey, st.cameraValue = nil, nil
         end
-        W.num_box(st.drafts, id .. ":num", x + w - 72, cy + 1, 70, n, range, function(v) write(key, v, false) end)
+        W.num_box(st.drafts, id .. ":num", x + w - 72, cy + 1, 70, n, { min = range.min, max = range.max, step = range.step,
+            preview = function(v) st.cameraKey, st.cameraValue = key, v; write(key, v, true) end }, function(v)
+            local previewed = st.cameraKey == key
+            st.cameraKey, st.cameraValue = nil, nil
+            if previewed and v == options[key] then ctx.act({ kind = "scale-set", live = true, cancel = true })
+            else write(key, v, false) end
+        end)
         cy = cy + 30
     end
     cy = cy + W.note(t("scaleCameraHint"), x, cy + 4, w) + 10
@@ -107,7 +83,7 @@ function UI.draw(ctx, x, y, w)
     if s.error then cy = cy + W.note(s.error, x, cy, w, C.error) + 5 end
     local names, labels, known, index = {}, {}, {}, 0
     local function select(name)
-        st.name, st.mirror, st.drag = name, false, nil
+        st.name, st.mirror = name, false
         local v = s.values[name] or unit
         st.linked = v.x == v.y and v.y == v.z
     end
@@ -173,8 +149,12 @@ function UI.draw(ctx, x, y, w)
                 write(out, live)
             end
             local id = st.channel .. ":" .. st.character .. ":" .. name .. ":" .. axis
-            drag_row(st, id, uniform and "XYZ" or axis:upper(), x, cy, w, cur[axis], range, update,
-                function() ctx.act({ kind = "scale-set", live = true, cancel = true }) end)
+            local start = cur[axis]
+            D.text_mid(uniform and "XYZ" or axis:upper(), x + 6, cy, 30, C.muted, W.small())
+            W.num_box(st.drafts, id .. ":num", x + 50, cy + 3, 110, start, { min = range.min, max = range.max, step = range.step,
+                preview = function(v) update(v, true) end }, function(v)
+                if v == start then ctx.act({ kind = "scale-set", live = true, cancel = true }) else update(v, false) end
+            end)
             cy = cy + 30
         end
         cy = cy + W.note(t("scaleDrag"), x, cy + 4, w) + 5

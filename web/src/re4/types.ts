@@ -228,10 +228,10 @@ export type Re4Action =
   | C & { kind: 'dissolve-preview'; play?: boolean; owner: 'web'; keys: string[]; percent: number; preset: string }
   | { kind: 'character'; id: string }
   | { kind: 'effect-select'; provider: string; effect: string }
-  | { kind: 'dissolve-motion'; preset: string; change: Partial<Re4DissolveMotion> }
-  | { kind: 'dissolve-scan'; preset: string; change: Partial<Re4DissolveScan> }
-  | { kind: 'dissolve-edge'; preset: string; key: string; on?: boolean; value?: number | number[] }
-  | { kind: 'dissolve-fx'; preset: string; change: Partial<Re4DissolveLook> }
+  | { kind: 'dissolve-motion'; preset: string; change: Partial<Re4DissolveMotion>; live?: boolean }
+  | { kind: 'dissolve-scan'; preset: string; change: Partial<Re4DissolveScan>; live?: boolean }
+  | { kind: 'dissolve-edge'; preset: string; key: string; on?: boolean; value?: number | number[]; live?: boolean }
+  | { kind: 'dissolve-fx'; preset: string; change: Partial<Re4DissolveLook>; live?: boolean }
   | { kind: 'dissolve-recolor'; preset: string }
   | { kind: 'dissolve-recolor-tint'; on: boolean }
   | { kind: 'dissolve-preset-new'; name: string; from?: string; kit?: string }

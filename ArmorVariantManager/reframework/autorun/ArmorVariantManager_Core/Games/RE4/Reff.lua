@@ -967,6 +967,8 @@ function Reff.new(deps)
         end,
     }
 
+    local DISSOLVE_LIVE = { ["dissolve-motion"] = true, ["dissolve-scan"] = true, ["dissolve-edge"] = true, ["dissolve-fx"] = true }
+    local dissolve_unsaved   -- 拖动中改过、还没存盘的溶解预设
     function controller.action(p)
         p = type(p) == "table" and p or {}
         if p.kind == "dissolve-light" then
@@ -1100,7 +1102,16 @@ function Reff.new(deps)
         if dissolve_ops[p.kind] then
             local g = deps.global_config
             if type(g.dissolve_presets) ~= "table" then g.dissolve_presets = DissolveStyles.clean_presets({}, nil) end
-            if not dissolve_ops[p.kind](g.dissolve_presets) then error(T("reff_action_rejected")) end
+            -- live = 数字框 / 滑条拖动中:只改内存并更新试播,不存盘。松手时再发一次不带 live 的;
+            -- 那次的值可能和内存里的一样,仍要存盘
+            local live = p.live == true and DISSOLVE_LIVE[p.kind] == true
+            if not dissolve_ops[p.kind](g.dissolve_presets) and (live or dissolve_unsaved ~= p.preset) then error(T("reff_action_rejected")) end
+            if live then
+                dissolve_unsaved = p.preset
+                if Dissolve.preview then Dissolve.preview.refresh() end
+                return { live = true }
+            end
+            dissolve_unsaved = nil
             if profile.name == "RE4" then
                 Effects.update_lights(g, p.preset, p.kind == "dissolve-preset-rename" and p.name or nil)
                 if Dissolve.preview and p.preset then Dissolve.preview.stop_lights(p.preset) end

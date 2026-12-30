@@ -6,7 +6,7 @@ import Re4Num from './Re4Num.vue';
 import { computed, reactive, shallowRef, watch, ref, onBeforeUnmount, onDeactivated, onMounted } from 'vue';
 import { ElButton, ElColorPicker, ElDialog, ElInput, ElOption, ElSelect, ElSwitch } from '@reff/ui';
 import type { Re4Key, Re4Translate } from './i18n';
-import type { Re4DissolveEdge, Re4DissolveLook, Re4DissolveMotion, Re4DissolvePreset, Re4DissolveScan, Re4EffectLabel, Re4EffectProvider, Re4Perform, Re4LiveWrite, Re4Snapshot } from './types';
+import type { Re4Action, Re4DissolveEdge, Re4DissolveLook, Re4DissolveMotion, Re4DissolvePreset, Re4DissolveScan, Re4EffectLabel, Re4EffectProvider, Re4Perform, Re4LiveWrite, Re4Snapshot } from './types';
 
 // 溶解:手动切换时的过渡(全局)、溶解预设库(全局:形状 + 光边覆盖;条件状态 / 整套造型预设 / 状态组选项按名字引用)、
 // 其他 mod 注册的效果提供者。和调色页一样:上面选要编辑的预设、新建 / 改名 / 删除,下面编辑它。
@@ -46,6 +46,7 @@ const damageFields = [
 type DamageField = typeof damageFields[number][0];
 const draft = reactive<Partial<Record<DamageField, number>>>({});
 const setDamage = async (key: DamageField, value: number) => {
+  if (value === damage.value?.[key]) { delete draft[key]; return; }
   await props.perform({ kind: 'setting', id: `hit_record_${key}`, value });
   delete draft[key];
 };
@@ -112,7 +113,20 @@ const scanFields = computed(() => {
   if (scan.value?.mode === 'world') return [...angles, ['height', 'scanHeight', -10, 10], length] as const;
   return [['u0', 'scanU0', -16, 16], ['v0', 'scanV0', -16, 16], ['u1', 'scanU1', -16, 16], ['v1', 'scanV1', -16, 16]] as const;
 });
-const setScan = (change: Partial<Re4DissolveScan>) => props.perform({ kind: 'dissolve-scan', preset: editing.value, change });
+// 拖动中的修改(live)立即作用于试播,不存盘;同时最多一个在途,只发最新的。松手时等在途的发完再正式提交
+type LiveEdit = Extract<Re4Action, { kind: 'dissolve-scan' | 'dissolve-motion' | 'dissolve-fx' | 'dissolve-edge' }>;
+let pendingEdit: LiveEdit | undefined;
+let editFlight: Promise<void> | undefined;
+async function sendEdits() {
+  while (pendingEdit) { const a = pendingEdit; pendingEdit = undefined; await props.liveWrite({ ...a, live: true }); }
+}
+async function edit(a: LiveEdit, live = false) {
+  if (live) { pendingEdit = a; editFlight ??= sendEdits().finally(() => { editFlight = undefined; }); return true; }
+  pendingEdit = undefined;
+  if (editFlight) await editFlight;
+  return props.perform(a);
+}
+const setScan = (change: Partial<Re4DissolveScan>, live = false) => edit({ kind: 'dissolve-scan', preset: editing.value, change }, live);
 const directions = computed<[string, Partial<Re4DissolveScan>][]>(() => scan.value?.mode !== 'uv' ? [
   ['+Y', { yaw: 0, pitch: 90 }], ['−Y', { yaw: 0, pitch: -90 }],
   ['+X', { yaw: 90, pitch: 0 }], ['−X', { yaw: -90, pitch: 0 }],
@@ -121,6 +135,7 @@ const directions = computed<[string, Partial<Re4DissolveScan>][]>(() => scan.val
   ['+U', { u0: 0, v0: 0, u1: 1, v1: 0 }], ['−U', { u0: 1, v0: 0, u1: 0, v1: 0 }],
   ['+V', { u0: 0, v0: 0, u1: 0, v1: 1 }], ['−V', { u0: 0, v0: 1, u1: 0, v1: 0 }],
 ]);
+function dragBand(key: 'band' | 'fill', n: number) { bandDraft[key] = n; void setScan({ [key]: n }, true); }
 async function setBand(key: 'band' | 'fill', n: number) {
   try { await setScan({ [key]: n }); } finally { delete bandDraft[key]; }
 }
@@ -133,7 +148,8 @@ const LOOK: [LookField, Re4Key, number][] = [['ahead', 'lookAhead', 1], ['rim', 
   ['ahead_cells', 'lookAheadCells', 1], ['ahead_dark', 'lookAheadDark', 1], ['behind_light', 'lookBehindLight', 4], ['behind_grid', 'lookBehindGrid', 1],
   ['behind_flicker', 'lookFlicker', 1], ['groups', 'lookGroups', 1]];
 const lookDraft = reactive<Partial<Record<LookField, number>>>({});
-const setLook = (change: Partial<Re4DissolveLook>) => props.perform({ kind: 'dissolve-fx', preset: editing.value, change });
+const setLook = (change: Partial<Re4DissolveLook>, live = false) => edit({ kind: 'dissolve-fx', preset: editing.value, change }, live);
+function dragLook(key: LookField, n: number) { lookDraft[key] = n; void setLook({ [key]: n }, true); }
 async function setLookNumber(key: LookField, n: number) {
   try { await setLook({ [key]: n }); } finally { delete lookDraft[key]; }
 }
@@ -142,8 +158,8 @@ const MAIN = ['cell_size', 'color', 'intensity'];
 const edges = (main: boolean) => main ? MAIN.flatMap(k => current.value?.edge.find(e => e.key === k) ?? []) : (current.value?.edge ?? []).filter(e => !MAIN.includes(e.key));
 const advanced = ref(false);
 const setShape = (shape: unknown) => props.perform({ kind: 'dissolve-preset-shape', preset: editing.value, shape: String(shape) });
-const edge = (key: string, change: { on?: boolean; value?: number | number[] }) =>
-  props.perform({ kind: 'dissolve-edge', preset: editing.value, key, ...change });
+const edge = (key: string, change: { on?: boolean; value?: number | number[] }, live = false) =>
+  edit({ kind: 'dissolve-edge', preset: editing.value, key, ...change }, live);
 const EDGE_TEXT: Record<string, [Re4Key, Re4Key]> = {
   color: ['edgeColor', 'edgeColorHint'], width: ['edgeWidth', 'edgeWidthHint'], intensity: ['edgeIntensity', 'edgeIntensityHint'],
   border: ['edgeBorder', 'edgeBorderHint'], noise_weight: ['edgeNoiseWeight', 'edgeNoiseWeightHint'],
@@ -234,7 +250,7 @@ const fields = computed(() => ([
   ['stagger', 'disLag', 0, 2], ['low', 'disLow', 0, motion.value?.high ?? 100],
   ['high', 'disHigh', motion.value?.low ?? 0, 100], ['pulse', 'disPulse', 0, 100],
 ] as const).filter(([k]) => k === 'hold' ? motion.value?.mode === 'action' : k !== 'fall' || motion.value?.mode !== 'repeat_up'));
-const setMotion = (change: Partial<Re4DissolveMotion>) => props.perform({ kind: 'dissolve-motion', preset: editing.value, change });
+const setMotion = (change: Partial<Re4DissolveMotion>, live = false) => edit({ kind: 'dissolve-motion', preset: editing.value, change }, live);
 const tints = ['#ff528f', '#ff9ec2', '#ff1405', '#ff1ca6', '#9e2eff', '#2e73ff', '#1ae0f2', '#ffb833', '#ffffff'];
 function tint(color: string) {
   void props.perform({ kind: 'dissolve-edge', preset: editing.value, key: 'color', on: true, value: parseColor(color)! });
@@ -303,7 +319,7 @@ onBeforeUnmount(() => {
             :value="draft[field] ?? damage[field]" @input="draft[field] = Number(($event.target as HTMLInputElement).value)"
             @change="setDamage(field, Number(($event.target as HTMLInputElement).value))" />
           <Re4Num :value="draft[field] ?? damage[field]" :aria-label="t(label)" :min="lo" :max="hi" :disabled="busy"
-            @change="v => v !== undefined && setDamage(field, v)" /> ×
+            @preview="v => { draft[field] = v; }" @change="v => v !== undefined && setDamage(field, v)" /> ×
           <ElButton size="small" :disabled="busy || damage[field] === 1" @click="setDamage(field, 1)">{{ t('hitReset') }}</ElButton>
           <ElButton v-if="field === 'recovery'" size="small" :disabled="busy"
             :type="damage.recovery === 0 ? 'primary' : undefined" @click="setDamage('recovery', 0)">{{ t('hitKeep') }}</ElButton>
@@ -419,7 +435,7 @@ onBeforeUnmount(() => {
               </div>
               <div class="re4-row">
                 <label v-for="[field, key, lo, hi] in scanFields" :key="field">{{ t(key) }}
-                  <Re4Num :value="scan[field]" :min="lo" :max="hi" :disabled="busy" :aria-label="t(key)" @change="v => v !== undefined && setScan({ [field]: v })" />
+                  <Re4Num :value="scan[field]" :min="lo" :max="hi" :disabled="busy" :aria-label="t(key)" @preview="v => setScan({ [field]: v }, true)" @change="v => v !== undefined && setScan({ [field]: v })" />
                 </label>
               </div>
             </template>
@@ -441,7 +457,7 @@ onBeforeUnmount(() => {
             <button v-for="c in tints" :key="c" class="dis-tint" type="button" :style="{ background: c }" :aria-label="t('disTint') + ' ' + c" :title="c" :disabled="busy" @click="tint(c)" />
           </template>
           <Re4Num v-else :value="typeof e.value === 'number' ? e.value : undefined" :min="e.min" :max="e.max" :disabled="busy || !e.on"
-            :aria-label="label(e)" @change="v => v !== undefined && edge(e.key, { value: v })" />
+            :aria-label="label(e)" @preview="v => edge(e.key, { value: v }, true)" @change="v => v !== undefined && edge(e.key, { value: v })" />
           <span v-if="!e.on" class="re4-muted re4-small">{{ t('scanOriginal') }}</span>
         </div>
       </div>
@@ -449,8 +465,8 @@ onBeforeUnmount(() => {
         <label for="look-behind">{{ t('lookBehind') }}</label>
         <div class="re4-row scan-band">
           <input id="look-behind" type="range" min="0" max="1" step="0.01" :disabled="busy" :value="lookDraft.behind ?? look.behind"
-            @input="lookDraft.behind = ($event.target as HTMLInputElement).valueAsNumber" @change="setLookNumber('behind', ($event.target as HTMLInputElement).valueAsNumber)" />
-          <Re4Num :value="lookDraft.behind ?? look.behind" :min="0" :max="1" :aria-label="t('lookBehind')" :disabled="busy" @change="v => v !== undefined && setLookNumber('behind', v)" />
+            @input="dragLook('behind', ($event.target as HTMLInputElement).valueAsNumber)" @change="setLookNumber('behind', ($event.target as HTMLInputElement).valueAsNumber)" />
+          <Re4Num :value="lookDraft.behind ?? look.behind" :min="0" :max="1" :aria-label="t('lookBehind')" :disabled="busy" @preview="v => dragLook('behind', v)" @change="v => v !== undefined && setLookNumber('behind', v)" />
         </div>
       </div>
 
@@ -475,9 +491,9 @@ onBeforeUnmount(() => {
             <div v-for="[key, name, hi] in LOOK" :key="key" class="re4-row scan-band">
               <label :for="'look-' + key">{{ t(name) }}</label>
               <input :id="'look-' + key" type="range" min="0" :max="hi" step="0.01" :disabled="busy" :value="lookDraft[key] ?? look[key]"
-                @input="lookDraft[key] = ($event.target as HTMLInputElement).valueAsNumber"
+                @input="dragLook(key, ($event.target as HTMLInputElement).valueAsNumber)"
                 @change="setLookNumber(key, ($event.target as HTMLInputElement).valueAsNumber)" />
-              <Re4Num :value="lookDraft[key] ?? look[key]" :min="0" :max="hi" :aria-label="t(name)" :disabled="busy" @change="v => v !== undefined && setLookNumber(key, v)" />
+              <Re4Num :value="lookDraft[key] ?? look[key]" :min="0" :max="hi" :aria-label="t(name)" :disabled="busy" @preview="v => dragLook(key, v)" @change="v => v !== undefined && setLookNumber(key, v)" />
             </div>
           </template>
         </div>
@@ -493,7 +509,7 @@ onBeforeUnmount(() => {
             <ElSwitch :model-value="e.on" :disabled="busy" size="small" :aria-label="label(e)" @change="v => edge(e.key, { on: v === true })" />
             <span :class="{ 're4-muted': !e.on }">{{ label(e) }}</span>
             <Re4Num :value="typeof e.value === 'number' ? e.value : undefined" :min="e.min" :max="e.max" :disabled="busy || !e.on"
-              :aria-label="label(e)" @change="v => v !== undefined && edge(e.key, { value: v })" />
+              :aria-label="label(e)" @preview="v => edge(e.key, { value: v }, true)" @change="v => v !== undefined && edge(e.key, { value: v })" />
             <span class="re4-muted re4-small">{{ hint(e) }}</span>
           </div>
         </div>
@@ -508,10 +524,10 @@ onBeforeUnmount(() => {
             <div v-if="field === 'band' || scan.show === 'light'" class="re4-row scan-band">
               <label :for="'dis-' + field">{{ t(key) }}</label>
               <input :id="'dis-' + field" type="range" min="0" max="1" step="0.01" :value="bandDraft[field] ?? scan[field]"
-                :disabled="busy || (field === 'fill' && !scan.band)" @input="bandDraft[field] = ($event.target as HTMLInputElement).valueAsNumber"
+                :disabled="busy || (field === 'fill' && !scan.band)" @input="dragBand(field, ($event.target as HTMLInputElement).valueAsNumber)"
                 @change="setBand(field, ($event.target as HTMLInputElement).valueAsNumber)" />
               <Re4Num :value="bandDraft[field] ?? scan[field]" :min="0" :max="1" :aria-label="t(key)"
-                :disabled="busy || (field === 'fill' && !scan.band)" @change="v => v !== undefined && setBand(field, v)" />
+                :disabled="busy || (field === 'fill' && !scan.band)" @preview="v => dragBand(field, v)" @change="v => v !== undefined && setBand(field, v)" />
             </div>
           </template>
           <p class="re4-lead">{{ t(scan.show === 'light' ? 'scanLightHint' : 'scanBandHint') }}</p>
@@ -542,7 +558,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="re4-row">
             <label v-for="[k, name, min, max] in fields" :key="k">{{ t(name) }}
-              <Re4Num :value="motion[k]" :min="min" :max="max" :disabled="busy" :aria-label="t(name)" @change="v => v !== undefined && setMotion({ [k]: v })" />
+              <Re4Num :value="motion[k]" :min="min" :max="max" :disabled="busy" :aria-label="t(name)" @preview="v => setMotion({ [k]: v }, true)" @change="v => v !== undefined && setMotion({ [k]: v })" />
             </label>
           </div>
           <p class="re4-lead">{{ t('disMotionHint') }}</p>

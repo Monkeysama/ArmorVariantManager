@@ -597,7 +597,9 @@ function Page.draw(ctx, x, y, w)
                 write({ { param = e.param, component = e.component, value = v } }, not released)
                 if released then st.local_vals[lk] = nil end
             end
-            W.num_box(st.drafts, "pn:" .. lk, cx + ctl_w - 72, ey + 1, 68, cur, { min = e.hard_min, max = e.hard_max }, function(n)
+            W.num_box(st.drafts, "pn:" .. lk, cx + ctl_w - 72, ey + 1, 68, cur, { min = e.hard_min, max = e.hard_max, step = step,
+                preview = function(n) st.local_vals[lk] = n; write({ { param = e.param, component = e.component, value = n } }, true) end }, function(n)
+                st.local_vals[lk] = nil
                 write({ { param = e.param, component = e.component, value = n } })
             end)
         elseif e.kind == "enum" then
@@ -618,7 +620,8 @@ function Page.draw(ctx, x, y, w)
             for i = 1, 4 do
                 local nm = names[i] or COMP[i]:upper()
                 bx = bx + D.text_mid(nm, bx, ey, ROW, C.muted, W.small()) + 4
-                W.num_box(st.drafts, "pv:" .. lk .. i, bx, ey + 1, 58, type(cur) == "table" and cur[i] or nil, {}, function(n)
+                W.num_box(st.drafts, "pv:" .. lk .. i, bx, ey + 1, 58, type(cur) == "table" and cur[i] or nil, { step = 0.01,
+                    preview = function(n) write({ { param = e.param, component = COMP[i], value = n } }, true) end }, function(n)
                     write({ { param = e.param, component = COMP[i], value = n } })
                 end)
                 bx = bx + 66

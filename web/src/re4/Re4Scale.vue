@@ -84,47 +84,28 @@ async function send() {
 function vector(axis: Axis, v: number) {
   return uniform.value ? { x: v, y: v, z: v } : { ...shown.value, [axis]: v };
 }
-// 横拖相对于按下时的值。只捕获数字框左侧的空白区域，保留框内的原生文本选择。
-let drag: { id: number; x: number; start: number; axis: Axis } | undefined;
-function startDrag(axis: Axis, e: PointerEvent) {
-  if (drag || e.button !== 0 || !e.isPrimary || locked.value || props.disabled) return;
-  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
-  if (locked.value) return;
-  e.preventDefault();
-  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-  drag = { id: e.pointerId, x: e.clientX, start: shown.value[axis], axis };
-  window.addEventListener('blur', cancelDrag);
-}
-function moveDrag(e: PointerEvent) {
-  if (!drag || drag.id !== e.pointerId) return;
-  const dx = e.clientX - drag.x;
-  if (!draft.value && Math.abs(dx) < 3) return;
-  const v = drag.start + dx * (offset.value ? 0.05 : 0.005);
-  const n = Math.max(min.value, Math.min(max.value, Math.round(v * 1000) / 1000));
-  if (shown.value[drag.axis] === n) return;
-  draft.value = vector(drag.axis, n);
+// 数字框拖动中:只预览,松手保存。退回按下时的值就只撤掉预览
+function previewAxis(axis: Axis, v: number) {
+  draft.value = vector(axis, v);
   queue(action(draft.value));
 }
-function endDrag(e: PointerEvent) {
-  if (!drag || drag.id !== e.pointerId) return;
-  moveDrag(e);
-  if (!draft.value || draft.value[drag.axis] === drag.start) return cancelDrag();
-  drag = undefined;
-  window.removeEventListener('blur', cancelDrag);
-  void save(draft.value);
+function saveAxis(axis: Axis, v: number) {
+  if (draft.value && v === saved.value[axis]) return cancelDrag();
+  void save(vector(axis, v));
 }
 function cancelDrag() {
-  if (!drag) return;
-  drag = undefined;
-  window.removeEventListener('blur', cancelDrag);
-  if (draft.value) {
-    draft.value = undefined;
-    queue({ kind: 'scale-set', character: props.character, cancel: true, live: true });
-  }
+  if (!draft.value && !cameraDraft.value) return;
+  draft.value = undefined;
+  cameraDraft.value = undefined;
+  queue({ kind: 'scale-set', character: props.character, cancel: true, live: true });
 }
 watch(() => props.disabled || !props.scale.open || !present.value, stop => { if (stop) cancelDrag(); });
-function previewCamera(field: Re4CameraAxis, e: Event) {
-  cameraDraft.value = { field, value: (e.target as HTMLInputElement).valueAsNumber };
+function saveAngle(field: Re4CameraAxis, v: number) {
+  if (cameraDraft.value && v === props.scale.camera?.[field]) return cancelDrag();
+  void saveCamera({ field, value: v });
+}
+function previewCamera(field: Re4CameraAxis, value: number) {
+  cameraDraft.value = { field, value };
   queue(cameraAction(cameraDraft.value));
 }
 function queue(a: Edit) {
@@ -190,14 +171,10 @@ function resetAll() {
           <p v-if="!present" class="re4-muted">{{ t('notOnModel') }}</p>
           <template v-if="present">
             <div v-for="axis in (uniform ? axes.slice(0, 1) : axes)" :key="channel + axis" class="drag-row">
-              <div class="drag-zone" :aria-disabled="locked" :title="t('scaleDrag')"
-                @pointerdown="startDrag(axis, $event)" @pointermove="moveDrag" @pointerup="endDrag"
-                @pointercancel="cancelDrag" @lostpointercapture="cancelDrag">
-                {{ uniform ? 'XYZ' : axis.toUpperCase() }}
-              </div>
+              <span class="re4-muted">{{ uniform ? 'XYZ' : axis.toUpperCase() }}</span>
               <Re4Num :aria-label="name + ' ' + (offset ? 'cm ' : '') + axis.toUpperCase()"
-                :value="shown[axis]" :min="min" :max="max" :disabled="locked"
-                @change="v => v !== undefined && save(vector(axis, v))" />
+                :value="shown[axis]" :min="min" :max="max" :step="offset ? 0.05 : 0.005" :disabled="locked"
+                @preview="v => previewAxis(axis, v)" @change="v => v !== undefined && saveAxis(axis, v)" />
             </div>
             <p class="re4-small re4-muted">{{ t('scaleDrag') }}</p>
           </template>
@@ -230,11 +207,11 @@ function resetAll() {
             <input type="range" :aria-label="t(label)" :min="scale.cameraRanges[field].min" :max="scale.cameraRanges[field].max"
               :step="scale.cameraRanges[field].step" :disabled="locked"
               :value="cameraDraft?.field === field ? cameraDraft.value : scale.camera[field]"
-              @input="previewCamera(field, $event)"
+              @input="previewCamera(field, ($event.target as HTMLInputElement).valueAsNumber)"
               @change="saveCamera({ field, value: ($event.target as HTMLInputElement).valueAsNumber })">
             <Re4Num :aria-label="t(label)" :value="cameraDraft?.field === field ? cameraDraft.value : scale.camera[field]"
               :min="scale.cameraRanges[field].min" :max="scale.cameraRanges[field].max" :disabled="locked"
-              @change="v => v !== undefined && saveCamera({ field, value: v })" />
+              @preview="v => previewCamera(field, v)" @change="v => v !== undefined && saveAngle(field, v)" />
           </div>
           <div class="camera-foot">
             <span class="re4-small re4-muted">{{ t('scaleCameraHint') }}</span>
@@ -259,12 +236,9 @@ function resetAll() {
 strong { overflow-wrap: anywhere; }
 .modes { margin: 9px 0; }
 .modes button[aria-pressed=true] { color: var(--avm-accent); background: var(--re4-soft); border-color: var(--avm-accent); }
-.drag-row { display: flex; align-items: center; }
-.drag-zone { flex: 1; display: flex; align-items: center; justify-content: space-between; min-height: 30px; padding: 0 8px;
-  color: var(--avm-muted); border-radius: 4px; cursor: ew-resize; touch-action: none; user-select: none; }
-.drag-zone[aria-disabled=true] { cursor: default; }
-.drag-zone[aria-disabled=false]:is(:hover, :active) { background: var(--re4-soft); color: var(--avm-accent); }
-.drag-zone[aria-disabled=false]:is(:hover, :active)::after { content: '↔'; }
+.drag-row { display: flex; align-items: center; gap: 10px; margin: 5px 0; }
+.drag-row span { width: 2.5em; }
+.drag-row .re4-num { width: 7em; }
 .options { flex-wrap: wrap; margin: 10px 0; }
 .axis { font-variant-numeric: tabular-nums; margin: 6px 0; }
 .axis span { width: 2em; }

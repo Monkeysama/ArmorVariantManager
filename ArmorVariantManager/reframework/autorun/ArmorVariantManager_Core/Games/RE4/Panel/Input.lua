@@ -24,6 +24,7 @@ local I = {
     mx = -1, my = -1,          -- 这次绘制的鼠标位置(逻辑坐标)
     down = false, clicked = false, released = false,
     wheel = 0,                 -- 这次绘制的滚轮格数(+ = 向前)
+    tick = 0,                  -- 绘制次数(拖动时用来认出控件中途消失过)
     active = nil,              -- 正按住鼠标的控件 id(滑条拖动、窗口拖动)
     in_overlay = false,        -- 浮层正在画自己
     enabled = false,           -- 面板开着(虚拟光标和采样只在这时工作)
@@ -183,6 +184,7 @@ end
 
 -- 每次绘制开始
 function I.begin_frame()
+    I.tick = I.tick + 1
     local x, y = I.raw_mouse()
     I.clicked, I.released = false, false
     local ev = queue[q_head]
@@ -246,6 +248,8 @@ local function key_down(vk)
     local ok, down = pcall(function() return reframework:is_key_down(vk) end)
     return ok and down == true
 end
+
+function I.modifier(name) return key_down(MOD[name]) end
 
 local key_was = {}
 -- 这一帧刚按下 name(mod 给了的话要同时按着那个修饰键)。每帧都要调用,才能认出"刚按下"
