@@ -410,6 +410,22 @@ do
     skin.EF3_Body, skin.EF3_Response, skin.EF3_Auto_KeyDir = F, F, F4
     assert(Palette.match(profiles, skin).id == "re4_endfield3_skin")
     assert(not mapped.re4_endfield3_skinforward.BaseColor and mapped.re4_endfield3_skinforward.EF3_AdjustBlend == "xyzw")
+    local forward = { EF3_Body=F, EF_SDFStrength=F, EF3_ProbeControl=F4, EF3_Adjustment=F4, EF3_NativeMode=F }
+    local skin_forward = Palette.match(profiles, forward)
+    assert(skin_forward.id == "re4_endfield3_skinforward")
+    assert(mapped[skin_forward.id].EF3_NativeMode == "x" and stepped.EF3_NativeMode)
+    for _, name in ipairs(skin_forward.ignore) do assert(name ~= "EF3_NativeMode") end
+    for _, group in ipairs(skin_forward.groups) do
+        for _, e in ipairs(group.params) do
+            if e.param == "EF3_NativeMode" then
+                assert(group.id == "local" and e.kind == "enum" and #e.options == 4)
+                assert(Palette.entry_usable(e, forward) and not Palette.entry_usable(e, {}))
+                for i, option in ipairs(e.options) do
+                    assert(option.value == i - 1 and option.label.zh and option.label.en)
+                end
+            end
+        end
+    end
     local g = by_id.re4_endfield3_sheerforward.groups
     local old = g[1].note
     local annotated = Palette.bound_groups(g, { BaseDielectricMap = "custom/silk" })

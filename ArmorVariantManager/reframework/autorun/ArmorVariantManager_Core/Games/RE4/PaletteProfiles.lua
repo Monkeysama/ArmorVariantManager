@@ -20727,8 +20727,25 @@ return {
 					section = "lighting",
 					label = { zh = "局部光", en = "Local lights" },
 					tier = "more",
-					note = { zh = "响应项的作用随已有的局部光模式变化。", en = "The response depends on the current local light mode." },
-					params = { "EF3_LocalParams", "EF3_LocalScale" },
+					note = {
+						zh = "模式 1、3 按每盏局部灯重算受光，脸部使用 SDF。下方的局部光响应和高光倍率仅用于模式 0、2。",
+						en = "Modes 1 and 3 shade each local light separately, using the SDF on faces. Local response and specular gain only apply in modes 0 and 2.",
+					},
+					params = {
+						{
+							param = "EF3_NativeMode",
+							kind = "enum",
+							label = { zh = "局部光模式", en = "Local light mode" },
+							options = {
+								{ value = 0, label = { zh = "0 · 默认补光", en = "0 · Default fill" } },
+								{ value = 1, label = { zh = "1 · 逐灯 SDF", en = "1 · Per-light SDF" } },
+								{ value = 2, label = { zh = "2 · 补光 + 场景遮挡", en = "2 · Fill + occlusion" } },
+								{ value = 3, label = { zh = "3 · 逐灯 SDF + 阴影调制", en = "3 · Per-light SDF + shadow modulation" } },
+							},
+						},
+						"EF3_LocalParams",
+						"EF3_LocalScale",
+					},
 				},
 				{
 					id = "filter",
@@ -20838,7 +20855,7 @@ return {
 			},
 			ignore = {
 				"EF_DebugView", "EF3_Body", "EF3_MapFormat", "EF3_SourceLight", "EF3_HeadBindR", "EF3_HeadBindF",
-				"EF3_Origin", "EF3_HeadID", "EF3_NativeMode", "EF3_HeadBindP",
+				"EF3_Origin", "EF3_HeadID", "EF3_HeadBindP",
 			},
 		},
 		{
