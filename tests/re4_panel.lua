@@ -378,11 +378,11 @@ for _, page in ipairs(PAGES) do
 end
 assert(total > 150, "clicked across the pages: " .. total)
 
-do      -- 页尾的下拉框:选项与别处重叠,点遍时不一定轮到,直接选第二项
+do      -- 溶解页的下拉框:选项与别处重叠,点遍时不一定轮到,直接选第二项
     local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
     local select = W.select
     W.select = function(id, ...)
-        if id:find("^dis_other_") then return true, 2 end
+        if id:find("^dis_other_") or id == "dis_default" then return true, 2 end
         return select(id, ...)
     end
     p._ctx.goto_page("dissolve")

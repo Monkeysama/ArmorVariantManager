@@ -1,4 +1,4 @@
--- 溶解页(对应 web/src/re4/Re4Dissolve.vue):选预设与试播、调整选中的预设(不常用的收在高级参数里)、什么时候用、其他 mod 的效果。
+-- 溶解页(对应 web/src/re4/Re4Dissolve.vue):使用时机、选预设与试播、调整选中的预设(不常用的收在高级参数里)、其他 mod 的效果。
 -- 试播只影响当前角色。颜色在这里用 R / G / B 三个数值框(不做取色器)。
 -- 条件状态 / 整套造型 / 状态组里引用溶解预设只在 REFF 页面里做(同调色方案,独立面板不做引用)。
 local T = require("ArmorVariantManager_Core.Games.RE4.Panel.Theme")
@@ -718,6 +718,63 @@ function Page.draw(ctx, x, y, w)
     local lib = type(s.dissolvePresets) == "table" and s.dissolvePresets or nil
     local list = lib and type(lib.list) == "table" and lib.list or {}
     local refs = preset_refs(snap)
+
+    -- 使用时机
+    W.h2(t("dissolveTransition"), x, cy)
+    cy = cy + 28
+    if lib then
+        local ex = label_row(t("dissolveDefault"))
+        local vals, labels, di = { "random" }, { t("dissolveDefaultRandom") }, 1
+        for _, p in ipairs(list) do
+            vals[#vals + 1] = p.name; labels[#labels + 1] = p.name
+            if p.name == lib.default then di = #vals end
+        end
+        if lib.default ~= "random" and di == 1 then di = nil end
+        local ch, i = W.select("dis_default", ex, cy + 2, 180, 24, labels, di)
+        if ch and vals[i] then ctx.act({ kind = "dissolve-default", preset = vals[i] }) end
+        hint_after(ex + 192, t("dissolveDefaultHint"))
+    end
+    local changed, v, tw = W.toggle(t("uiDissolve"), x, cy, s.uiDissolveEnabled ~= false)
+    if changed then ctx.act({ kind = "setting", id = "ui_dissolve_enabled", value = v }) end
+    local lx = x + tw + 16
+    lx = lx + D.text_mid(t("uiDissolveTime"), lx, cy, 28, C.muted, W.small()) + 8
+    W.num_box(st.drafts, "dis_time", lx, cy + 2, 70, s.uiDissolveTime, { min = 0, max = 30 }, function(n)
+        ctx.act({ kind = "setting", id = "ui_dissolve_time", value = n })
+    end)
+    D.text_mid(t("seconds"), lx + 78, cy, 28, C.muted, W.small())
+    cy = cy + 36
+    if snap.game == "RE4" and lib then
+        local rx, vals, labels, ri = label_row(t("recolorLabel")), { "" }, { t("recolorFade") }, 1
+        for _, p in ipairs(list) do
+            if p.fx and p.fx.on then
+                vals[#vals + 1] = p.name; labels[#labels + 1] = p.name
+                if p.name == lib.recolor then ri = #vals end
+            end
+        end
+        local ch, i = W.select("dis_recolor", rx, cy + 2, 180, 24, labels, ri)
+        if ch and vals[i] then ctx.act({ kind = "dissolve-recolor", preset = vals[i] }) end
+        if ri > 1 then
+            local hit, on = W.toggle(t("recolorTint"), rx + 196, cy, lib.recolorTint ~= false)
+            if hit then ctx.act({ kind = "dissolve-recolor-tint", on = on }) end
+        end
+        cy = cy + 32
+        cy = cy + W.note(t("recolorHint"), x, cy, w) + 8
+    end
+    if lib and snap.configVersion == 3 then
+        local rows = {}
+        for _, r in ipairs(refs) do rows[#rows + 1] = r[1] .. " → " .. r[2] end
+        local rx = label_row(t("disRefs"))
+        hint_after(rx, #rows > 0 and table.concat(rows, "    ") or t("disRefsNone"))
+    end
+    local light = (s.effects or {}).light
+    if light and light ~= "" and snap.character and snap.character ~= "" then
+        local f = W.flow(x, cy, w, 8, 26)
+        f:text(t("scanActive", light), C.text)
+        if f:button(t("scanStop")) then Page.leave(ctx, st); ctx.act({ kind = "dissolve-light", preset = "" }) end
+        cy = cy + f:height() + 8
+    end
+    cy = material_range(ctx, st, page, x, cy + 4, w) + 4
+
     if lib then
         -- 正在编辑哪个:没选过 / 被删了 → 切换时用的那个,它是随机或空就第一个
         local current
@@ -808,62 +865,6 @@ function Page.draw(ctx, x, y, w)
             cy = cy + 8
         end
     end
-
-    -- 什么时候用
-    W.h2(t("dissolveTransition"), x, cy)
-    cy = cy + 28
-    if lib then
-        local ex = label_row(t("dissolveDefault"))
-        local vals, labels, di = { "random" }, { t("dissolveDefaultRandom") }, 1
-        for _, p in ipairs(list) do
-            vals[#vals + 1] = p.name; labels[#labels + 1] = p.name
-            if p.name == lib.default then di = #vals end
-        end
-        if lib.default ~= "random" and di == 1 then di = nil end
-        local ch, i = W.select("dis_default", ex, cy + 2, 180, 24, labels, di)
-        if ch and vals[i] then ctx.act({ kind = "dissolve-default", preset = vals[i] }) end
-        hint_after(ex + 192, t("dissolveDefaultHint"))
-    end
-    local changed, v, tw = W.toggle(t("uiDissolve"), x, cy, s.uiDissolveEnabled ~= false)
-    if changed then ctx.act({ kind = "setting", id = "ui_dissolve_enabled", value = v }) end
-    local lx = x + tw + 16
-    lx = lx + D.text_mid(t("uiDissolveTime"), lx, cy, 28, C.muted, W.small()) + 8
-    W.num_box(st.drafts, "dis_time", lx, cy + 2, 70, s.uiDissolveTime, { min = 0, max = 30 }, function(n)
-        ctx.act({ kind = "setting", id = "ui_dissolve_time", value = n })
-    end)
-    D.text_mid(t("seconds"), lx + 78, cy, 28, C.muted, W.small())
-    cy = cy + 36
-    if snap.game == "RE4" and lib then
-        local rx, vals, labels, ri = label_row(t("recolorLabel")), { "" }, { t("recolorFade") }, 1
-        for _, p in ipairs(list) do
-            if p.fx and p.fx.on then
-                vals[#vals + 1] = p.name; labels[#labels + 1] = p.name
-                if p.name == lib.recolor then ri = #vals end
-            end
-        end
-        local ch, i = W.select("dis_recolor", rx, cy + 2, 180, 24, labels, ri)
-        if ch and vals[i] then ctx.act({ kind = "dissolve-recolor", preset = vals[i] }) end
-        if ri > 1 then
-            local hit, on = W.toggle(t("recolorTint"), rx + 196, cy, lib.recolorTint ~= false)
-            if hit then ctx.act({ kind = "dissolve-recolor-tint", on = on }) end
-        end
-        cy = cy + 32
-        cy = cy + W.note(t("recolorHint"), x, cy, w) + 8
-    end
-    if lib and snap.configVersion == 3 then
-        local rows = {}
-        for _, r in ipairs(refs) do rows[#rows + 1] = r[1] .. " → " .. r[2] end
-        local rx = label_row(t("disRefs"))
-        hint_after(rx, #rows > 0 and table.concat(rows, "    ") or t("disRefsNone"))
-    end
-    local light = (s.effects or {}).light
-    if light and light ~= "" and snap.character and snap.character ~= "" then
-        local f = W.flow(x, cy, w, 8, 26)
-        f:text(t("scanActive", light), C.text)
-        if f:button(t("scanStop")) then Page.leave(ctx, st); ctx.act({ kind = "dissolve-light", preset = "" }) end
-        cy = cy + f:height() + 8
-    end
-    cy = material_range(ctx, st, page, x, cy + 4, w)
 
     -- 其他 mod 的效果
     local others = {}

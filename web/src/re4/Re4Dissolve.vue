@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import Re4DamagePresets from './Re4DamagePresets.vue';
 import Re4DamageOverrides from './Re4DamageOverrides.vue';
+import Re4DissolveThumb from './Re4DissolveThumb.vue';
 import Re4EffectRange from './Re4EffectRange.vue';
 import Re4Num from './Re4Num.vue';
 import { computed, reactive, shallowRef, watch, ref, onBeforeUnmount, onDeactivated, onMounted } from 'vue';
@@ -172,11 +173,8 @@ const hint = (e: Re4DissolveEdge) => EDGE_TEXT[e.key] ? props.t(EDGE_TEXT[e.key]
 // 和调色页同一个习惯:拖动(active-change)就生效,点取色器外面关掉也保留;停手 250ms 再提交,确定(change)立即提交
 const to255 = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
 const hex = (v: unknown) => Array.isArray(v) && v.length >= 3 ? '#' + v.slice(0, 3).map(x => to255(Number(x)).toString(16).padStart(2, '0')).join('') : '#ffffff';
-// 预设卡片：颜色与用在哪里
-const swatch = (p: Re4DissolvePreset): string[] => {
-  const e = p.edge.find(x => x.key === 'color'), main = e?.on ? hex(e.value) : 'var(--el-border-color)';
-  return [main, p.fx?.on ? hex(p.fx.color2) : main];
-};
+// 预设卡片：指着的那张播放样例，以及用在哪里
+const hovered = shallowRef('');
 const refs = computed<[string, string][]>(() => {
   const { base, groups, states } = props.snapshot, out: [string, string][] = [];
   const add = (where: string, name?: string) => { if (name) out.push([where, name]); };
@@ -341,11 +339,68 @@ onBeforeUnmount(() => {
     </section>
 
     <template v-else>
+    <section class="re4-panel re4-panel-body dis">
+      <div class="re4-panel-title">{{ t('dissolveTransition') }}</div>
+      <div v-if="lib" class="field">
+        <span>{{ t('dissolveDefault') }}</span>
+        <div class="re4-row">
+          <ElSelect :model-value="lib.default" :empty-values="[null, undefined]" :disabled="busy" size="small" style="width: 14em"
+            :aria-label="t('dissolveDefault')" @change="v => perform({ kind: 'dissolve-default', preset: String(v) })">
+            <ElOption value="random" :label="t('dissolveDefaultRandom')" />
+            <ElOption v-for="p in presets" :key="p.name" :value="p.name" :label="p.name" />
+          </ElSelect>
+          <span class="re4-muted re4-small">{{ t('dissolveDefaultHint') }}</span>
+        </div>
+      </div>
+      <div class="field">
+        <span>{{ t('uiDissolve') }}</span>
+        <div class="re4-row">
+          <ElSwitch :model-value="snapshot.settings.uiDissolveEnabled" :disabled="busy" size="small" :aria-label="t('uiDissolve')" @change="v => setting('ui_dissolve_enabled', v === true)" />
+          <span class="re4-muted re4-small">{{ t('uiDissolveTime') }}</span>
+          <Re4Num :value="snapshot.settings.uiDissolveTime" :min="0" :max="30" :disabled="busy" :aria-label="t('uiDissolveTime')"
+            @change="v => v !== undefined && setting('ui_dissolve_time', v)" />
+          <span class="re4-muted re4-small">{{ t('seconds') }}</span>
+        </div>
+      </div>
+      <div v-if="re4 && lib" class="field">
+        <span>{{ t('recolorLabel') }}</span>
+        <div class="sub">
+          <div class="re4-row">
+            <ElSelect :model-value="lib.recolor ?? ''" :empty-values="[null, undefined]" :disabled="busy" size="small" style="width: 14em"
+              :aria-label="t('recolorLabel')" @change="v => perform({ kind: 'dissolve-recolor', preset: String(v) })">
+              <ElOption value="" :label="t('recolorFade')" />
+              <ElOption v-for="p in lookPresets" :key="p.name" :value="p.name" :label="p.name" />
+            </ElSelect>
+            <ElSwitch v-if="lib.recolor" :model-value="lib.recolorTint !== false" :disabled="busy" size="small" :active-text="t('recolorTint')"
+              @change="v => perform({ kind: 'dissolve-recolor-tint', on: v === true })" />
+          </div>
+          <p class="re4-lead">{{ t('recolorHint') }}</p>
+        </div>
+      </div>
+      <div v-if="lib && snapshot.configVersion === 3" class="field">
+        <span>{{ t('disRefs') }}</span>
+        <div class="re4-row">
+          <span v-for="[where, name] in refs" :key="where">{{ where }} → {{ name }}</span>
+          <span v-if="!refs.length" class="re4-muted re4-small">{{ t('disRefsNone') }}</span>
+        </div>
+      </div>
+      <div v-if="effects?.light" class="field">
+        <span>{{ t('disLight') }}</span>
+        <div class="re4-row"><span>{{ effects.light }}</span>
+          <ElButton size="small" :disabled="busy" @click="setLight('')">{{ t('scanStop') }}</ElButton></div>
+      </div>
+      <div v-if="hasRange" class="field">
+        <span>{{ t('disPickTitle') }}</span>
+        <Re4EffectRange :snapshot="snapshot" page="dissolve" :choices="choices" :visible="visible" :busy="busy" :perform="perform" :t="t" />
+      </div>
+    </section>
+
     <section v-if="lib" class="re4-panel re4-panel-body dis">
       <div class="re4-panel-title">{{ t('dissolvePresets') }}</div>
       <div class="tiles" role="group" :aria-label="t('dissolvePresets')">
-        <button v-for="p in presets" :key="p.name" type="button" class="tile" :aria-pressed="p.name === editing" @click="editing = p.name">
-          <span class="swatch" aria-hidden="true"><i :style="{ background: swatch(p)[0] }" /><i :style="{ background: swatch(p)[1] }" /></span>
+        <button v-for="p in presets" :key="p.name" type="button" class="tile" :aria-pressed="p.name === editing" @click="editing = p.name"
+          @pointerenter="hovered = p.name" @pointerleave="hovered = ''" @focus="hovered = p.name" @blur="hovered = ''">
+          <Re4DissolveThumb :preset="p" :active="hovered === p.name" />
           <b>{{ p.name }}</b><small>{{ usage(p.name) }}</small>
         </button>
         <button type="button" class="tile new" :disabled="busy" @click="openNew">+ {{ t('dissolvePresetNew') }}</button>
@@ -567,61 +622,6 @@ onBeforeUnmount(() => {
       </template>
     </section>
 
-    <section class="re4-panel re4-panel-body dis">
-      <div class="re4-panel-title">{{ t('dissolveTransition') }}</div>
-      <div v-if="lib" class="field">
-        <span>{{ t('dissolveDefault') }}</span>
-        <div class="re4-row">
-          <ElSelect :model-value="lib.default" :empty-values="[null, undefined]" :disabled="busy" size="small" style="width: 14em"
-            :aria-label="t('dissolveDefault')" @change="v => perform({ kind: 'dissolve-default', preset: String(v) })">
-            <ElOption value="random" :label="t('dissolveDefaultRandom')" />
-            <ElOption v-for="p in presets" :key="p.name" :value="p.name" :label="p.name" />
-          </ElSelect>
-          <span class="re4-muted re4-small">{{ t('dissolveDefaultHint') }}</span>
-        </div>
-      </div>
-      <div class="field">
-        <span>{{ t('uiDissolve') }}</span>
-        <div class="re4-row">
-          <ElSwitch :model-value="snapshot.settings.uiDissolveEnabled" :disabled="busy" size="small" :aria-label="t('uiDissolve')" @change="v => setting('ui_dissolve_enabled', v === true)" />
-          <span class="re4-muted re4-small">{{ t('uiDissolveTime') }}</span>
-          <Re4Num :value="snapshot.settings.uiDissolveTime" :min="0" :max="30" :disabled="busy" :aria-label="t('uiDissolveTime')"
-            @change="v => v !== undefined && setting('ui_dissolve_time', v)" />
-          <span class="re4-muted re4-small">{{ t('seconds') }}</span>
-        </div>
-      </div>
-      <div v-if="re4 && lib" class="field">
-        <span>{{ t('recolorLabel') }}</span>
-        <div class="sub">
-          <div class="re4-row">
-            <ElSelect :model-value="lib.recolor ?? ''" :empty-values="[null, undefined]" :disabled="busy" size="small" style="width: 14em"
-              :aria-label="t('recolorLabel')" @change="v => perform({ kind: 'dissolve-recolor', preset: String(v) })">
-              <ElOption value="" :label="t('recolorFade')" />
-              <ElOption v-for="p in lookPresets" :key="p.name" :value="p.name" :label="p.name" />
-            </ElSelect>
-            <ElSwitch v-if="lib.recolor" :model-value="lib.recolorTint !== false" :disabled="busy" size="small" :active-text="t('recolorTint')"
-              @change="v => perform({ kind: 'dissolve-recolor-tint', on: v === true })" />
-          </div>
-          <p class="re4-lead">{{ t('recolorHint') }}</p>
-        </div>
-      </div>
-      <div v-if="lib && snapshot.configVersion === 3" class="field">
-        <span>{{ t('disRefs') }}</span>
-        <div class="re4-row">
-          <span v-for="[where, name] in refs" :key="where">{{ where }} → {{ name }}</span>
-          <span v-if="!refs.length" class="re4-muted re4-small">{{ t('disRefsNone') }}</span>
-        </div>
-      </div>
-      <div v-if="effects?.light" class="field">
-        <span>{{ t('disLight') }}</span>
-        <div class="re4-row"><span>{{ effects.light }}</span>
-          <ElButton size="small" :disabled="busy" @click="setLight('')">{{ t('scanStop') }}</ElButton></div>
-      </div>
-      <div v-if="hasRange" class="field">
-        <span>{{ t('disPickTitle') }}</span>
-        <Re4EffectRange :snapshot="snapshot" page="dissolve" :choices="choices" :visible="visible" :busy="busy" :perform="perform" :t="t" />
-      </div>
-    </section>
     <section v-if="others().length" class="re4-panel re4-panel-body">
       <div class="re4-panel-title">{{ t('dissolveOthers') }}</div>
       <p class="re4-lead">{{ t('dissolveOthersLead') }}</p>
@@ -669,8 +669,5 @@ onBeforeUnmount(() => {
 .tile:hover { border-color: var(--el-color-primary); }
 .tile[aria-pressed=true] { border-color: var(--el-color-primary); box-shadow: inset 0 0 0 1px var(--el-color-primary); }
 .tile.new { align-content: center; text-align: center; border-style: dashed; }
-.swatch { display: flex; height: 18px; border-radius: 4px; overflow: hidden; margin-bottom: 3px; }
-.swatch i { flex: 1; }
-.swatch i:first-child { flex: 2; }
 @media (max-width: 560px) { .field { grid-template-columns: minmax(0, 1fr); } .field > span:empty { display: none; } }
 </style>
