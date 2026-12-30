@@ -2,6 +2,10 @@
 
 ## 4.4.19-re
 
+### 安装要求
+
+- 请使用较新的 [REFramework nightly](https://github.com/praydog/REFramework-nightly/releases)。正式版 v1.5.9.1 无法加载 REFF，也打不开 RE4 的独立面板。
+
 ### 生化危机 4 重制版
 
 #### 模型与骨骼调整
