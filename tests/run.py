@@ -22,6 +22,8 @@ DEFAULT_TESTS = (
     "tests/re4_dissolve_styles.lua",
     "tests/re4_dissolve_shapes.lua",
     "tests/re4_dissolve_fx.lua",
+    "tests/re4_armor_events.lua",
+    "tests/re4_effect_play.lua",
     "tests/re4_hot_reload.lua",
     "tests/re4_height.lua",
     "tests/re4_sks_link.lua",

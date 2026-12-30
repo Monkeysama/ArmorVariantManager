@@ -315,6 +315,11 @@ function Utils.get_material_identity(mesh)
     return ok and id or nil
 end
 
+-- 名字以 _Shield 结尾的材质由模组自己的脚本开关:不进列表、不进预设,也不参与认模型
+function Utils.reserved(name)
+    return type(name) == "string" and GameProfile.name == "RE4" and name:sub(-7) == "_Shield"
+end
+
 function Utils.get_material_names(mesh)
     if not mesh then return {} end
     local ok, lay = pcall(Utils.visibility_layout, mesh)
@@ -322,7 +327,7 @@ function Utils.get_material_names(mesh)
     local names = {}
     for i = 0, lay.count - 1 do
         local ok_n, name = pcall(Utils.visibility_name, mesh, i, lay)
-        if ok_n and name then table.insert(names, name) end
+        if ok_n and name and not Utils.reserved(name) then table.insert(names, name) end
     end
     return names
 end
@@ -341,7 +346,8 @@ function Utils.material_names(mesh)
     local names, complete = {}, true
     for i = 0, lay.count - 1 do
         local ok_n, name = pcall(Utils.visibility_name, mesh, i, lay)
-        if ok_n and name then names[#names + 1] = name else complete = false end
+        if not (ok_n and name) then complete = false
+        elseif not Utils.reserved(name) then names[#names + 1] = name end
     end
     if complete then names_cache[key] = { layout = lay, names = names } end
     return names
@@ -388,7 +394,7 @@ function Utils.capture_current_as_preset(source)
             if ok and count and count > 0 then
                 for i = 0, count - 1 do
                     local ok_n, name = pcall(function() return Utils.visibility_name(mesh, i) end)
-                    if ok_n and name then
+                    if ok_n and name and not Utils.reserved(name) then
                         local ok_e, enabled = pcall(function() return Utils.visibility_get(mesh, i) end)
                         -- 别写成 `cond and enabled or true`:enabled 为 false 时
                         -- `false or true` 会算成 true,于是**隐藏的材质永远抓不进来**。

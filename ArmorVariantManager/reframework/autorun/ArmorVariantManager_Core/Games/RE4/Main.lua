@@ -166,6 +166,16 @@ function Main.start(ctx)
 
     Main.hit_record = profile.name == "RE4" and
         require("ArmorVariantManager_Core.Games.RE4.HitRecord").new(profile, Utils, note_error, global_config) or nil
+    if profile.name == "RE4" then
+        Main.effect_play = require("ArmorVariantManager_Core.Games.RE4.EffectPlay").new(note_error, function()
+            local context = sdk.get_managed_singleton("chainsaw.CharacterManager"):call("getPlayerContextRef")
+            local updater = context and context:call("get_BodyUpdater")
+            return updater and updater:call("get_BodyMesh")
+        end)
+        _G.AVM_RE4_Effects = Main.effect_play.api
+        Main.armor_events = require("ArmorVariantManager_Core.Games.RE4.ArmorEvents").new(note_error)
+        _G.AVM_RE4_Armor = Main.armor_events.api
+    end
 
     local loaded_configs = {}
 
@@ -1126,6 +1136,10 @@ function Main.start(ctx)
                 re.on_pre_application_entry("LockScene", function()
                     local ok, err = pcall(dissolve_styles.update_world)
                     if not ok then note_error("dissolve pose", err) end
+                    local ok_a, err_a = pcall(Main.armor_events.update)
+                    if not ok_a then note_error("armor_events", err_a) end
+                    local ok_e, err_e = pcall(Main.effect_play.update)
+                    if not ok_e then note_error("effects", err_e) end
                 end)
                 dissolve_styles.late_update = true
             end
@@ -2143,6 +2157,7 @@ function Main.start(ctx)
             if not ok then note_error("hit_layer.reset", err) end
         end
         if Main.hit_record then Main.hit_record.reset() end
+        if Main.effect_play then _G.AVM_RE4_Effects, _G.AVM_RE4_Armor = nil, nil; Main.effect_play.reset() end
         if Dissolve.preview then Dissolve.preview.stop(); Dissolve.preview.stop_lights(); Dissolve.reset_effects("reset") end
         if profile.re9 then
             local ok, err = pcall(Main.weapon_visibility.apply, nil)
