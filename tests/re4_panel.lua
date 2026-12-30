@@ -330,10 +330,11 @@ do
     state.fx_tab = nil
 end
 
-local PAGES = { "quick", "base", "groups", "states", "palette", "presets", "dissolve", "misc" }
+local PAGES = { "quick", "base", "groups", "states", "palette", "presets", "dissolve", "dissolve+", "misc" }
 local total = 0
 for _, page in ipairs(PAGES) do
-    p._ctx.goto_page(page)
+    p._ctx.goto_page((page:gsub("%+", "")))
+    if page == "dissolve+" then p._ui.page_state.dissolve.dis_adv = true end   -- 高级参数展开后再点一遍
     frame(p)
     assert_clean("open " .. page)
     -- 点遍:每次点之前重新布局一次取最新的矩形;一个位置只点一次(展开后会冒出新的位置)
@@ -375,6 +376,19 @@ for _, page in ipairs(PAGES) do
     print(string.format("  %-8s %3d clicks", page, n))
 end
 assert(total > 150, "clicked across the pages: " .. total)
+
+do      -- 页尾的下拉框:选项与别处重叠,点遍时不一定轮到,直接选第二项
+    local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
+    local select = W.select
+    W.select = function(id, ...)
+        if id:find("^dis_other_") then return true, 2 end
+        return select(id, ...)
+    end
+    p._ctx.goto_page("dissolve")
+    frame(p)
+    W.select = select
+    assert_clean("other effects")
+end
 
 -- 操作覆盖:点遍以后,主要的编辑操作都应该发出去过
 local seen = {}

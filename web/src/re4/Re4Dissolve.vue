@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import Re4DamagePresets from './Re4DamagePresets.vue';
 import Re4DamageOverrides from './Re4DamageOverrides.vue';
+import Re4EffectRange from './Re4EffectRange.vue';
 import Re4Num from './Re4Num.vue';
 import { computed, reactive, shallowRef, watch, ref, onBeforeUnmount, onDeactivated, onMounted } from 'vue';
 import { ElButton, ElColorPicker, ElDialog, ElInput, ElOption, ElSelect, ElSwitch } from '@reff/ui';
@@ -127,17 +128,19 @@ async function setBand(key: 'band' | 'fill', n: number) {
 const kits = computed(() => Array.isArray(lib.value?.kits) ? lib.value!.kits! : []);
 const look = computed(() => current.value?.fx);
 const lookPresets = computed(() => presets.value.filter(p => p.fx?.on));
-const lookMore = ref(false);
 type LookField = Exclude<keyof Re4DissolveLook, 'on' | 'uv2' | 'curve' | 'color2'>;
-const LOOK_MAIN: [LookField, Re4Key, number][] = [['ahead', 'lookAhead', 1], ['behind', 'lookBehind', 1], ['rim', 'lookRim', 4]];
-const LOOK_MORE: [LookField, Re4Key, number][] = [['white', 'lookWhite', 3], ['ahead_light', 'lookAheadLight', 4], ['ahead_cells', 'lookAheadCells', 1],
-  ['ahead_dark', 'lookAheadDark', 1], ['behind_light', 'lookBehindLight', 4], ['behind_grid', 'lookBehindGrid', 1],
+const LOOK: [LookField, Re4Key, number][] = [['ahead', 'lookAhead', 1], ['rim', 'lookRim', 4], ['white', 'lookWhite', 3], ['ahead_light', 'lookAheadLight', 4],
+  ['ahead_cells', 'lookAheadCells', 1], ['ahead_dark', 'lookAheadDark', 1], ['behind_light', 'lookBehindLight', 4], ['behind_grid', 'lookBehindGrid', 1],
   ['behind_flicker', 'lookFlicker', 1], ['groups', 'lookGroups', 1]];
 const lookDraft = reactive<Partial<Record<LookField, number>>>({});
 const setLook = (change: Partial<Re4DissolveLook>) => props.perform({ kind: 'dissolve-fx', preset: editing.value, change });
 async function setLookNumber(key: LookField, n: number) {
   try { await setLook({ [key]: n }); } finally { delete lookDraft[key]; }
 }
+// 常用的光边项直接列出，其余在高级参数里
+const MAIN = ['cell_size', 'color', 'intensity'];
+const edges = (main: boolean) => main ? MAIN.flatMap(k => current.value?.edge.find(e => e.key === k) ?? []) : (current.value?.edge ?? []).filter(e => !MAIN.includes(e.key));
+const advanced = ref(false);
 const setShape = (shape: unknown) => props.perform({ kind: 'dissolve-preset-shape', preset: editing.value, shape: String(shape) });
 const edge = (key: string, change: { on?: boolean; value?: number | number[] }) =>
   props.perform({ kind: 'dissolve-edge', preset: editing.value, key, ...change });
@@ -153,6 +156,22 @@ const hint = (e: Re4DissolveEdge) => EDGE_TEXT[e.key] ? props.t(EDGE_TEXT[e.key]
 // 和调色页同一个习惯:拖动(active-change)就生效,点取色器外面关掉也保留;停手 250ms 再提交,确定(change)立即提交
 const to255 = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
 const hex = (v: unknown) => Array.isArray(v) && v.length >= 3 ? '#' + v.slice(0, 3).map(x => to255(Number(x)).toString(16).padStart(2, '0')).join('') : '#ffffff';
+// 预设卡片：颜色与用在哪里
+const swatch = (p: Re4DissolvePreset): string[] => {
+  const e = p.edge.find(x => x.key === 'color'), main = e?.on ? hex(e.value) : 'var(--el-border-color)';
+  return [main, p.fx?.on ? hex(p.fx.color2) : main];
+};
+const refs = computed<[string, string][]>(() => {
+  const { base, groups, states } = props.snapshot, out: [string, string][] = [];
+  const add = (where: string, name?: string) => { if (name) out.push([where, name]); };
+  const list = <T,>(v: T[] | undefined): T[] => Array.isArray(v) ? v : [];   // Lua 空表可能编码成 {}
+  for (const p of list(base?.presets)) add(p.label ?? p.name, p.dissolve);
+  for (const g of list(groups)) for (const o of list(g.options)) add((g.label ?? g.name) + ' · ' + (o.label ?? o.name), o.dissolve);
+  for (const st of list(states)) add(st.label ?? st.name, st.dissolve);
+  return out;
+});
+const usage = (name: string) => [lib.value?.default === name && props.t('dissolveDefault'), lib.value?.recolor === name && props.t('recolorLabel'),
+  ...refs.value.filter(r => r[1] === name).map(r => r[0]), effects.value?.light === name && props.t('disLight')].filter(Boolean).join('、') || props.t('disUnused');
 const shownColor = reactive(new Map<string, string>());
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 function parseColor(value: string | null): number[] | null {
@@ -188,9 +207,7 @@ const capability = computed(() => effects.value?.shapes);
 async function setLight(preset: string) {
   if (await props.perform({ kind: 'dissolve-light', character: props.snapshot.character, preset })) restore();
 }
-const selected = computed(() => effects.value?.[page.value] ?? []);
-const pickOpen = ref(false);
-const useNotes = ref(true);
+const hasRange = computed(() => props.snapshot.configVersion === 3 && !!props.snapshot.character);
 const percent = ref(0);
 const failed = ref(false);
 const choices = computed(() => {
@@ -205,23 +222,6 @@ const previewKeys = computed(() => {
   const scope = effects.value?.dissolve ?? [];
   return (scope.length ? scope : available.value).filter(key => visible.value.has(key));
 });
-const setScope = (keys: string[]) => props.perform({ kind: 'effect-scope', character: props.snapshot.character, page: page.value, keys });
-const parts = computed(() => {
-  const groups = new Map<string, string[]>();
-  for (const { slot, materials } of choices.value) for (const mat of materials) {
-    const part = mat.part ?? mat.name;
-    const keys = groups.get(part) ?? [];
-    keys.push(slot.id + '/' + mat.name);
-    groups.set(part, keys);
-  }
-  return [...groups].filter(([, keys]) => keys.length > 1);
-});
-function togglePart(keys: string[]) {
-  const set = new Set(selected.value);
-  const clear = keys.every(k => set.has(k));
-  for (const k of keys) clear ? set.delete(k) : set.add(k);
-  void setScope([...set]);
-}
 
 const playing = ref(false);
 const motion = computed(() => current.value?.motion);
@@ -260,7 +260,7 @@ function restore() { playing.value = false; percent.value = 0; void syncPreview(
 // KeepAlive 按角色缓存勾选，离开时只还原实际材质和进度。
 function leave() { restore(); }
 function hidden() { if (document.hidden) leave(); }
-watch(page, () => { restore(); pickOpen.value = false; hitMessage.value = undefined; });
+watch(page, () => { restore(); hitMessage.value = undefined; });
 watch([() => JSON.stringify(previewKeys.value), percent, editing, nfOff, playing, ready, () => JSON.stringify(motion.value)], () => {
   if (!previewKeys.value.length || nfOff.value) percent.value = 0;
   if (!previewKeys.value.length || nfOff.value || !ready.value) playing.value = false;
@@ -288,43 +288,9 @@ onBeforeUnmount(() => {
       <button v-for="item in (['dissolve', 'damage'] as const)" :key="item" :aria-pressed="page === item"
         @click="page = item">{{ t(item === 'dissolve' ? 'tabDissolve' : 'damageTab') }}</button>
     </div>
-    <section v-if="snapshot.configVersion === 3 && snapshot.character" class="re4-panel re4-panel-body">
+    <section v-if="page === 'damage' && hasRange" class="re4-panel re4-panel-body">
       <div class="re4-panel-title">{{ t('fxRange') }}</div>
-      <p class="re4-lead">{{ t(page === 'damage' ? 'fxDamageHint' : 'fxDissolveHint') }}</p>
-      <div class="dis-pick">
-        <div class="re4-row dis-wrap">
-          <ElButton size="small" :aria-expanded="pickOpen" @click="pickOpen = !pickOpen">
-            {{ pickOpen ? '−' : '+' }} {{ t('disPick') }} · {{ selected.length || t('fxAll') }}
-          </ElButton>
-          <ElButton size="small" :type="!useNotes ? 'primary' : undefined" :aria-pressed="!useNotes"
-            @click="useNotes = false">{{ t('disOriginalName') }}</ElButton>
-          <ElButton size="small" :type="useNotes ? 'primary' : undefined" :aria-pressed="useNotes"
-            @click="useNotes = true">{{ t('disNoteName') }}</ElButton>
-          <ElButton size="small" v-if="selected.length" :disabled="busy" @click="setScope([])">{{ t('disClear') }}</ElButton>
-          <span class="re4-small re4-muted">{{ t('fxRemember') }}</span>
-        </div>
-        <div v-if="selected.length && !selected.some(k => available.includes(k))" class="re4-small">{{ t('fxNotHere') }}</div>
-        <div v-if="pickOpen" class="dis-list">
-          <div class="re4-row dis-wrap">
-            <span v-if="parts.length" class="re4-muted">{{ t('disParts') }}</span>
-            <ElButton v-for="[part, keys] in parts" :key="part" size="small" :disabled="busy"
-              :type="keys.every(k => selected.includes(k)) ? 'primary' : undefined" @click="togglePart(keys)">{{ part }}</ElButton>
-
-          </div>
-          <div v-for="{ slot, materials } in choices" :key="slot.id">
-            <strong>{{ slot.label }}</strong>
-            <div class="dis-options">
-              <label v-for="m in materials" :key="m.name" :class="{ 're4-muted': !visible.has(slot.id + '/' + m.name) }"
-                :title="[useNotes ? m.name : m.note, !visible.has(slot.id + '/' + m.name) && t('fxHidden')].filter(Boolean).join(' · ')">
-                <input type="checkbox" :disabled="busy" :checked="selected.includes(slot.id + '/' + m.name)"
-                  @change="togglePart([slot.id + '/' + m.name])" />
-                {{ useNotes && m.note?.trim() ? m.note : m.name }}
-                <span v-if="page === 'dissolve' && m.shapeTest" class="shape-mark" :title="t('scanCompat')">◆</span>
-              </label>
-            </div>
-          </div>
-        </div>
-      </div>
+      <Re4EffectRange :snapshot="snapshot" page="damage" :choices="choices" :visible="visible" :busy="busy" :perform="perform" :t="t" />
     </section>
     <section v-if="page === 'damage' && damage" class="re4-panel re4-panel-body re4-dis-presets">
       <div class="re4-panel-title">{{ t('hitTitle') }}</div>
@@ -359,100 +325,31 @@ onBeforeUnmount(() => {
     </section>
 
     <template v-else>
-    <section class="re4-panel re4-panel-body">
-      <div class="re4-panel-title">{{ t('dissolveTransition') }}</div>
-      <div class="re4-row">
-        <ElSwitch :model-value="snapshot.settings.uiDissolveEnabled" :disabled="busy" size="small" @change="v => setting('ui_dissolve_enabled', v === true)" />
-        <span>{{ t('uiDissolve') }}</span>
-        <span class="re4-muted re4-small">{{ t('uiDissolveTime') }}</span>
-        <Re4Num :value="snapshot.settings.uiDissolveTime" :min="0" :max="30" :disabled="busy" :aria-label="t('uiDissolveTime')"
-          @change="v => v !== undefined && setting('ui_dissolve_time', v)" />
-        <span class="re4-muted re4-small">{{ t('seconds') }}</span>
-      </div>
-      <template v-if="re4 && lib">
-        <div class="re4-row">
-          <span>{{ t('recolorLabel') }}</span>
-          <ElSelect :model-value="lib.recolor ?? ''" :empty-values="[null, undefined]" :disabled="busy" size="small" style="width: 14em"
-            :aria-label="t('recolorLabel')" @change="v => perform({ kind: 'dissolve-recolor', preset: String(v) })">
-            <ElOption value="" :label="t('recolorFade')" />
-            <ElOption v-for="p in lookPresets" :key="p.name" :value="p.name" :label="p.name" />
-          </ElSelect>
-          <ElSwitch v-if="lib.recolor" :model-value="lib.recolorTint !== false" :disabled="busy" size="small" :active-text="t('recolorTint')"
-            @change="v => perform({ kind: 'dissolve-recolor-tint', on: v === true })" />
-        </div>
-        <p class="re4-lead">{{ t('recolorHint') }}</p>
-      </template>
-    </section>
-
-    <section v-if="lib && snapshot.character && snapshot.configVersion === 3" class="re4-panel re4-panel-body re4-dis-presets">
-      <div class="re4-panel-title">{{ t('disPreview') }} <span class="re4-muted re4-small">{{ editing }}</span></div>
-      <p class="re4-lead">{{ t('disPreviewHint') }}</p>
-      <div class="re4-row dis-progress">
-        <label for="dis-progress">{{ t('disProgress') }}</label>
-        <input id="dis-progress" v-model.number="percent" @input="playing = false" type="range" min="0" max="100" :disabled="!previewKeys.length" />
-        <output>{{ playing ? t('disMotion') : percent + '%' }}</output>
-        <ElButton size="small" :disabled="!percent && !playing" @click="restore">{{ t('disRestore') }}</ElButton>
-      </div>
-      <div v-if="motion" class="dis-motion">
-        <div class="re4-row dis-wrap">
-          <strong>{{ t('disMotion') }}</strong>
-          <ElButton v-for="(label, mode) in modes" :key="mode" size="small" :disabled="busy"
-            :type="motion.mode === mode ? 'primary' : undefined" @click="setMotion({ mode })">{{ t(label) }}</ElButton>
-          <ElButton size="small" :disabled="!playing && (!previewKeys.length || !ready || busy)"
-            :type="playing ? 'danger' : 'primary'" @click="percent = 0; playing = !playing">{{ t(playing ? 'disStop' : 'disPlay') }}</ElButton>
-        </div>
-        <div v-if="motion.mode === 'action'" class="re4-row dis-wrap">
-          <ElSelect :model-value="ready ? motion.action : undefined" :placeholder="t('disChoose')" size="small"
-            :aria-label="t('disChoose')" style="width: 15em" :disabled="busy" @change="a => setMotion({ action: String(a) })">
-            <ElOption v-for="c in triggers" :key="c.id" :value="c.id" :label="c.label" />
-          </ElSelect>
-          <ElSwitch :model-value="motion.invert" :disabled="busy" size="small" :active-text="t('disInvert')"
-            @change="v => setMotion({ invert: v === true })" />
-        </div>
-        <div class="re4-row dis-wrap">
-          <ElButton v-for="(label, curve) in curves" :key="curve" size="small" :disabled="busy"
-            :type="motion.curve === curve ? 'primary' : undefined" @click="setMotion({ curve })">{{ t(label) }}</ElButton>
-        </div>
-        <div class="re4-row dis-wrap">
-          <label v-for="[k, label, min, max] in fields" :key="k">{{ t(label) }}
-            <Re4Num :value="motion[k]" :min="min" :max="max" :disabled="busy" :aria-label="t(label)"
-              @change="v => v !== undefined && setMotion({ [k]: v })" />
-          </label>
-        </div>
-        <p class="re4-lead">{{ t('disMotionHint') }}</p>
-        <span class="re4-small re4-muted">REF Dissolve Kit v1.9 · Xiao er</span>
-      </div>
-      <div v-if="failed" role="alert">{{ t('disFailed') }}</div>
-    </section>
-
-    <section v-if="lib" class="re4-panel re4-panel-body re4-dis-presets">
+    <section v-if="lib" class="re4-panel re4-panel-body dis">
       <div class="re4-panel-title">{{ t('dissolvePresets') }}</div>
-      <p class="re4-lead">{{ t('dissolvePresetsLead') }}</p>
-      <div class="re4-row">
-        <span>{{ t('dissolveDefault') }}</span>
-        <ElSelect :model-value="lib.default" :empty-values="[null, undefined]" :disabled="busy" size="small" style="width: 14em"
-          :aria-label="t('dissolveDefault')" @change="v => perform({ kind: 'dissolve-default', preset: String(v) })">
-          <ElOption value="random" :label="t('dissolveDefaultRandom')" />
-          <ElOption v-for="p in presets" :key="p.name" :value="p.name" :label="p.name" />
-        </ElSelect>
-        <span class="re4-muted re4-small">{{ t('dissolveDefaultHint') }}</span>
+      <div class="tiles" role="group" :aria-label="t('dissolvePresets')">
+        <button v-for="p in presets" :key="p.name" type="button" class="tile" :aria-pressed="p.name === editing" @click="editing = p.name">
+          <span class="swatch" aria-hidden="true"><i :style="{ background: swatch(p)[0] }" /><i :style="{ background: swatch(p)[1] }" /></span>
+          <b>{{ p.name }}</b><small>{{ usage(p.name) }}</small>
+        </button>
+        <button type="button" class="tile new" :disabled="busy" @click="openNew">+ {{ t('dissolvePresetNew') }}</button>
       </div>
-      <div class="re4-row">
-        <span>{{ t('dissolvePresetEdit') }}</span>
-        <ElSelect v-if="presets.length" :model-value="editing" size="small" style="width: 14em" :aria-label="t('dissolvePresetEdit')"
-          @change="v => editing = String(v)">
-          <ElOption v-for="p in presets" :key="p.name" :value="p.name" :label="p.name">
-            <span>{{ p.name }}</span>
-            <span v-if="lib.default === p.name" class="re4-tag on re4-dis-opttag">{{ t('dissolveDefaultTag') }}</span>
-          </ElOption>
-        </ElSelect>
-        <span v-else class="re4-muted re4-small">{{ t('dissolveNone') }}</span>
-        <ElButton size="small" :disabled="busy" @click="openNew">{{ t('dissolvePresetNew') }}</ElButton>
-        <template v-if="current">
-          <ElButton size="small" :disabled="busy" @click="openRename">{{ t('rename') }}</ElButton>
-          <ElButton size="small" type="danger" plain :disabled="busy" @click="confirmDelete = true">{{ t('delete') }}</ElButton>
-        </template>
+      <div v-if="current" class="re4-row">
+        <ElButton size="small" :disabled="busy" @click="openRename">{{ t('rename') }}</ElButton>
+        <ElButton size="small" type="danger" plain :disabled="busy" @click="confirmDelete = true">{{ t('delete') }}</ElButton>
       </div>
+      <template v-if="hasRange">
+        <div class="re4-row dis-progress">
+          <label for="dis-progress">{{ t('disPreview') }}</label>
+          <ElButton v-if="motion" size="small" :disabled="!playing && (!previewKeys.length || !ready || busy)"
+            :type="playing ? 'danger' : 'primary'" @click="percent = 0; playing = !playing">{{ t(playing ? 'disStop' : 'disPlay') }}</ElButton>
+          <input id="dis-progress" v-model.number="percent" type="range" min="0" max="100" :disabled="!previewKeys.length" @input="playing = false" />
+          <output>{{ playing ? '…' : percent + '%' }}</output>
+          <ElButton size="small" :disabled="!percent && !playing" @click="restore">{{ t('disRestore') }}</ElButton>
+        </div>
+        <p class="re4-lead">{{ t('disPreviewHint') }}</p>
+        <div v-if="failed" role="alert">{{ t('disFailed') }}</div>
+      </template>
       <ElDialog v-model="dialog.open" :title="dialog.mode === 'rename' ? t('dissolvePresetRename') : t('dissolvePresetNew')" width="420px" append-to-body>
         <div class="re4-pal-dialog">
           <ElInput v-model="dialog.name" size="small" :placeholder="t('dissolvePresetName')" maxlength="48" @keyup.enter="submitDialog" />
@@ -479,94 +376,133 @@ onBeforeUnmount(() => {
       </ElDialog>
     </section>
 
-    <template v-if="current">
-      <section v-if="re4 && look" class="re4-panel re4-panel-body re4-dis-presets">
-        <div class="re4-panel-title">{{ t('lookTitle') }}</div>
-        <p class="re4-lead">{{ t('lookHint') }}</p>
-        <p v-if="capability" class="re4-small">{{ t('lookCap', capability.fx ?? 0, capability.total) }}</p>
-        <div class="re4-row dis-wrap">
-          <span>{{ t('lookSpeed') }}</span>
-          <ElButton v-for="(name, curve) in curves" :key="curve" size="small" :disabled="busy"
-            :type="look.curve === curve ? 'primary' : undefined" :aria-pressed="look.curve === curve" @click="setLook({ curve })">{{ t(name) }}</ElButton>
-          <span class="re4-muted re4-small">{{ t('lookSpeedHint') }}</span>
-        </div>
-        <div class="re4-row dis-wrap">
-          <ElSwitch :model-value="look.on" :disabled="busy" size="small" :active-text="t('lookOn')" @change="v => setLook({ on: v === true })" />
-          <template v-if="look.on">
-            <span>{{ t('lookColor2') }}</span>
-            <ElColorPicker :model-value="colorOf('color2')" @active-change="v => setColor('color2', v, true)" @change="v => setColor('color2', v)" />
-          </template>
-        </div>
-        <template v-if="look.on">
-          <div v-for="[key, name, hi] in (lookMore ? [...LOOK_MAIN, ...LOOK_MORE] : LOOK_MAIN)" :key="key" class="re4-row scan-band">
-            <label :for="'look-' + key">{{ t(name) }}</label>
-            <input :id="'look-' + key" type="range" min="0" :max="hi" step="0.01" :disabled="busy" :value="lookDraft[key] ?? look[key]"
-              @input="lookDraft[key] = ($event.target as HTMLInputElement).valueAsNumber"
-              @change="setLookNumber(key, ($event.target as HTMLInputElement).valueAsNumber)" />
-            <Re4Num :value="lookDraft[key] ?? look[key]" :min="0" :max="hi" :aria-label="t(name)" :disabled="busy"
-              @change="v => v !== undefined && setLookNumber(key, v)" />
-          </div>
+    <section v-if="current" class="re4-panel re4-panel-body dis">
+      <div class="re4-panel-title">{{ t('dissolveAdjust', current.name) }}</div>
+      <div class="field">
+        <span>{{ t('dissolveShape') }}</span>
+        <ElSelect :model-value="current.shape" :disabled="busy" size="small" style="width: 12em" :title="t('dissolveShapeLead')" :aria-label="t('dissolveShape')" @change="setShape">
+          <ElOption value="random" :label="t('effectRandom')" />
+          <ElOption v-for="s in shapes" :key="s.id" :value="s.id" :label="shapeLabel(s.id)" />
+        </ElSelect>
+      </div>
+      <template v-if="scan">
+        <div class="field">
+          <span>{{ t('scanMode') }}</span>
           <div class="re4-row">
-            <ElButton size="small" :aria-expanded="lookMore" @click="lookMore = !lookMore">{{ lookMore ? '−' : '+' }} {{ t('lookMore') }}</ElButton>
-            <ElSwitch v-if="lookMore" :model-value="look.uv2" :disabled="busy" size="small" :active-text="t('lookUv2')" @change="v => setLook({ uv2: v === true })" />
+            <template v-for="(key, mode) in scanModes" :key="mode">
+              <ElButton v-if="re4 || ['original', 'map', 'uv', 'world'].includes(mode)" size="small" :disabled="busy"
+                :type="scan.mode === mode ? 'primary' : undefined" :aria-pressed="scan.mode === mode" @click="setScan({ mode })">{{ t(key) }}</ElButton>
+            </template>
+            <ElSwitch v-if="scan.mode === 'map' || scan.mode === 'uv'" :model-value="scan.uv2" :disabled="busy"
+              size="small" inactive-text="UV1" active-text="UV2" @change="v => setScan({ uv2: v === true })" />
           </div>
-        </template>
-      </section>
-
-      <section v-if="scan" class="re4-panel re4-panel-body re4-dis-presets">
-        <div class="re4-panel-title">{{ t('scanMode') }}</div>
+        </div>
+        <div v-if="scan.mode !== 'original'" class="field">
+          <span />
+          <div class="sub">
+            <p v-if="scan.mode === 'map'" class="re4-lead">{{ t('scanMapHint') }}</p>
+            <template v-if="scan.mode === 'uv' || scan.mode === 'world' || (re4 && spatial)">
+              <p v-if="!spatial" class="re4-lead">{{ t(scan.mode === 'uv' ? 'scanUVHint' : 'scanWorldHint') }}</p>
+              <template v-else>
+                <div class="re4-row">
+                  <span>{{ t('scanBone') }}</span>
+                  <ElSelect :model-value="scan.bone" :aria-label="t('scanBone')" :disabled="busy" size="small" style="width: 15em" :title="t('scanFollow')"
+                    @change="bone => setScan({ bone })">
+                    <ElOption v-for="(key, bone) in bones" :key="bone" :value="bone" :label="t(key) + ' · ' + bone" />
+                  </ElSelect>
+                  <ElSwitch :model-value="scan.inward" :disabled="busy" size="small" :active-text="t('scanInward')" @change="v => setScan({ inward: v === true })" />
+                </div>
+                <p v-if="scan.mode !== 'sphere'" class="re4-lead">{{ t(scan.mode === 'cylinder' ? 'scanCylinderHint' : 'scanSymmetricHint') }}</p>
+              </template>
+              <div v-if="scan.mode !== 'sphere'" class="re4-row">
+                <ElButton v-for="[axis, change] in directions" :key="axis" size="small" :disabled="busy" @click="setScan(change)">{{ axis }}</ElButton>
+              </div>
+              <div class="re4-row">
+                <label v-for="[field, key, lo, hi] in scanFields" :key="field">{{ t(key) }}
+                  <Re4Num :value="scan[field]" :min="lo" :max="hi" :disabled="busy" :aria-label="t(key)" @change="v => v !== undefined && setScan({ [field]: v })" />
+                </label>
+              </div>
+            </template>
+            <p v-if="re4 && capability && capability.supported < capability.total" class="re4-lead">
+              <span class="shape-mark">◆</span> {{ t('scanCap', capability.supported, capability.total) }}<br />{{ t('scanCompat') }}</p>
+          </div>
+        </div>
+      </template>
+      <div v-for="e in edges(true)" :key="e.key" class="field">
+        <span :title="hint(e)">{{ label(e) }}</span>
         <div class="re4-row">
-          <template v-for="(key, mode) in scanModes" :key="mode">
-            <ElButton v-if="re4 || ['original', 'map', 'uv', 'world'].includes(mode)" size="small" :disabled="busy"
-              :type="scan.mode === mode ? 'primary' : undefined" :aria-pressed="scan.mode === mode" @click="setScan({ mode })">{{ t(key) }}</ElButton>
+          <ElSwitch :model-value="e.on" :disabled="busy" size="small" :aria-label="label(e)" @change="v => edge(e.key, { on: v === true })" />
+          <template v-if="e.kind === 'color'">
+            <ElColorPicker :model-value="colorOf(e.key)" :disabled="!e.on" :aria-label="t('disMain')" @active-change="v => setColor(e.key, v, true)" @change="v => setColor(e.key, v)" />
+            <template v-if="re4 && look?.on">
+              <span>{{ t('lookColor2') }}</span>
+              <ElColorPicker :model-value="colorOf('color2')" :aria-label="t('lookColor2')" @active-change="v => setColor('color2', v, true)" @change="v => setColor('color2', v)" />
+            </template>
+            <button v-for="c in tints" :key="c" class="dis-tint" type="button" :style="{ background: c }" :aria-label="t('disTint') + ' ' + c" :title="c" :disabled="busy" @click="tint(c)" />
           </template>
-          <ElSwitch v-if="scan.mode === 'map' || scan.mode === 'uv'" :model-value="scan.uv2" :disabled="busy"
-            size="small" inactive-text="UV1" active-text="UV2" @change="v => setScan({ uv2: v === true })" />
+          <Re4Num v-else :value="typeof e.value === 'number' ? e.value : undefined" :min="e.min" :max="e.max" :disabled="busy || !e.on"
+            :aria-label="label(e)" @change="v => v !== undefined && edge(e.key, { value: v })" />
+          <span v-if="!e.on" class="re4-muted re4-small">{{ t('scanOriginal') }}</span>
         </div>
-        <p v-if="scan.mode === 'map'" class="re4-lead">{{ t('scanMapHint') }}</p>
-        <div v-if="re4 && capability" class="re4-small scan-cap">
-          <span class="shape-mark">◆</span> {{ t('scanCap', capability.supported, capability.total) }}
-          <p v-if="capability.supported < capability.total" class="re4-lead">{{ t('scanCompat') }}</p>
-          <p v-if="capability.forward" class="re4-lead">{{ t('scanForward') }}</p>
+      </div>
+      <div v-if="re4 && look?.on" class="field">
+        <label for="look-behind">{{ t('lookBehind') }}</label>
+        <div class="re4-row scan-band">
+          <input id="look-behind" type="range" min="0" max="1" step="0.01" :disabled="busy" :value="lookDraft.behind ?? look.behind"
+            @input="lookDraft.behind = ($event.target as HTMLInputElement).valueAsNumber" @change="setLookNumber('behind', ($event.target as HTMLInputElement).valueAsNumber)" />
+          <Re4Num :value="lookDraft.behind ?? look.behind" :min="0" :max="1" :aria-label="t('lookBehind')" :disabled="busy" @change="v => v !== undefined && setLookNumber('behind', v)" />
         </div>
-        <template v-if="scan.mode === 'uv' || scan.mode === 'world' || (re4 && spatial)">
-          <p v-if="!spatial" class="re4-lead">{{ t(scan.mode === 'uv' ? 'scanUVHint' : 'scanWorldHint') }} {{ t('scanNoiseHint') }}</p>
-          <template v-else>
-            <p class="re4-lead">{{ t('scanFollow') }}
-              {{ scan.mode === 'cylinder' ? t('scanCylinderHint') : scan.mode === 'symmetric' ? t('scanSymmetricHint') : '' }}</p>
-            <div class="re4-row">
-              <span>{{ t('scanBone') }}</span>
-              <ElSelect :model-value="scan.bone" :aria-label="t('scanBone')" :disabled="busy" size="small" style="width: 15em"
-                @change="bone => setScan({ bone })">
-                <ElOption v-for="(key, bone) in bones" :key="bone" :value="bone" :label="t(key) + ' · ' + bone" />
-              </ElSelect>
-              <ElSwitch :model-value="scan.inward" :disabled="busy" size="small" :active-text="t('scanInward')"
-                @change="v => setScan({ inward: v === true })" />
+      </div>
+
+      <div><ElButton size="small" :aria-expanded="advanced" @click="advanced = !advanced">{{ advanced ? '−' : '+' }} {{ t('disAdvanced') }}</ElButton></div>
+      <template v-if="advanced">
+        <div v-if="re4 && look" class="group">
+          <strong>{{ t('lookSpeed') }}</strong>
+          <div class="re4-row">
+            <ElButton v-for="(name, curve) in curves" :key="curve" size="small" :disabled="busy"
+              :type="look.curve === curve ? 'primary' : undefined" :aria-pressed="look.curve === curve" @click="setLook({ curve })">{{ t(name) }}</ElButton>
+            <span class="re4-muted re4-small">{{ t('lookSpeedHint') }}</span>
+          </div>
+        </div>
+        <div v-if="re4 && look" class="group">
+          <strong>{{ t('lookTitle') }}</strong>
+          <p class="re4-lead">{{ t('lookHint') }} <template v-if="capability">{{ t('lookCap', capability.fx ?? 0, capability.total) }}</template></p>
+          <div class="re4-row">
+            <ElSwitch :model-value="look.on" :disabled="busy" size="small" :active-text="t('lookOn')" @change="v => setLook({ on: v === true })" />
+            <ElSwitch v-if="look.on" :model-value="look.uv2" :disabled="busy" size="small" :active-text="t('lookUv2')" @change="v => setLook({ uv2: v === true })" />
+          </div>
+          <template v-if="look.on">
+            <div v-for="[key, name, hi] in LOOK" :key="key" class="re4-row scan-band">
+              <label :for="'look-' + key">{{ t(name) }}</label>
+              <input :id="'look-' + key" type="range" min="0" :max="hi" step="0.01" :disabled="busy" :value="lookDraft[key] ?? look[key]"
+                @input="lookDraft[key] = ($event.target as HTMLInputElement).valueAsNumber"
+                @change="setLookNumber(key, ($event.target as HTMLInputElement).valueAsNumber)" />
+              <Re4Num :value="lookDraft[key] ?? look[key]" :min="0" :max="hi" :aria-label="t(name)" :disabled="busy" @change="v => v !== undefined && setLookNumber(key, v)" />
             </div>
           </template>
-          <div v-if="scan.mode !== 'sphere'" class="re4-row">
-            <ElButton v-for="[axis, change] in directions" :key="axis" size="small" :disabled="busy"
-              @click="setScan(change)">{{ axis }}</ElButton>
-          </div>
-          <div class="re4-row dis-wrap">
-            <label v-for="[field, key, lo, hi] in scanFields" :key="field">{{ t(key) }}
-              <Re4Num :value="scan[field]" :min="lo" :max="hi" :disabled="busy" :aria-label="t(key)"
-                @change="v => v !== undefined && setScan({ [field]: v })" />
-            </label>
-          </div>
-        </template>
-        <div v-if="re4" class="dis-motion">
-          <div class="re4-row">
-            <strong>{{ t('scanGlow') }}</strong>
+        </div>
+        <div class="group">
+          <strong>{{ t('dissolveEdge') }}</strong>
+          <p class="re4-lead">{{ t('dissolveEdgeLead') }}</p>
+          <div v-if="re4 && scan" class="re4-row">
+            <span>{{ t('scanGlow') }}</span>
             <ElButton v-for="(key, glow) in glowModes" :key="glow" size="small" :disabled="busy"
-              :type="scan.glow === glow ? 'primary' : undefined" :aria-pressed="scan.glow === glow"
-              @click="setScan({ glow })">{{ t(key) }}</ElButton>
+              :type="scan.glow === glow ? 'primary' : undefined" :aria-pressed="scan.glow === glow" @click="setScan({ glow })">{{ t(key) }}</ElButton>
           </div>
+          <div v-for="e in edges(false)" :key="e.key" class="re4-row">
+            <ElSwitch :model-value="e.on" :disabled="busy" size="small" :aria-label="label(e)" @change="v => edge(e.key, { on: v === true })" />
+            <span :class="{ 're4-muted': !e.on }">{{ label(e) }}</span>
+            <Re4Num :value="typeof e.value === 'number' ? e.value : undefined" :min="e.min" :max="e.max" :disabled="busy || !e.on"
+              :aria-label="label(e)" @change="v => v !== undefined && edge(e.key, { value: v })" />
+            <span class="re4-muted re4-small">{{ hint(e) }}</span>
+          </div>
+        </div>
+        <div v-if="re4 && scan" class="group">
+          <strong>{{ t('disBand') }}</strong>
           <div class="re4-row">
-            <strong>{{ t('scanDisplay') }}</strong>
+            <span>{{ t('scanDisplay') }}</span>
             <ElButton v-for="(key, show) in showModes" :key="show" size="small" :disabled="busy"
-              :type="scan.show === show ? 'primary' : undefined" :aria-pressed="scan.show === show"
-              @click="setScan({ show })">{{ t(key) }}</ElButton>
+              :type="scan.show === show ? 'primary' : undefined" :aria-pressed="scan.show === show" @click="setScan({ show })">{{ t(key) }}</ElButton>
           </div>
           <template v-for="[field, key] in bandFields" :key="field">
             <div v-if="field === 'band' || scan.show === 'light'" class="re4-row scan-band">
@@ -580,50 +516,96 @@ onBeforeUnmount(() => {
           </template>
           <p class="re4-lead">{{ t(scan.show === 'light' ? 'scanLightHint' : 'scanBandHint') }}</p>
           <p v-if="scan.show === 'light' && scan.glow === 'off'" class="re4-small">{{ t('scanLightOff') }}</p>
-          <div v-if="snapshot.character && (scan.show === 'light' || effects?.light)" class="re4-row">
-            <ElButton v-if="scan.show === 'light' && effects?.light !== editing" type="primary" size="small"
-              :disabled="busy || !ready" @click="setLight(editing)">{{ t('scanKeep') }}</ElButton>
-            <template v-if="effects?.light">
-              <span>{{ t('scanActive', effects.light) }}</span>
-              <ElButton size="small" :disabled="busy" @click="setLight('')">{{ t('scanStop') }}</ElButton>
-            </template>
+          <template v-if="snapshot.character && scan.show === 'light'">
+            <div v-if="effects?.light !== editing" class="re4-row">
+              <ElButton type="primary" size="small" :disabled="busy || !ready" @click="setLight(editing)">{{ t('scanKeep') }}</ElButton>
+            </div>
+            <p class="re4-lead">{{ t('scanKeepHint') }}</p>
+          </template>
+        </div>
+        <div v-if="motion && hasRange" class="group">
+          <strong>{{ t('disMotion') }}</strong>
+          <div class="re4-row">
+            <ElButton v-for="(name, mode) in modes" :key="mode" size="small" :disabled="busy"
+              :type="motion.mode === mode ? 'primary' : undefined" @click="setMotion({ mode })">{{ t(name) }}</ElButton>
           </div>
-          <p v-if="scan.show === 'light'" class="re4-lead">{{ t('scanKeepHint') }}</p>
+          <div v-if="motion.mode === 'action'" class="re4-row">
+            <ElSelect :model-value="ready ? motion.action : undefined" :placeholder="t('disChoose')" size="small"
+              :aria-label="t('disChoose')" style="width: 15em" :disabled="busy" @change="a => setMotion({ action: String(a) })">
+              <ElOption v-for="c in triggers" :key="c.id" :value="c.id" :label="c.label" />
+            </ElSelect>
+            <ElSwitch :model-value="motion.invert" :disabled="busy" size="small" :active-text="t('disInvert')" @change="v => setMotion({ invert: v === true })" />
+          </div>
+          <div class="re4-row">
+            <ElButton v-for="(name, curve) in curves" :key="curve" size="small" :disabled="busy"
+              :type="motion.curve === curve ? 'primary' : undefined" @click="setMotion({ curve })">{{ t(name) }}</ElButton>
+          </div>
+          <div class="re4-row">
+            <label v-for="[k, name, min, max] in fields" :key="k">{{ t(name) }}
+              <Re4Num :value="motion[k]" :min="min" :max="max" :disabled="busy" :aria-label="t(name)" @change="v => v !== undefined && setMotion({ [k]: v })" />
+            </label>
+          </div>
+          <p class="re4-lead">{{ t('disMotionHint') }}</p>
+          <span class="re4-small re4-muted">REF Dissolve Kit v1.9 · Xiao er</span>
         </div>
-      </section>
+      </template>
+    </section>
 
-      <section class="re4-panel re4-panel-body">
-        <div class="re4-panel-title">{{ t('dissolveShape') }}</div>
-        <p class="re4-lead">{{ t('dissolveShapeLead') }}</p>
+    <section class="re4-panel re4-panel-body dis">
+      <div class="re4-panel-title">{{ t('dissolveTransition') }}</div>
+      <div v-if="lib" class="field">
+        <span>{{ t('dissolveDefault') }}</span>
         <div class="re4-row">
-          <span>{{ t('dissolveShape') }}</span>
-          <ElSelect :model-value="current.shape" :disabled="busy" size="small" style="width: 12em" :aria-label="t('dissolveShape')" @change="setShape">
-            <ElOption value="random" :label="t('effectRandom')" />
-            <ElOption v-for="s in shapes" :key="s.id" :value="s.id" :label="shapeLabel(s.id)" />
+          <ElSelect :model-value="lib.default" :empty-values="[null, undefined]" :disabled="busy" size="small" style="width: 14em"
+            :aria-label="t('dissolveDefault')" @change="v => perform({ kind: 'dissolve-default', preset: String(v) })">
+            <ElOption value="random" :label="t('dissolveDefaultRandom')" />
+            <ElOption v-for="p in presets" :key="p.name" :value="p.name" :label="p.name" />
           </ElSelect>
+          <span class="re4-muted re4-small">{{ t('dissolveDefaultHint') }}</span>
         </div>
-      </section>
-
-      <section class="re4-panel re4-panel-body">
-        <div class="re4-panel-title">{{ t('dissolveEdge') }}</div>
-        <p class="re4-lead">{{ t('dissolveEdgeLead') }}</p>
-        <div class="re4-row dis-wrap">
-          <span>{{ t('disTint') }}</span>
-          <button v-for="c in tints" :key="c" class="dis-tint" type="button" :style="{ background: c }"
-            :aria-label="t('disTint') + ' ' + c" :title="c" :disabled="busy" @click="tint(c)" />
+      </div>
+      <div class="field">
+        <span>{{ t('uiDissolve') }}</span>
+        <div class="re4-row">
+          <ElSwitch :model-value="snapshot.settings.uiDissolveEnabled" :disabled="busy" size="small" :aria-label="t('uiDissolve')" @change="v => setting('ui_dissolve_enabled', v === true)" />
+          <span class="re4-muted re4-small">{{ t('uiDissolveTime') }}</span>
+          <Re4Num :value="snapshot.settings.uiDissolveTime" :min="0" :max="30" :disabled="busy" :aria-label="t('uiDissolveTime')"
+            @change="v => v !== undefined && setting('ui_dissolve_time', v)" />
+          <span class="re4-muted re4-small">{{ t('seconds') }}</span>
         </div>
-        <div v-for="e in current.edge" :key="e.key" class="re4-row">
-          <ElSwitch :model-value="e.on" :disabled="busy" size="small" :aria-label="label(e)" @change="v => edge(e.key, { on: v === true })" />
-          <span :class="{ 're4-muted': !e.on }">{{ label(e) }}</span>
-          <ElColorPicker v-if="e.kind === 'color'" :model-value="colorOf(e.key)" :disabled="!e.on"
-            @active-change="v => setColor(e.key, v, true)" @change="v => setColor(e.key, v)" />
-          <Re4Num v-else :value="typeof e.value === 'number' ? e.value : undefined" :min="e.min" :max="e.max" :disabled="busy || !e.on"
-            :aria-label="label(e)" @change="v => v !== undefined && edge(e.key, { value: v })" />
-          <span class="re4-muted re4-small">{{ hint(e) }}</span>
+      </div>
+      <div v-if="re4 && lib" class="field">
+        <span>{{ t('recolorLabel') }}</span>
+        <div class="sub">
+          <div class="re4-row">
+            <ElSelect :model-value="lib.recolor ?? ''" :empty-values="[null, undefined]" :disabled="busy" size="small" style="width: 14em"
+              :aria-label="t('recolorLabel')" @change="v => perform({ kind: 'dissolve-recolor', preset: String(v) })">
+              <ElOption value="" :label="t('recolorFade')" />
+              <ElOption v-for="p in lookPresets" :key="p.name" :value="p.name" :label="p.name" />
+            </ElSelect>
+            <ElSwitch v-if="lib.recolor" :model-value="lib.recolorTint !== false" :disabled="busy" size="small" :active-text="t('recolorTint')"
+              @change="v => perform({ kind: 'dissolve-recolor-tint', on: v === true })" />
+          </div>
+          <p class="re4-lead">{{ t('recolorHint') }}</p>
         </div>
-      </section>
-    </template>
-
+      </div>
+      <div v-if="lib && snapshot.configVersion === 3" class="field">
+        <span>{{ t('disRefs') }}</span>
+        <div class="re4-row">
+          <span v-for="[where, name] in refs" :key="where">{{ where }} → {{ name }}</span>
+          <span v-if="!refs.length" class="re4-muted re4-small">{{ t('disRefsNone') }}</span>
+        </div>
+      </div>
+      <div v-if="effects?.light" class="field">
+        <span>{{ t('disLight') }}</span>
+        <div class="re4-row"><span>{{ effects.light }}</span>
+          <ElButton size="small" :disabled="busy" @click="setLight('')">{{ t('scanStop') }}</ElButton></div>
+      </div>
+      <div v-if="hasRange" class="field">
+        <span>{{ t('disPickTitle') }}</span>
+        <Re4EffectRange :snapshot="snapshot" page="dissolve" :choices="choices" :visible="visible" :busy="busy" :perform="perform" :t="t" />
+      </div>
+    </section>
     <section v-if="others().length" class="re4-panel re4-panel-body">
       <div class="re4-panel-title">{{ t('dissolveOthers') }}</div>
       <p class="re4-lead">{{ t('dissolveOthersLead') }}</p>
@@ -652,19 +634,27 @@ onBeforeUnmount(() => {
 .fx-tabs button:hover { box-shadow: inset 0 0 0 1px var(--el-color-primary); }
 .hit-row label { min-width: 12em; }
 .hit-row input[type="range"] { flex: 1; max-width: 22em; min-width: 8em; accent-color: var(--el-color-primary); }
-.dis-motion { border-top: 1px solid var(--el-border-color); padding-top: 10px; margin-top: 12px; }
-.dis-wrap { flex-wrap: wrap; gap: 8px; align-items: center; }
-.dis-wrap .el-button + .el-button { margin-left: 0; }
-.dis-wrap label { display: inline-flex; gap: 4px; align-items: center; }
 .dis-tint { cursor: pointer; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--el-border-color); }
-.dis-pick { margin: 8px 0 12px; }
-.dis-options label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
-.dis-list { max-height: 14em; overflow: auto; padding-top: 8px; }
-.dis-options { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0 10px; overflow-wrap: anywhere; }
-.dis-options input, .dis-progress input { accent-color: var(--el-color-primary); }
+.dis-progress input { accent-color: var(--el-color-primary); }
+.dis-progress input { accent-color: var(--el-color-primary); }
 .dis-progress input { flex: 1; min-width: 50px; }
 .dis-progress output { min-width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
-.re4-dis-presets .re4-row { flex-wrap: wrap; gap: 6px; align-items: center; }
-.re4-dis-presets .el-button + .el-button { margin-left: 0; }
-.re4-dis-opttag { margin-left: 6px; }
+.re4-dis-presets .re4-row { gap: 6px; }
+.dis { gap: 10px; }
+.dis .el-button + .el-button, .re4-dis-presets .el-button + .el-button { margin-left: 0; }
+.dis label { display: inline-flex; gap: 4px; align-items: center; }
+.field { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 4px 12px; align-items: start; }
+.field > :first-child { padding-top: 3px; color: var(--avm-muted); }
+.sub, .group { display: grid; gap: 8px; min-width: 0; }
+.group { border-top: 1px solid var(--el-border-color); padding-top: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 8px; }
+.tile { display: grid; gap: 2px; align-content: start; padding: 7px 8px; text-align: left; font: inherit; color: inherit; background: transparent; border: 1px solid var(--el-border-color); border-radius: 8px; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+.tile small { color: var(--avm-muted); }
+.tile:hover { border-color: var(--el-color-primary); }
+.tile[aria-pressed=true] { border-color: var(--el-color-primary); box-shadow: inset 0 0 0 1px var(--el-color-primary); }
+.tile.new { align-content: center; text-align: center; border-style: dashed; }
+.swatch { display: flex; height: 18px; border-radius: 4px; overflow: hidden; margin-bottom: 3px; }
+.swatch i { flex: 1; }
+.swatch i:first-child { flex: 2; }
+@media (max-width: 560px) { .field { grid-template-columns: minmax(0, 1fr); } .field > span:empty { display: none; } }
 </style>

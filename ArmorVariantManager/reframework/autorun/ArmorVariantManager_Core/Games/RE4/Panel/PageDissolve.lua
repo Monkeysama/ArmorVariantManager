@@ -1,5 +1,5 @@
--- 溶解页(对应 web/src/re4/Re4Dissolve.vue):手动切换时的过渡、溶解预设库(默认预设、编辑 / 新建 / 改名 / 删除、
--- 形状与光边)、其他 mod 的效果。手动预览只影响当前角色。光边颜色在这里用 R / G / B 三个数值框(不做取色器)。
+-- 溶解页(对应 web/src/re4/Re4Dissolve.vue):选预设与试播、调整选中的预设(不常用的收在高级参数里)、什么时候用、其他 mod 的效果。
+-- 试播只影响当前角色。颜色在这里用 R / G / B 三个数值框(不做取色器)。
 -- 条件状态 / 整套造型 / 状态组里引用溶解预设只在 REFF 页面里做(同调色方案,独立面板不做引用)。
 local T = require("ArmorVariantManager_Core.Games.RE4.Panel.Theme")
 local D = require("ArmorVariantManager_Core.Games.RE4.Panel.Draw")
@@ -58,36 +58,41 @@ local function part_buttons(snap, visible, m, t, x, y, w)
     return y + f:height() + 6
 end
 
-local function playback(ctx, st, m, current, count, x, y, w)
+-- 动作触发还没选动作时不能播放
+local function motion_ready(snap, p)
+    if not p then return false end
+    if p.mode ~= "action" then return true end
+    for _, def in ipairs(snap.conditions or {}) do
+        if def.kind == "bool" and not def.legacy and def.id == p.action then return true end
+    end
+    return false
+end
+
+local function playback(ctx, st, current, x, y, w)
     local p, t = current and current.motion, ctx.t
-    if not p then m.play = false; return y end
+    if not p or not st.manual then return y end
     local function change(patch)
         ctx.act({ kind = "dissolve-motion", preset = current.name, change = patch })
     end
-    local ready = p.mode ~= "action"
-    local mode, used = W.segments(x, y, w - 110, {
+    W.h2(t("disMotion"), x, y)
+    y = y + 26
+    local mode, used = W.segments(x, y, w, {
         { t("disBounce"), "bounce" }, { t("disRepeat"), "repeat_up" }, { t("disAction"), "action" },
     }, p.mode)
     if mode and mode ~= p.mode then change({ mode = mode }) end
-    local top = y
     y = y + used + 6
     if p.mode == "action" then
         local ids, labels, selected = {}, {}, nil
         for _, def in ipairs(ctx.snap.conditions or {}) do
             if def.kind == "bool" and not def.legacy then
                 ids[#ids + 1], labels[#labels + 1] = def.id, def.label
-                if def.id == p.action then selected, ready = #ids, true end
+                if def.id == p.action then selected = #ids end
             end
         end
         local changed, i = W.select("motion_action", x, y, 210, 26, labels, selected, { placeholder = t("disChoose") })
         if changed and ids[i] then change({ action = ids[i] }) end
         if W.checkbox(t("disInvert"), x + 224, y, p.invert) then change({ invert = not p.invert }) end
         y = y + 32
-    end
-    if not ready or count == 0 then m.play = false end
-    if W.button(t(m.play and "disStop" or "disPlay"), x + w - 100, top, 100, 26,
-        { pressed = m.play, disabled = not ready or count == 0 }) then
-        m.play, m.percent = not m.play, 0
     end
     local curve, h = W.segments(x, y, w, {
         { t("disLinear"), "linear" }, { t("disSmooth"), "smooth" },
@@ -117,7 +122,7 @@ local function playback(ctx, st, m, current, count, x, y, w)
     return y + 30
 end
 
-local function material_range(ctx, st, page, x, y, w)
+local function material_range(ctx, st, page, x, y, w, hidden)
     local snap, t = ctx.snap, ctx.t
     if snap.configVersion ~= 3 or not snap.character or snap.character == "" then return y, {} end
     if st.manual and st.manual.character ~= snap.character then
@@ -133,9 +138,6 @@ local function material_range(ctx, st, page, x, y, w)
         m.selected = {}
         for _, k in ipairs(e[page] or {}) do m.selected[k], old[k] = true, true end
     end
-    W.h2(t("fxRange"), x, y)
-    y = y + 26
-    y = y + W.note(t(page == "damage" and "fxDamageHint" or "fxDissolveHint") .. " " .. t("fxRemember"), x, y, w) + 6
     local visible, available, keys = {}, {}, {}
     for _, row in ipairs(snap.look or {}) do
         if row.on and row.kind ~= "group" then visible[row.slot .. "/" .. row.material] = true end
@@ -147,6 +149,13 @@ local function material_range(ctx, st, page, x, y, w)
     end
     local total = 0
     for _, yes in pairs(m.selected) do if yes then total = total + 1 end end
+    if not hidden then
+        W.h2(t("fxRange"), x, y)
+        y = y + 26
+        y = y + W.note(t(page == "damage" and "fxDamageHint" or "fxDissolveHint") .. " " .. t("fxRemember"), x, y, w) + 6
+    end
+    local open = m.open and not hidden
+    if not hidden then
     local clicked, pick_w = W.button((m.open and "− " or "+ ") .. t("disPick") .. " · " .. (total > 0 and tostring(total) or t("fxAll")), x, y, nil, 26)
     if clicked then m.open = not m.open end
     local mode, used = W.segments(x + pick_w + 12, y, w - pick_w - 12, {
@@ -154,13 +163,14 @@ local function material_range(ctx, st, page, x, y, w)
     }, st.dis_label or "note")
     if mode then st.dis_label = mode end
     y = y + used + 6
-    if m.open then y = part_buttons(snap, available, m, t, x, y, w) end
+    end
+    if open then y = part_buttons(snap, available, m, t, x, y, w) end
     for _, slot in ipairs(snap.slots or {}) do
         local flow
         for _, mat in ipairs(slot.materials or {}) do
             local key = slot.id .. "/" .. mat.name
             if available[key] and not (slot.mirrored and available["body/" .. mat.name]) then
-                if m.open then
+                if open then
                     if not flow then
                         flow = W.flow(x, y, w, 14, 24)
                         flow:text(slot.label, C.muted, W.small())
@@ -203,17 +213,19 @@ end
 local function manual_preview(ctx, st, x, y, w, current, keys)
     if ctx.snap.configVersion ~= 3 or not st.manual then return y end
     local m, t = st.manual, ctx.t
-    W.h2(t("disPreview"), x, y)
-    y = y + 26
-    y = y + W.note(t("disPreviewHint"), x, y, w) + 6
-    local sx = x + D.text_mid(t("disProgress") .. " (" .. #keys .. ")", x, y, 26, C.text, W.body()) + 14
+    local ready = motion_ready(ctx.snap, current and current.motion) and #keys > 0
+    if not ready then m.play = false end
+    local bx = x + D.text_mid(t("disPreview") .. " (" .. #keys .. ")", x, y, 26, C.text, W.body()) + 12
+    if W.button(t(m.play and "disStop" or "disPlay"), bx, y, 70, 26, { pressed = m.play, disabled = not ready }) then
+        m.play, m.percent = not m.play, 0
+    end
     local reset = W.button(t("disRestore"), x + w - 105, y, 105, 26, { disabled = m.percent == 0 and not m.play })
-    local dragged, v = W.slider("dis_progress", sx, y, x + w - sx - 120, 26, m.percent, 0, 100,
+    local dragged, v = W.slider("dis_progress", bx + 82, y, math.max(40, x + w - bx - 202), 26, m.percent, 0, 100,
         { disabled = #keys == 0, step = 1, fmt = "%.0f%%" })
     m.percent = (reset or #keys == 0) and 0 or v
     if reset or dragged or #keys == 0 then m.play = false end
-    y = y + 34
-    y = playback(ctx, st, m, current, #keys, x, y, w)
+    y = y + 32
+    y = y + W.note(t("disPreviewHint"), x, y, w) + 6
     local sig = table.concat(keys, "\0")
     local value = m.play and "play" or m.percent
     if (m.sent or value ~= 0) and (m.sent ~= value or sig ~= m.sig or m.preset ~= st.dis_edit
@@ -244,7 +256,8 @@ local BONES = {
 }
 local OFFSETS = { { "ox", "scanOX" }, { "oy", "scanOY" }, { "oz", "scanOZ" } }
 
-local function scan_settings(ctx, current, x, y, w)
+-- part:"direction" 溶解方向;"band" 光边样式、显示方式与光带(高级参数)
+local function scan_settings(ctx, current, x, y, w, part)
     local s, t, snap, st = current.scan, ctx.t, ctx.snap, ctx.state
     if not s then return y end
     local re4 = snap.game == "RE4"
@@ -263,19 +276,15 @@ local function scan_settings(ctx, current, x, y, w)
         end
         y = y + f:height() + 6
     end
-    W.h2(t("scanMode"), x, y)
-    y = y + 26
+    if part == "band" then
+        W.h2(t("disBand"), x, y)
+        y = y + 26
+    else
     local modes = { { "scanOriginal", "original" }, { "scanMap", "map" }, { "scanUV", "uv" }, { "scanWorld", "world" } }
     if re4 then
         modes[5], modes[6], modes[7] = { "scanSphere", "sphere" }, { "scanCylinder", "cylinder" }, { "scanSymmetric", "symmetric" }
     end
-    buttons("mode", nil, modes)
-    local cap = re4 and fx.shapes
-    if cap then
-        note("◆ " .. t("scanCap", cap.supported, cap.total))
-        if cap.supported < cap.total then note(t("scanCompat")) end
-        if cap.forward > 0 then note(t("scanForward")) end
-    end
+    buttons("mode", "scanMode", modes)
     local spatial = re4 and (s.mode == "sphere" or s.mode == "cylinder" or s.mode == "symmetric")
     if spatial then
         note(t("scanFollow"))
@@ -318,9 +327,15 @@ local function scan_settings(ctx, current, x, y, w)
         end
         y = y + flow:height() + 4
         if s.mode == "map" then note(t("scanMapHint"))
-        elseif not spatial then note(t(world and "scanWorldHint" or "scanUVHint") .. " " .. t("scanNoiseHint")) end
+        elseif not spatial then note(t(world and "scanWorldHint" or "scanUVHint")) end
+        local cap = re4 and fx.shapes
+        if cap and cap.supported < cap.total then
+            note("◆ " .. t("scanCap", cap.supported, cap.total) .. " " .. t("scanCompat"))
+            if cap.forward > 0 then note(t("scanForward")) end
+        end
     end
-    if not re4 then return y + 8 end
+    return y + 2
+    end
     buttons("glow", "scanGlow", { { "scanOriginal", "material" }, { "scanNormal", "normal" },
         { "scanOff", "off" }, { "scanAnimated", "animated" } })
     buttons("show", "scanDisplay", { { "scanCut", "cut" }, { "scanInverse", "inverse" }, { "scanLight", "light" } })
@@ -341,61 +356,82 @@ local function scan_settings(ctx, current, x, y, w)
     if light then ratio("fill", "scanFill") end
     note(t(light and "scanLightHint" or "scanBandHint"))
     if light and s.glow == "off" then note(t("scanLightOff")) end
-    if snap.character and snap.character ~= "" and (active or light) then
-        local f = W.flow(x, y, w, 8, 26)
-        local function toggle(preset)
-            Page.leave(ctx, st)
-            ctx.act({kind="dissolve-light", preset=preset})
+    if light and snap.character and snap.character ~= "" then
+        if active ~= current.name then
+            if W.button(t("scanKeep"), x, y, nil, 26,
+                { disabled = current.motion and current.motion.mode == "action" and current.motion.action == "" }) then
+                Page.leave(ctx, st)
+                ctx.act({ kind = "dissolve-light", preset = current.name })
+            end
+            y = y + 32
         end
-        if light and active ~= current.name and f:button(t("scanKeep"),
-            {disabled=current.motion and current.motion.mode=="action" and current.motion.action==""}) then toggle(current.name) end
-        if active then
-            f:text(t("scanActive", active), C.text)
-            if f:button(t("scanStop")) then toggle("") end
-        end
-        y = y + f:height() + 6
-        if light then note(t("scanKeepHint")) end
+        note(t("scanKeepHint"))
     end
     return y + 10
 end
 
--- 新外观与正式过渡的速度(DissolveStyles 的 fx)
-local LOOK = { { "ahead", "lookAhead", 1 }, { "behind", "lookBehind", 1 }, { "rim", "lookRim", 4 } }
-local LOOK_MORE = { { "white", "lookWhite", 3 }, { "ahead_light", "lookAheadLight", 4 }, { "ahead_cells", "lookAheadCells", 1 },
-    { "ahead_dark", "lookAheadDark", 1 }, { "behind_light", "lookBehindLight", 4 }, { "behind_grid", "lookBehindGrid", 1 },
-    { "behind_flicker", "lookFlicker", 1 }, { "groups", "lookGroups", 1 } }
-local function look_settings(ctx, current, x, y, w)
-    local s, t, st = current.fx, ctx.t, ctx.state
-    if not s or ctx.snap.game ~= "RE4" then return y end
-    local cap = (ctx.snap.settings.effects or {}).shapes
-    local function change(patch) ctx.act({ kind = "dissolve-fx", preset = current.name, change = patch }) end
-    W.h2(t("lookTitle"), x, y)
-    y = y + 26
-    y = y + W.note(t("lookHint"), x, y, w) + 6
-    if cap then y = y + W.note(t("lookCap", cap.fx or 0, cap.total), x, y, w) + 6 end
-    local f = W.flow(x, y, w, 6, 26)
-    f:text(t("lookSpeed"), C.text)
-    for _, item in ipairs({ { "disLinear", "linear" }, { "disSmooth", "smooth" }, { "disSlow", "slow" }, { "disFast", "fast" } }) do
-        if f:button(t(item[1]), { pressed = s.curve == item[2] }) and s.curve ~= item[2] then change({ curve = item[2] }) end
-    end
-    y = y + f:height() + 4
-    y = y + W.note(t("lookSpeedHint"), x, y, w) + 6
-    f = W.flow(x, y, w, 8, 26)
-    if f:checkbox(t("lookOn"), s.on) then change({ on = not s.on }) end
-    if s.on then
-        f:text(t("lookColor2"), C.text)
-        for k = 1, 3 do
-            local bx, by = f:place(56, 26)
-            W.num_box(st.drafts, "look_c2_" .. current.name .. "_" .. k, bx, by + 1, 56, s.color2[k], { min = 0, max = 1 }, function(n)
-                local v = { s.color2[1], s.color2[2], s.color2[3] }
-                v[k] = n
-                change({ color2 = v })
-            end)
+local EDGE_MAIN = { cell_size = true, color = true, intensity = true }
+local TINTS = { 0xff528f, 0xff9ec2, 0xff1405, 0xff1ca6, 0x9e2eff, 0x2e73ff, 0x1ae0f2, 0xffb833, 0xffffff }
+local function edge_rows(ctx, current, x, y, w, main)
+    local t, st, preset = ctx.t, ctx.state, current.name
+    local edges = type(current.edge) == "table" and current.edge or {}
+    local label_w = 0
+    for _, e in ipairs(edges) do label_w = math.max(label_w, W.toggle_w(EDGE_TEXT[e.key] and t(EDGE_TEXT[e.key][1]) or e.key)) end
+    for _, e in ipairs(edges) do
+        if (EDGE_MAIN[e.key] or false) == main then
+            local txt = EDGE_TEXT[e.key] and t(EDGE_TEXT[e.key][1]) or e.key
+            local hit, on = W.toggle(txt, x, y, e.on == true)
+            if hit then ctx.act({ kind = "dissolve-edge", preset = preset, key = e.key, on = on }) end
+            local vx = x + label_w + 12
+            -- 关着时只显示当前值(灰字),打开才能编辑
+            local function value_box(id, bw, val, lo, hi, commit)
+                if e.on == true then
+                    W.num_box(st.drafts, id, vx, y + 2, bw, val, { min = lo, max = hi }, commit)
+                else
+                    D.text_mid(fmt(val), vx + 6, y, 28, C.faint, W.small(), bw - 6)
+                end
+                vx = vx + bw + 6
+            end
+            if e.kind == "color" then
+                local rgb = type(e.value) == "table" and e.value or { 1, 1, 1 }
+                for k = 1, 3 do
+                    value_box("dis_edge_color_" .. preset .. "_" .. k, 56, tonumber(rgb[k]), 0, 1, function(n)
+                        local nv = { rgb[1], rgb[2], rgb[3] }
+                        nv[k] = n
+                        ctx.act({ kind = "dissolve-edge", preset = preset, key = e.key, value = nv })
+                    end)
+                end
+                y = y + 32
+                local shades = W.flow(x + label_w + 12, y, w - label_w - 12, 6, 26)
+                for _, c in ipairs(TINTS) do
+                    local bx, by = shades:place(26, 26)
+                    if W.button("", bx, by, 26, 26, { tip = string.format("#%06X", c) }) then
+                        ctx.act({ kind = "dissolve-edge", preset = preset, key = "color", on = true,
+                            value = { math.floor(c / 65536) / 255, math.floor(c / 256) % 256 / 255, c % 256 / 255 } })
+                    end
+                    D.fill_circle(bx + 13, by + 13, 8, 0xff000000 + c)
+                end
+                y = y + shades:height() + 6
+            else
+                value_box("dis_edge_" .. preset .. "_" .. e.key, 70, tonumber(e.value), e.min, e.max,
+                    function(n) ctx.act({ kind = "dissolve-edge", preset = preset, key = e.key, value = n }) end)
+                local hint = EDGE_TEXT[e.key] and t(EDGE_TEXT[e.key][2]) or ""
+                y = y + math.max(30, (hint ~= "" and W.note(hint, vx + 4, y + 5, w - (vx + 4 - x)) or 0) + 10) + 4
+            end
         end
-        if f:checkbox(t("lookMore"), st.look_more) then st.look_more = not st.look_more end
-        if st.look_more and f:checkbox(t("lookUv2"), s.uv2) then change({ uv2 = not s.uv2 }) end
     end
-    y = y + f:height() + 6
+    return y
+end
+
+-- DissolveFX 外观与正式过渡的速度(DissolveStyles 的 fx)
+local LOOK = { { "ahead", "lookAhead", 1 }, { "rim", "lookRim", 4 }, { "white", "lookWhite", 3 }, { "ahead_light", "lookAheadLight", 4 },
+    { "ahead_cells", "lookAheadCells", 1 }, { "ahead_dark", "lookAheadDark", 1 }, { "behind_light", "lookBehindLight", 4 },
+    { "behind_grid", "lookBehindGrid", 1 }, { "behind_flicker", "lookFlicker", 1 }, { "groups", "lookGroups", 1 } }
+-- main:副色与残留宽度;否则为速度、开关与其余参数
+local function look_settings(ctx, current, x, y, w, main)
+    local s, t, st = current.fx, ctx.t, ctx.state
+    if not s or ctx.snap.game ~= "RE4" or main and not s.on then return y end
+    local function change(patch) ctx.act({ kind = "dissolve-fx", preset = current.name, change = patch }) end
     local function rows(list)
         for _, item in ipairs(list) do
             local key, id = item[1], "look_" .. current.name .. "_" .. item[1]
@@ -407,11 +443,84 @@ local function look_settings(ctx, current, x, y, w)
             y = y + 31
         end
     end
-    if s.on then
-        rows(LOOK)
-        if st.look_more then rows(LOOK_MORE) end
+    if main then
+        local f = W.flow(x, y, w, 8, 26)
+        f:text(t("lookColor2"), C.text)
+        for k = 1, 3 do
+            local bx, by = f:place(56, 26)
+            W.num_box(st.drafts, "look_c2_" .. current.name .. "_" .. k, bx, by + 1, 56, s.color2[k], { min = 0, max = 1 }, function(n)
+                local v = { s.color2[1], s.color2[2], s.color2[3] }
+                v[k] = n
+                change({ color2 = v })
+            end)
+        end
+        y = y + f:height() + 6
+        rows({ { "behind", "lookBehind", 1 } })
+        return y
     end
+    W.h2(t("lookSpeed"), x, y)
+    y = y + 26
+    local curve, used = W.segments(x, y, w, { { t("disLinear"), "linear" }, { t("disSmooth"), "smooth" }, { t("disSlow"), "slow" }, { t("disFast"), "fast" } }, s.curve)
+    if curve and curve ~= s.curve then change({ curve = curve }) end
+    y = y + used + 4
+    y = y + W.note(t("lookSpeedHint"), x, y, w) + 10
+    W.h2(t("lookTitle"), x, y)
+    y = y + 26
+    local cap = (ctx.snap.settings.effects or {}).shapes
+    y = y + W.note(t("lookHint") .. (cap and " " .. t("lookCap", cap.fx or 0, cap.total) or ""), x, y, w) + 6
+    local f = W.flow(x, y, w, 8, 26)
+    if f:checkbox(t("lookOn"), s.on) then change({ on = not s.on }) end
+    if s.on and f:checkbox(t("lookUv2"), s.uv2) then change({ uv2 = not s.uv2 }) end
+    y = y + f:height() + 6
+    if s.on then rows(LOOK) end
     return y + 10
+end
+
+-- 单独指定了溶解预设的地方:{ 名字, 预设 }
+local function preset_refs(snap)
+    local out = {}
+    local function add(where, name) if name and name ~= "" then out[#out + 1] = { where, name } end end
+    for _, p in ipairs(snap.base and snap.base.presets or {}) do add(p.label or p.name, p.dissolve) end
+    for _, g in ipairs(snap.groups or {}) do
+        for _, o in ipairs(g.options or {}) do add((g.label or g.name) .. " · " .. (o.label or o.name), o.dissolve) end
+    end
+    for _, s in ipairs(snap.states or {}) do add(s.label or s.name, s.dissolve) end
+    return out
+end
+
+local function argb(c)
+    local function b(v) return math.floor(math.max(0, math.min(1, tonumber(v) or 0)) * 255 + 0.5) end
+    return 0xff000000 + b(c[1]) * 65536 + b(c[2]) * 256 + b(c[3])
+end
+
+-- 预设卡片:颜色、名字、用在哪里
+local function preset_tiles(ctx, st, lib, list, refs, x, y, w)
+    local t = ctx.t
+    local f = W.flow(x, y, w, 8, 56)
+    local light = (ctx.snap.settings.effects or {}).light
+    for _, p in ipairs(list) do
+        local use = {}
+        if lib.default == p.name then use[#use + 1] = t("dissolveDefault") end
+        if lib.recolor == p.name then use[#use + 1] = t("recolorLabel") end
+        for _, r in ipairs(refs) do if r[2] == p.name then use[#use + 1] = r[1] end end
+        if light == p.name then use[#use + 1] = t("disLight") end
+        local text = #use > 0 and table.concat(use, "、") or t("disUnused")
+        local bw = math.min(w, 128)
+        local bx, by = f:place(bw, 56)
+        if W.button("", bx, by, bw, 56, { pressed = p.name == st.dis_edit, tip = p.name .. " · " .. text }) then
+            st.dis_edit, st.dis_naming = p.name, nil
+        end
+        local a, b = C.faint, nil
+        for _, e in ipairs(type(p.edge) == "table" and p.edge or {}) do
+            if e.key == "color" and e.on and type(e.value) == "table" then a = argb(e.value) end
+        end
+        if p.fx and p.fx.on and type(p.fx.color2) == "table" then b = argb(p.fx.color2) end
+        D.rect(bx + 8, by + 6, bw - 16, 6, a)
+        if b then D.rect(bx + 8 + math.floor((bw - 16) * 2 / 3), by + 6, bw - 16 - math.floor((bw - 16) * 2 / 3), 6, b) end
+        D.text_mid(p.name, bx + 8, by + 13, 22, C.text, W.body(), bw - 16)
+        D.text_mid(text, bx + 8, by + 33, 18, C.muted, W.small(), bw - 16)
+    end
+    return y + f:height() + 8
 end
 
 local function damage_presets(ctx, st, e, x, y, w)
@@ -593,47 +702,15 @@ function Page.draw(ctx, x, y, w)
         cy = cy + used + 10
     end
     local page = s.hitDamage and st.fx_tab or "dissolve"
-    local keys
-    cy, keys = material_range(ctx, st, page, x, cy, w)
-    if page == "damage" then return hit_settings(ctx, st, x, cy, w) - y + 8 end
-    -- 过渡
-    W.h2(t("dissolveTransition"), x, cy)
-    cy = cy + 28
-    local changed, v, tw = W.toggle(t("uiDissolve"), x, cy, s.uiDissolveEnabled ~= false)
-    if changed then ctx.act({ kind = "setting", id = "ui_dissolve_enabled", value = v }) end
-    local lx = x + tw + 16
-    lx = lx + D.text_mid(t("uiDissolveTime"), lx, cy, 28, C.muted, W.small()) + 8
-    W.num_box(st.drafts, "dis_time", lx, cy + 2, 70, s.uiDissolveTime, { min = 0, max = 30 }, function(n)
-        ctx.act({ kind = "setting", id = "ui_dissolve_time", value = n })
-    end)
-    D.text_mid(t("seconds"), lx + 78, cy, 28, C.muted, W.small())
-    cy = cy + 44
-    if snap.game == "RE4" and type(s.dissolvePresets) == "table" then
-        local rx, vals, labels, ri = label_row(t("recolorLabel")), { "" }, { t("recolorFade") }, 1
-        for _, p in ipairs(type(s.dissolvePresets.list) == "table" and s.dissolvePresets.list or {}) do
-            if p.fx and p.fx.on then
-                vals[#vals + 1] = p.name; labels[#labels + 1] = p.name
-                if p.name == s.dissolvePresets.recolor then ri = #vals end
-            end
-        end
-        local ch, i = W.select("dis_recolor", rx, cy + 2, 180, 24, labels, ri)
-        if ch and vals[i] then ctx.act({ kind = "dissolve-recolor", preset = vals[i] }) end
-        if ri > 1 then
-            local hit, on = W.toggle(t("recolorTint"), rx + 196, cy, s.dissolvePresets.recolorTint ~= false)
-            if hit then ctx.act({ kind = "dissolve-recolor-tint", on = on }) end
-        end
-        cy = cy + 32
-        cy = cy + W.note(t("recolorHint"), x, cy, w) + 12
+    if page == "damage" then
+        cy = material_range(ctx, st, page, x, cy, w)
+        return hit_settings(ctx, st, x, cy, w) - y + 8
     end
-
-    -- 溶解预设库
     local lib = type(s.dissolvePresets) == "table" and s.dissolvePresets or nil
+    local list = lib and type(lib.list) == "table" and lib.list or {}
+    local refs = preset_refs(snap)
     if lib then
-        local list = type(lib.list) == "table" and lib.list or {}
-        local shapes = type(lib.shapes) == "table" and lib.shapes or {}
-        local names = {}
-        for _, p in ipairs(list) do names[#names + 1] = p.name end
-        -- 正在编辑哪个:没选过 / 被删了 → 默认那个,默认是随机或空就第一个
+        -- 正在编辑哪个:没选过 / 被删了 → 切换时用的那个,它是随机或空就第一个
         local current
         for _, p in ipairs(list) do if p.name == st.dis_edit then current = p end end
         if not current then
@@ -642,50 +719,23 @@ function Page.draw(ctx, x, y, w)
             st.dis_edit = current and current.name or nil
         end
 
-        cy = manual_preview(ctx, st, x, cy, w, current, keys)
         W.h2(t("dissolvePresets"), x, cy)
-        cy = cy + 26
-        cy = cy + W.note(t("dissolvePresetsLead"), x, cy, w) + 6
-
-        -- 默认预设(含随机)
-        local ex = label_row(t("dissolveDefault"))
-        local dvals, dlabels, di = { "random" }, { t("dissolveDefaultRandom") }, 1
-        for _, n in ipairs(names) do
-            dvals[#dvals + 1] = n; dlabels[#dlabels + 1] = n
-            if n == lib.default then di = #dvals end
-        end
-        if lib.default ~= "random" and di == 1 then di = nil end
-        local ch, i = W.select("dis_default", ex, cy + 2, 180, 24, dlabels, di)
-        if ch and dvals[i] then ctx.act({ kind = "dissolve-default", preset = dvals[i] }) end
-        hint_after(ex + 192, t("dissolveDefaultHint"))
-
-        -- 编辑哪个 + 新建 / 改名 / 删除
-        ex = label_row(t("dissolvePresetEdit"))
-        if #names > 0 then
-            local ei = 1
-            for k, n in ipairs(names) do if n == st.dis_edit then ei = k end end
-            local ch2, i2 = W.select("dis_edit", ex, cy + 2, 180, 24, names, ei)
-            if ch2 and names[i2] then st.dis_edit = names[i2]; st.dis_naming = nil end
-            ex = ex + 192
-        else
-            ex = ex + D.text_mid(t("dissolveNone"), ex, cy, 28, C.muted, W.small()) + 12
-        end
-        local clicked, bw = W.button(t("dissolvePresetNew"), ex, cy + 1, nil, 26, { font = W.small() })
-        if clicked then st.dis_naming, st.dis_kit = { mode = "new" }, nil end
-        ex = ex + bw + 6
+        cy = cy + 28
+        if #list == 0 then cy = cy + W.note(t("dissolveNone"), x, cy, w) + 6 end
+        cy = preset_tiles(ctx, st, lib, list, refs, x, cy, w)
+        for _, p in ipairs(list) do if p.name == st.dis_edit then current = p end end
+        local f = W.flow(x, cy, w, 6, 26)
+        if f:button(t("dissolvePresetNew")) then st.dis_naming, st.dis_kit = { mode = "new" }, nil end
         if current then
-            local c2, bw2 = W.button(t("rename"), ex, cy + 1, nil, 26, { font = W.small() })
-            if c2 then st.dis_naming = { mode = "rename" } end
-            ex = ex + bw2 + 6
-            local c3 = W.button(t("delete"), ex, cy + 1, nil, 26, { kind = "danger", font = W.small() })
-            if c3 then
+            if f:button(t("rename")) then st.dis_naming = { mode = "rename" } end
+            if f:button(t("delete"), { kind = "danger" }) then
                 local name = current.name
                 ctx.confirm(t("dissolvePresetDelete"), t("dissolvePresetDeleteBody", name), function()
                     ctx.act({ kind = "dissolve-preset-delete", preset = name })
                 end)
             end
         end
-        cy = cy + 34
+        cy = cy + f:height() + 8
 
         -- 新建 / 改名:输入名字回车提交(新建时复制正在编辑的预设)
         if st.dis_naming then
@@ -716,80 +766,95 @@ function Page.draw(ctx, x, y, w)
                 cy = cy + kf:height() + 8
             end
         end
-        cy = cy + 6
+        local _, keys = material_range(ctx, st, page, x, cy, w, true)
+        cy = manual_preview(ctx, st, x, cy, w, current, keys)
 
         if current then
-            cy = look_settings(ctx, current, x, cy, w)
-            cy = scan_settings(ctx, current, x, cy, w)
-            -- 形状
-            W.h2(t("dissolveShape"), x, cy)
-            cy = cy + 26
-            cy = cy + W.note(t("dissolveShapeLead"), x, cy, w) + 6
+            W.h2(t("dissolveAdjust", current.name), x, cy)
+            cy = cy + 28
+            local shapes = type(lib.shapes) == "table" and lib.shapes or {}
             local sx = label_row(t("dissolveShape"))
             local svals, slabels, si = { "random" }, { t("effectRandom") }, 1
             for _, sh in ipairs(shapes) do
                 svals[#svals + 1] = sh.id; slabels[#slabels + 1] = pick(sh.label) or sh.id
                 if sh.id == current.shape then si = #svals end
             end
-            local ch3, i3 = W.select("dis_shape", sx, cy + 2, 160, 24, slabels, si)
-            if ch3 and svals[i3] then ctx.act({ kind = "dissolve-preset-shape", preset = current.name, shape = svals[i3] }) end
-            cy = cy + 40
-
-            -- 光边
-            local edges = type(current.edge) == "table" and current.edge or {}
-            W.h2(t("dissolveEdge"), x, cy)
-            cy = cy + 26
-            cy = cy + W.note(t("dissolveEdgeLead"), x, cy, w) + 6
-            local shades = W.flow(x, cy, w, 6, 26)
-            shades:text(t("disTint"), C.muted, W.small())
-            for _, c in ipairs({ 0xff528f, 0xff9ec2, 0xff1405, 0xff1ca6, 0x9e2eff, 0x2e73ff, 0x1ae0f2, 0xffb833, 0xffffff }) do
-                local bx, by = shades:place(26, 26)
-                if W.button("", bx, by, 26, 26, { tip = string.format("#%06X", c) }) then
-                    ctx.act({ kind = "dissolve-edge", preset = current.name, key = "color", on = true,
-                        value = { math.floor(c / 65536) / 255, math.floor(c / 256) % 256 / 255, c % 256 / 255 } })
-                end
-                D.fill_circle(bx + 13, by + 13, 8, 0xff000000 + c)
-            end
-            cy = cy + shades:height() + 6
-            local label_w = 0
-            for _, e in ipairs(edges) do
-                local txt = EDGE_TEXT[e.key] and t(EDGE_TEXT[e.key][1]) or e.key
-                label_w = math.max(label_w, W.toggle_w(txt))
-            end
-            local preset = current.name
-            for _, e in ipairs(edges) do
-                local txt = EDGE_TEXT[e.key] and t(EDGE_TEXT[e.key][1]) or e.key
-                local hint = EDGE_TEXT[e.key] and t(EDGE_TEXT[e.key][2]) or ""
-                local ch4, on = W.toggle(txt, x, cy, e.on == true)
-                if ch4 then ctx.act({ kind = "dissolve-edge", preset = preset, key = e.key, on = on }) end
-                local vx = x + label_w + 12
-                -- 关着时只显示当前值(灰字),打开才能编辑
-                local function value_box(id, bw3, val, lo, hi, commit)
-                    if e.on == true then
-                        W.num_box(st.drafts, id, vx, cy + 2, bw3, val, { min = lo, max = hi }, commit)
-                    else
-                        D.text_mid(fmt(val), vx + 6, cy, 28, C.faint, W.small(), bw3 - 6)
-                    end
-                    vx = vx + bw3 + 6
-                end
-                if e.kind == "color" then
-                    local rgb = type(e.value) == "table" and e.value or { 1, 1, 1 }
-                    for k = 1, 3 do
-                        value_box("dis_edge_color_" .. preset .. "_" .. k, 56, tonumber(rgb[k]), 0, 1, function(n)
-                            local nv = { rgb[1], rgb[2], rgb[3] }
-                            nv[k] = n
-                            ctx.act({ kind = "dissolve-edge", preset = preset, key = e.key, value = nv })
-                        end)
-                    end
-                else
-                    value_box("dis_edge_" .. preset .. "_" .. e.key, 70, tonumber(e.value), e.min, e.max,
-                        function(n) ctx.act({ kind = "dissolve-edge", preset = preset, key = e.key, value = n }) end)
-                end
-                hint_after(vx + 4, hint)
+            local ch, i = W.select("dis_shape", sx, cy + 2, 160, 24, slabels, si)
+            if ch and svals[i] then ctx.act({ kind = "dissolve-preset-shape", preset = current.name, shape = svals[i] }) end
+            cy = cy + 34
+            cy = scan_settings(ctx, current, x, cy, w, "direction")
+            cy = edge_rows(ctx, current, x, cy, w, true)
+            cy = look_settings(ctx, current, x, cy, w, true)
+            if W.button((st.dis_adv and "− " or "+ ") .. t("disAdvanced"), x, cy, nil, 26) then st.dis_adv = not st.dis_adv end
+            cy = cy + 36
+            if st.dis_adv then
+                cy = look_settings(ctx, current, x, cy, w)
+                W.h2(t("dissolveEdge"), x, cy)
+                cy = cy + 26
+                cy = cy + W.note(t("dissolveEdgeLead"), x, cy, w) + 6
+                cy = edge_rows(ctx, current, x, cy, w, false) + 6
+                if snap.game == "RE4" then cy = scan_settings(ctx, current, x, cy, w, "band") end
+                cy = playback(ctx, st, current, x, cy, w)
             end
             cy = cy + 8
         end
     end
+
+    -- 什么时候用
+    W.h2(t("dissolveTransition"), x, cy)
+    cy = cy + 28
+    if lib then
+        local ex = label_row(t("dissolveDefault"))
+        local vals, labels, di = { "random" }, { t("dissolveDefaultRandom") }, 1
+        for _, p in ipairs(list) do
+            vals[#vals + 1] = p.name; labels[#labels + 1] = p.name
+            if p.name == lib.default then di = #vals end
+        end
+        if lib.default ~= "random" and di == 1 then di = nil end
+        local ch, i = W.select("dis_default", ex, cy + 2, 180, 24, labels, di)
+        if ch and vals[i] then ctx.act({ kind = "dissolve-default", preset = vals[i] }) end
+        hint_after(ex + 192, t("dissolveDefaultHint"))
+    end
+    local changed, v, tw = W.toggle(t("uiDissolve"), x, cy, s.uiDissolveEnabled ~= false)
+    if changed then ctx.act({ kind = "setting", id = "ui_dissolve_enabled", value = v }) end
+    local lx = x + tw + 16
+    lx = lx + D.text_mid(t("uiDissolveTime"), lx, cy, 28, C.muted, W.small()) + 8
+    W.num_box(st.drafts, "dis_time", lx, cy + 2, 70, s.uiDissolveTime, { min = 0, max = 30 }, function(n)
+        ctx.act({ kind = "setting", id = "ui_dissolve_time", value = n })
+    end)
+    D.text_mid(t("seconds"), lx + 78, cy, 28, C.muted, W.small())
+    cy = cy + 36
+    if snap.game == "RE4" and lib then
+        local rx, vals, labels, ri = label_row(t("recolorLabel")), { "" }, { t("recolorFade") }, 1
+        for _, p in ipairs(list) do
+            if p.fx and p.fx.on then
+                vals[#vals + 1] = p.name; labels[#labels + 1] = p.name
+                if p.name == lib.recolor then ri = #vals end
+            end
+        end
+        local ch, i = W.select("dis_recolor", rx, cy + 2, 180, 24, labels, ri)
+        if ch and vals[i] then ctx.act({ kind = "dissolve-recolor", preset = vals[i] }) end
+        if ri > 1 then
+            local hit, on = W.toggle(t("recolorTint"), rx + 196, cy, lib.recolorTint ~= false)
+            if hit then ctx.act({ kind = "dissolve-recolor-tint", on = on }) end
+        end
+        cy = cy + 32
+        cy = cy + W.note(t("recolorHint"), x, cy, w) + 8
+    end
+    if lib and snap.configVersion == 3 then
+        local rows = {}
+        for _, r in ipairs(refs) do rows[#rows + 1] = r[1] .. " → " .. r[2] end
+        local rx = label_row(t("disRefs"))
+        hint_after(rx, #rows > 0 and table.concat(rows, "    ") or t("disRefsNone"))
+    end
+    local light = (s.effects or {}).light
+    if light and light ~= "" and snap.character and snap.character ~= "" then
+        local f = W.flow(x, cy, w, 8, 26)
+        f:text(t("scanActive", light), C.text)
+        if f:button(t("scanStop")) then Page.leave(ctx, st); ctx.act({ kind = "dissolve-light", preset = "" }) end
+        cy = cy + f:height() + 8
+    end
+    cy = material_range(ctx, st, page, x, cy + 4, w)
 
     -- 其他 mod 的效果
     local others = {}
