@@ -9,6 +9,7 @@ release
 /docs/*
 !/docs/RE4_USER_MANUAL_EN.md
 !/docs/RE4_TEXTURES.md
+!/docs/RE4_EFFECTS.md
 
 Debug/
 ArmorVariantManager/reframework/data/ArmorVariantManager/Runtime/
