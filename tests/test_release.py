@@ -140,6 +140,8 @@ class ReleaseTests(unittest.TestCase):
                     manifest = json.loads(z.read("reframework/reff/plugins/monkeysama.avm/manifest.json"))
                     self.assertEqual(manifest["games"], ["RE4", "RE9", "ONIMUSHA_WOTS"])
                     self.assertEqual(manifest["version"], "1.2.3-re")
+                    self.assertEqual(manifest["author"], "Dimcirui")
+                    self.assertIn(b'"Dimcirui"', z.read("reframework/autorun/ArmorVariantManager.lua"))
                 (directory / "reframework/autorun/extra.lua").write_text("return {}", encoding="utf-8")
                 with self.assertRaises(RuntimeError):
                     release.verify_release(directory, "re")

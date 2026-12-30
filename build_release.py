@@ -261,6 +261,9 @@ def copy_reff_plugin(destination: Path, game: str = "universal", version: str | 
     manifest["games"] = manifest_games(game)
     if version is not None:
         manifest["version"] = version
+    if game == "re":
+        # RE 版单独维护，署名以它自己的入口为准
+        manifest["author"] = re.search(r'^local author = "([^"]+)"', RE_ENTRY.read_text(encoding="utf-8"), re.M)[1]
     (target / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     for source in reff_files(game)[1:]:
         output = target / source.relative_to(plugin_root(game))
