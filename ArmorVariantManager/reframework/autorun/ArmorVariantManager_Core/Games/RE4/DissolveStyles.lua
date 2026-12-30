@@ -650,6 +650,26 @@ function Styles.new(opt)
         local row = active[tostring(mesh) .. "_" .. tostring(j)]
         return row and row.look
     end
+    -- 毛皮这一轮的过渡(毛皮模板没有前沿,由 Dissolve.lua 按前沿的位置调毛长)。range = { 低, 高 },站立时离根节点的高度(米)。
+    -- 返回 curve、fx,以及前沿到达 / 离开这一块时的进度 from、to;没有高度或不是世界方向时没有这两项
+    function api.fur_plan(preset, range)
+        local name, lib = resolve({ preset = preset })
+        local it = lib and lib.items[name]
+        if not it then return {} end
+        local fx, s = clean_fx(it.fx), clean_scan(it.scan)
+        local out = { curve = fx.curve, fx = fx.on }
+        local lo, hi = tonumber(type(range) == "table" and range[1]), tonumber(type(range) == "table" and range[2])
+        if s.mode ~= "world" or not lo or not hi then return out end
+        local e = edge_params(it.edge) or {}
+        local edge, noise = (e.Dissolve_Edge or {})[1] or 0, (e.Dissolve_Edge or {})[2] or 0
+        local lead, tail = fx.on and math.max(fx.ahead, edge) or 0, fx.on and fx.behind or 0
+        local function along(y) return clamp(((y - s.height) * math.sin(math.rad(s.pitch)) + s.length / 2) / s.length, 0, 1) end
+        local a, b = along(lo), along(hi)
+        if a > b then a, b = b, a end
+        out.from = (a / (1 + noise) + lead) / (1 + lead + tail)
+        out.to = ((b + noise) / (1 + noise) + tail) / (1 + lead + tail)
+        return out
+    end
     -- 出现方写 Dissolve_Flag.y = 1(只有新外观按「倒放的消失」解释它)
     function api.set_appear(mesh, j, on)
         local row = active[tostring(mesh) .. "_" .. tostring(j)]

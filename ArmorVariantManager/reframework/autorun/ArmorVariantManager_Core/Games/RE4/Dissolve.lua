@@ -9,6 +9,7 @@
 -- 结束时变量恢复成 mdf2 的值。
 -- 例外:DissolveFX 模板用新外观画时,y = 1 是从另一端倒放的消失。出现方改写 y = 1、比例 0 → 1,
 -- 和同时消失的旧衣服共用一条前沿;中途反向时保留这种写法,只把比例往回走。
+-- 壳层毛皮的模板没有前沿,改为调毛长(fur_write):前沿扫过之后长出来,扫到之前缩回去。
 -- 溶解换色(recolor_*)也写比例,但材质始终可见:由 Recolor.lua 推进,换装开始时让位。
 --
 -- 两种驱动:
@@ -65,12 +66,28 @@ end
 
 local function try(f) local ok, r = pcall(f); if ok then return r end; return nil end
 
--- settings = { enabled, dur, forward };nil / 未启用 = 瞬间开关
+-- settings = { enabled, dur, forward, reverse };nil / 未启用 = 瞬间开关。reverse = 前沿从另一端走回来(只有新外观有区别)
 function Dissolve.use(settings)
     if type(settings) ~= "table" or settings.enabled ~= true then current = OFF; return end
     -- preset = 这次过渡用的溶解预设名(nil = 默认),交给内置样式
     current = { enabled = true, forward = settings.forward ~= false, dur = math.max(0, tonumber(settings.dur) or 0.5),
+        reverse = settings.reverse == true,
         preset = type(settings.preset) == "string" and settings.preset or nil }
+end
+
+-- 毛丝由 ShellFurMesh 单独画,网格的材质参数影响不到它们;毛长是它的 ShellFurParam 的 ShellHeight(按材质名对应,没列出的调不了)
+local FUR_MARK, FUR_SPAN = "Fur_HeightCurve", 0.2
+local function fur_shell(mesh, name)
+    return try(function()
+        local c = mesh:call("get_GameObject"):call("getComponent(System.Type)", sdk.typeof("via.render.ShellFurMesh"))
+        for i = 0, c:call("getFurParametersCount") - 1 do
+            local p = c:call("getFurParameters", i)
+            if p and p:call("get_MaterialName") == name then return p end
+        end
+    end)
+end
+local function fur_length(v, k)
+    if v.shell and v.length0 then try(function() v.shell:call("set_ShellHeight", v.length0 * k) end) end
 end
 
 local function find_var(mesh, j)
@@ -80,12 +97,20 @@ local function find_var(mesh, j)
     local key = tostring(mesh) .. "_" .. tostring(j) .. "_" .. name .. "_" .. (resource or "")
     local v = var_cache[key]
     if v == nil then
-        local rate, flag
+        local rate, flag, fur
         for k = 0, (try(function() return mesh:call("getMaterialVariableNum", j) end) or 0) - 1 do
             local n = try(function() return mesh:call("getMaterialVariableName", j, k) end)
-            if n == RATE then rate = k elseif n == FLAG then flag = k end
+            if n == RATE then rate = k elseif n == FLAG then flag = k
+            elseif n == FUR_MARK then fur = true end
         end
         v = false
+        if fur and not rate then
+            v = { fur = true, resource = resource, name = name }
+            local old = live_v[tostring(mesh) .. "_" .. tostring(j)]
+            if old and old.fur and old.name == name then
+                v.shell, v.length0, v.from, v.to = old.shell, old.length0, old.from, old.to
+            end
+        end
         if rate then
             local f0 = flag and try(function() return mesh:call("getMaterialFloat4", j, flag) end)
             v = { rate = rate, resource = resource, name = name, flag = f0 and flag or nil,
@@ -100,7 +125,36 @@ local function find_var(mesh, j)
     return v or nil
 end
 
-Dissolve.preview_vars = find_var
+Dissolve.preview_vars = function(mesh, j)
+    local v = find_var(mesh, j)
+    return v and not v.fur and v or nil
+end
+
+-- 毛皮在前沿的哪一段:材质名对应的高度范围由配置的 fur_ranges 给出(见 ModelV3 文件头),换算见 DissolveStyles 的 fur_plan。
+-- 返回这次过渡的速度曲线和画法
+local function fur_begin(mesh, j, v)
+    if not live_v[tostring(mesh) .. "_" .. tostring(j)] then
+        v.shell = fur_shell(mesh, v.name)
+        v.length0 = v.shell and try(function() return v.shell:call("get_ShellHeight") end)
+    end
+    local range = type(Dissolve.fur_ranges) == "table" and Dissolve.fur_ranges[v.name] or nil
+    local plan = Dissolve.styles and Dissolve.styles.fur_plan and Dissolve.styles.fur_plan(current.preset, range) or {}
+    v.from, v.to, v.shown = plan.from, plan.to, nil
+    return plan
+end
+
+-- rate = 前沿的位置。appear 时前沿走过的部分是有衣服的,毛在前沿离开这一块之后长;否则毛在前沿到达之前缩完。
+-- 不知道位置的毛皮最先缩、最后长
+local function fur_write(mesh, j, v, rate, appear)
+    local room = appear and 1 - (v.to or 1 - FUR_SPAN) or (v.from or FUR_SPAN)
+    room = math.max(0.02, math.min(FUR_SPAN, room))
+    local g = appear and (rate - (1 - room)) / room or (room - rate) / room
+    if appear and v.to then g = (rate - v.to) / room elseif not appear and v.from then g = (v.from - rate) / room end
+    g = math.max(0, math.min(1, g))
+    -- 毛长为 0 时直接关掉,露出底面
+    if v.shown ~= (g > 0) then v.shown = g > 0; enable(mesh, j, v.shown) end
+    fur_length(v, g * g * (3 - 2 * g))
+end
 
 function Dissolve.write_flag(mesh, j, index, x, z, w)
     local y
@@ -124,6 +178,7 @@ local function write(mesh, j, v, phase, forward, u, appear)
     if appear then rate = 1 - rate end
     if Morph then return Morph.write(mesh, v, rate) end
     live_v[tostring(mesh) .. "_" .. tostring(j)] = v
+    if v.fur then return fur_write(mesh, j, v, rate, appear) end
     try(function() mesh:call("setMaterialFloat4", j, v.rate, Vector4f.new(rate, rate, rate, forward and 0 or 1)) end)
     if v.flag then
         local f = v.flag0
@@ -135,6 +190,10 @@ end
 local function restore(mesh, j, v)
     if Morph then return Morph.release(v) end
     live_v[tostring(mesh) .. "_" .. tostring(j)] = nil
+    if v.fur then
+        fur_length(v, 1)
+        return
+    end
     try(function() mesh:call("setMaterialFloat4", j, v.rate, Vector4f.new(0, 0, 0, 0)) end)
     if v.flag then
         local f = v.flag0
@@ -219,18 +278,18 @@ function Dissolve.set_material(mesh, j, want, cur, instant)
     end
     if cur == (phase == "show") and not a then return end
     end_recolor(key)
-    Effects.bind(mesh, j, { preset = current.preset })
-    local look = look_of(mesh, j)
+    if not v.fur then Effects.bind(mesh, j, { preset = current.preset }) end
+    local look = v.fur and fur_begin(mesh, j, v) or look_of(mesh, j)
     local n = { mesh = mesh, j = j, v = v, phase = phase, forward = current.forward, u = start_u(a), dur = current.dur,
         curve = look and look.curve or "linear", t = 0 }
     n.u0 = n.u
     if look and look.fx then
-        n.appear = phase == "show"
+        n.appear = (phase == "show") ~= current.reverse
         if a then n.appear, n.forward = a.appear, a.forward end
-        Dissolve.styles.set_appear(mesh, j, n.appear)
+        if not v.fur then Dissolve.styles.set_appear(mesh, j, n.appear) end
     end
     write(mesh, j, v, phase, n.forward, n.u, n.appear)
-    if phase == "show" and cur ~= true then enable(mesh, j, true) end
+    if phase == "show" and cur ~= true and not v.fur then enable(mesh, j, true) end
     mat_anims[key] = n
 end
 
@@ -362,12 +421,13 @@ function Dissolve.drive_material(mesh, j, with_on, p, cur)
     if (p > 0 and p < 1) or cur ~= ((p >= 1) == with_on) then end_recolor(key) end
     if v and p > 0 and p < 1 then
         -- 只在刚进入中间段时绑定一次;驱动期间每帧都会走到这里
-        if driven[key] == nil then Effects.bind(mesh, j) end
-        if cur ~= true then enable(mesh, j, true) end
+        if driven[key] == nil and not v.fur then Effects.bind(mesh, j) end
+        if driven[key] == nil and v.fur then v.look = fur_begin(mesh, j, v) end
+        if cur ~= true and not v.fur then enable(mesh, j, true) end
         if driven[key] ~= p or a then
-            local look = look_of(mesh, j)
+            local look = v.fur and v.look or look_of(mesh, j)
             local appear = look and look.fx and with_on or false
-            if look and look.fx then Dissolve.styles.set_appear(mesh, j, appear) end
+            if look and look.fx and not v.fur then Dissolve.styles.set_appear(mesh, j, appear) end
             write(mesh, j, v, with_on and "show" or "hide", true, p, appear)
             driven[key] = p
         end

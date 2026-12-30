@@ -1705,6 +1705,11 @@ function Main.start(ctx)
                 local tr = choose_transition(layer_of(config, key), old, cur) or { enabled = false }
                 trans_seq = trans_seq + 1
                 tr.seq = trans_seq
+                -- 切回刚换下的那一套整套造型:分界线沿原路走回去,再切过来又是原来的方向
+                if key == "base" then
+                    tr.reverse = cur.name == ds.base_from and not ds.base_reversed
+                    ds.base_from, ds.base_reversed = old.name, tr.reverse
+                end
                 ds.trans[key] = tr
                 if switched then switched[key] = true end
             end
@@ -1815,6 +1820,7 @@ function Main.start(ctx)
                 return Dissolve.transition_layer(owner[slot] and owner[slot][mat],
                     prev_owner[slot] and prev_owner[slot][mat], trans)
             end
+            Dissolve.fur_ranges = config.fur_ranges
             apply_resolved(source, resolved, use_preview, owner_of, trans, drive_map, config.armor_mirrors_body == true,
                 Main.effects.scope(global_config, "dissolve", kind_id))
             -- 记住这次谁写了哪个材质;没写到的沿用旧的,好让"放手"那一帧还找得到是哪一层
