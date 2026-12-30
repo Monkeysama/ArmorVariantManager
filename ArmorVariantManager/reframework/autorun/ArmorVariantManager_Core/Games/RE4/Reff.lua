@@ -459,7 +459,7 @@ function Reff.new(deps)
             local multi = M3.is_multi(g)
             local row = { name = g.name, label = label_if(g.name, M3.group_label(g, language())), active = g.active, effective = (not multi) and v3.picks[key] or nil,
                 fromState = (not multi) and (info.layers[key] or {}).prio or nil, options = {}, bases = g.bases,
-                shown = M3.group_shown_for(g, v3.picks.base), multi = multi, actives = multi and (g.actives or {}) or nil }
+                shown = M3.group_shown_for(g, v3.picks.base), multi = multi, actives = multi and (g.actives or {}) or nil, under = g.under }
             for _, name in ipairs(g.order) do
                 local o = { name = name, label = label_if(name, M3.option_label(g, name, language())), values = values_of(g.options[name]), height = (g.heights or {})[name],
                     palette = (g.palettes or {})[name], dissolve = (g.dissolves or {})[name], sks = (g.sks or {})[name] }
@@ -472,6 +472,9 @@ function Reff.new(deps)
                     if o.fromState and (row.fromState == nil or o.fromState < row.fromState) then row.fromState = o.fromState end
                 end
                 row.options[#row.options + 1] = o
+                -- 折叠到另一组的单选组里,什么都不改的选项(「跟随整套」)和「（无）」是一回事
+                if g.under and not multi and not row.follow and next(o.values) == nil and not (o.height or o.palette or o.dissolve)
+                    and next(o.sks or {}) == nil then row.follow = name end
             end
             snapshot.groups[#snapshot.groups + 1] = row
         end
@@ -602,6 +605,7 @@ function Reff.new(deps)
                 -- 新版特性:生效值、是否为自动、关掉后是否还有装过的钩子(要 Reset Scripts 才完全卸下)
                 newFeatures = deps.features_on == nil or deps.features_on() == true,
                 newFeaturesAuto = g.new_features == nil,
+                partsOpen = g.parts_open == true,
                 extrasInstalled = deps.extras_installed ~= nil and deps.extras_installed() == true,
                 uiDissolveTime = tonumber(g.ui_dissolve_time) or 1.0,
                 -- 「溶解」页的溶解预设库(全局,见 DissolveStyles):{ default, list = { name, shape, edge }, shapes }
@@ -661,6 +665,8 @@ function Reff.new(deps)
         end,
         -- 复选组:打开 / 关闭一个选项;选择方式(on = 复选)
         ["option-on"] = function(p, cfg) return OpsV3.set_option_on(cfg, str(p.group), str(p.option), p.on == true) end,
+        -- 一次开关多个选项(「全部」、拖动连选)
+        ["options-set"] = function(p, cfg) return OpsV3.set_options_on(cfg, str(p.group), p.options, p.on == true) end,
         ["group-multi"] = function(p, cfg) return OpsV3.set_group_multi(cfg, str(p.group), p.on == true) end,
         auto = function(p, cfg) return OpsV3.set_auto(cfg, p.enabled == true) end,
         ["armor-mirror"] = function(p, cfg) return Ops.set_armor_mirror(cfg, p.enabled == true) end,
@@ -889,6 +895,8 @@ function Reff.new(deps)
             for _, n in ipairs(type(p.bases) == "table" and p.bases or {}) do if type(n) == "string" then list[#list + 1] = n end end
             return OpsV3.set_group_bases(cfg, p.group, list)
         end,
+        -- 快速切换页里折叠到另一组的「分件」下面;under = "" 取消
+        ["group-under"] = function(p, cfg) return OpsV3.set_group_under(cfg, p.group, str(p.under)) end,
         ["group-delete"] = function(p, cfg, cur)
             if not M3.find_group(cfg, p.group) then return false end
             deps.snapshot_before_destructive(cur.kind_id)

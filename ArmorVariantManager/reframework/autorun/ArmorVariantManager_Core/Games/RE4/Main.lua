@@ -70,6 +70,8 @@ function Main.start(ctx)
             for id in pairs(Ops.hit_limits) do Ops.set_global(global_config, id, loaded[id]) end
         end
         if type(loaded.height_enabled) == "boolean" then global_config.height_enabled = loaded.height_enabled end
+        -- 快速切换页「分件」展开着没有
+        if type(loaded.parts_open) == "boolean" then global_config.parts_open = loaded.parts_open end
         -- 新版特性开关(见下面 Main.features_on);没存过 = 自动
         if type(loaded.new_features) == "boolean" then global_config.new_features = loaded.new_features end
         if tonumber(loaded.ui_dissolve_time) then global_config.ui_dissolve_time = tonumber(loaded.ui_dissolve_time) end

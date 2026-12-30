@@ -2,6 +2,7 @@
 // 用一份内存里的 v3 配置模拟 Games/RE4/Reff.lua：每次快照都从这份数据重新生成，结算规则同 ModelV3。
 //   &re4-v2    先给一份旧配置（configVersion = 2），点「迁移旧配置」后变成 v3
 //   &re4-empty 没有角色
+//   &re4-parts 多选的「隐藏单件」和折叠在「整套配色」下的分件配色
 //   &re4-null  空表按 REFramework 的习惯序列化成 null
 import type { HitField, Re4CameraSettings, Re4Action, Re4ConditionDef, Re4DissolveEdge, Re4DissolvePreset, Re4Hotkey, Re4Palette, Re4PaletteMaterial, Re4PaletteOverride, Re4PaletteProfile, Re4PaletteValue, Re4Result, Re4Snapshot, Re4State, Re4StateKind } from '../src/re4/types';
 
@@ -14,7 +15,7 @@ interface State {
   palette?: string;
   dissolve?: string;
 }
-interface Group { name: string; options: Record<string, Values>; order: string[]; active: string }
+interface Group { name: string; options: Record<string, Values>; order: string[]; active: string; multi?: boolean; actives?: string[]; under?: string }
 interface Config {
   base: { presets: Record<string, Values>; order: string[]; active: string };
   groups: Group[]; auto: boolean; states: State[]; notes: Record<string, string>; armorMirror: boolean; source?: string;
@@ -114,6 +115,16 @@ export function installRe4Fixture() {
   const params = new URLSearchParams(location.search);
   const re9 = params.has('re9');
   let config = initial();
+  if (params.has('re4-parts')) {
+    const colours = ['白色', '薄荷', '黑白', '黑金', '黑红', '黑粉', '灰色', '海军蓝', '深蓝'];
+    const colour = (name: string, under?: string): Group => ({ name, under, active: under ? '跟随整套' : '白色', order: [...(under ? ['跟随整套'] : []), ...colours],
+      options: { ...(under ? { '跟随整套': {} } : {}), ...Object.fromEntries(colours.map(n => [n, { 'body/Shirt': true }])) } });
+    const hide = ['护目镜', '外套', '领带', '腰带', '针剂', '绷带', '长袜', '靴子', '耳朵', '尾巴'];
+    config.groups.push(colour('整套配色'), ...['外套配色', '连衣裙与领带配色', '腰带、针剂与护目镜配色', '靴子、长袜与绷带配色'].map(n => colour(n, '整套配色')),
+      { name: '隐藏单件', multi: true, actives: ['领带'], active: '', order: hide, options: Object.fromEntries(hide.map(n => [n, { 'hair/Clip': false }])) });
+    config.states.push({ name: '掉耳朵', enabled: true, exclusive: false, logic: 'AND', hold: 0, fade_in: 0, fade_out: 0,
+      conditions: [{ type: 'is_battle', value: true }], targets: [{ group: '隐藏单件', option: '耳朵' }] });
+  }
   let version: 2 | 3 = params.has('re4-v2') ? 2 : 3;
   const scopes: Record<string, Partial<Record<'dissolve' | 'damage', string[]>>> = {};
   const rows: HitField[] = [
@@ -127,7 +138,7 @@ export function installRe4Fixture() {
   let hitSelected: string | undefined;
   const settings = { weaponHideStorage: false, uiDissolveEnabled: true, uiDissolveTime: 1, blockGameMouse: true, heightEnabled: true, hitRecordEnabled: re9 ? undefined : true,
     hitDamage: re9 ? undefined : { size: 1, strength: 1, recovery: 1, status: { scaled: 0 } },
-    newFeatures: !params.has('nf-off'), newFeaturesAuto: true, extrasInstalled: false };
+    newFeatures: !params.has('nf-off'), newFeaturesAuto: true, partsOpen: false, extrasInstalled: false };
   // 模型高度(夹具简化:不跟改名 / 删除走)。键:'base|预设' / 'g:组|选项'
   const heights: Record<string, number> = {};
   const scales: Record<string, Record<string, { x: number; y: number; z: number }>> = {};
@@ -360,7 +371,10 @@ export function installRe4Fixture() {
       base: { active: config.base.active, effective: effBase, fromState: r.claims.base?.i,
         presets: config.base.order.map(name => ({ name, label: lab(name), values: config.base.presets[name], match: { status: 'ok', skipped: [] }, height: heights['base|' + name], palette: palRefs['base|' + name], dissolve: disRefs['base|' + name] })) },
       groups: config.groups.map(g => ({ name: g.name, label: lab(g.name), active: g.active, effective: pick('g:' + g.name, g.active),
-        fromState: r.claims['g:' + g.name]?.i, options: g.order.map(name => ({ name, label: lab(name), values: g.options[name], height: heights[`g:${g.name}|${name}`], palette: palRefs[`g:${g.name}|${name}`], dissolve: disRefs[`g:${g.name}|${name}`] })) })),
+        fromState: r.claims['g:' + g.name]?.i, multi: g.multi, actives: g.multi ? g.actives : undefined, under: g.under,
+        follow: g.under ? g.order.find(n => !Object.keys(g.options[n]).length) : undefined,
+        options: g.order.map(name => ({ name, ...(g.multi ? { on: g.actives!.includes(name), fromState: r.claims['g:' + g.name]?.option === name ? r.claims['g:' + g.name]?.i : undefined,
+          effective: g.actives!.includes(name) || r.claims['g:' + g.name]?.option === name } : {}), label: lab(name), values: g.options[name], height: heights[`g:${g.name}|${name}`], palette: palRefs[`g:${g.name}|${name}`], dissolve: disRefs[`g:${g.name}|${name}`] })) })),
       states, locating, ...(solo ? { solo: true } : {}), height, heightSource, heightOverride: { ...heightOverride },
       palette: paletteOpen ? paletteSnapshot() : undefined,
       hotkeys: Object.values(hotkeys).sort((x, y) => x.digit - y.digit).map(h => ({ ...h, skip: [...h.skip] })),
@@ -505,6 +519,7 @@ export function installRe4Fixture() {
       else if (a.id === 'hit_record_strength' && settings.hitDamage) settings.hitDamage.strength = Number(a.value);
       else if (a.id === 'hit_record_recovery' && settings.hitDamage) settings.hitDamage.recovery = Number(a.value);
       else if (a.id === 'hit_record_enabled' && !re9) settings.hitRecordEnabled = a.value === true;
+      else if (a.id === 'parts_open') settings.partsOpen = a.value === true;
       else if (a.id === 'height_enabled') settings.heightEnabled = a.value === true;
       else if (a.id === 'new_features') { settings.newFeatures = a.value === true; settings.newFeaturesAuto = false; }
       else if (a.id === 'ui_dissolve_enabled') settings.uiDissolveEnabled = a.value === true;
@@ -519,8 +534,13 @@ export function installRe4Fixture() {
     switch (a.kind) {
       case 'manual':
         if (a.layer === 'base') { if (a.option && !config.base.presets[a.option]) fail(); config.base.active = a.option; }
-        else { const g = groupOf(a.layer) ?? fail(); if (a.option && !g.options[a.option]) fail(); g.active = a.option; }
+        else { const g = groupOf(a.layer) ?? fail(); if (a.option && !g.options[a.option]) fail(); if (g.multi) g.actives = a.option ? [a.option] : []; else g.active = a.option; }
         break;
+      case 'option-on': case 'options-set': {
+        const g = groupOf(a.group) ?? fail(); if (!g.multi) fail();
+        const names = a.kind === 'option-on' ? [a.option] : a.options;
+        g.actives = g.order.filter(n => names.includes(n) ? a.on : g.actives!.includes(n)); break; }
+      case 'group-under': { const g = groupOf(a.group) ?? fail(); g.under = a.under || undefined; break; }
       case 'auto': config.auto = a.enabled; break;
       case 'armor-mirror': config.armorMirror = a.enabled; break;
       case 'note': if (a.text) config.notes[`${a.slot}/${a.material}`] = a.text; else delete config.notes[`${a.slot}/${a.material}`]; break;

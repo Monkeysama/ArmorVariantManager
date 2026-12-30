@@ -43,6 +43,8 @@
 --     选项和引用的调色方案照常保留(调色只作用于自己的材质,换造型的溶解途中颜色不变)。
 --   只换颜色(可选):groups[i].palette_only = true。选项里的材质只用来圈定调色方案的作用范围,不写显示 / 隐藏,
 --     部件显不显示仍由整套造型和其他状态组决定。
+--   折叠到另一组(可选):groups[i].under = 状态组名。只影响快速切换页:这一组收在那一组的「分件」按钮下面。
+--     只折一层:上级自己不能再折叠到别的组。不影响解算和条件状态。
 --   毛皮高度(可选):fur_ranges = { [毛皮材质名] = { 低, 高 } },站立时离根节点的高度(米)。
 --     按世界方向溶解时,毛在分界线扫过这一段之后长出、扫到之前缩回;没写的毛皮最先缩、最后长。
 --   自带溶解预设(可选):dissolve_presets = { order, items, recolor },结构同全局设置里的预设库(见 DissolveStyles)。
@@ -356,6 +358,20 @@ function M.clean_sks_refs(refs, names)
 end
 M.sks_value_ok = sks_value_ok
 
+-- 折叠到另一组:上级不存在、是自己、或者上级自己也折叠在别的组下面时去掉
+function M.clean_under(groups)
+    local by_name = {}
+    for _, g in ipairs(groups) do by_name[g.name] = g end
+    for _, g in ipairs(groups) do
+        if g.under and (g.under == g.name or not by_name[g.under]) then g.under = nil end
+    end
+    local bad = {}
+    for _, g in ipairs(groups) do
+        if g.under and by_name[g.under].under then bad[#bad + 1] = g end
+    end
+    for _, g in ipairs(bad) do g.under = nil end
+end
+
 -- 造型归属:只留存在的整套造型预设名,去重;空 = nil(全部)
 function M.clean_bases(list, presets)
     local out, seen = {}, {}
@@ -636,11 +652,13 @@ function M.normalize(cfg)
                 sks = M.clean_sks_refs(g.sks, options),
                 bases = M.clean_bases(g.bases, presets), bases_only = g.bases_only == true or nil,
                 palette_only = g.palette_only == true or nil,
+                under = type(g.under) == "string" and g.under or nil,
             }
             if multi then row.actives = M.clean_actives(g.actives, row) end
             groups[#groups + 1] = row
         end
     end
+    M.clean_under(groups)
     cfg.groups = groups
 
     local cond = is_tbl(cfg.conditions) and cfg.conditions or {}

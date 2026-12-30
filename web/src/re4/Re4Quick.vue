@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Re4Scale from './Re4Scale.vue';
 import Re4Num from './Re4Num.vue';
-import { computed, shallowRef } from 'vue';
+import { computed, reactive, shallowRef } from 'vue';
 import { ElSwitch } from '@reff/ui';
 import type { Re4Translate } from './i18n';
 import type { Re4LiveWrite, Re4Perform, Re4Snapshot } from './types';
@@ -19,7 +19,7 @@ const pick = (layer: string, option: string) => props.perform({ kind: 'manual', 
 // 造型归属:当前整套造型不在状态组的归属里时不显示这一行
 const rows = computed(() => (props.snapshot.groups ?? []).filter(g => g.shown !== false).map(g => ({
   layer: g.name, label: labelOf(g), active: g.active, effective: g.effective, locked: g.fromState, none: true,
-  options: g.options.map(o => o.name), multi: g.multi === true,
+  options: g.options.map(o => o.name), multi: g.multi === true, under: g.under, follow: g.follow,
   // 选项的显示名(双语);按钮发动作仍用名字
   labels: Object.fromEntries(g.options.map(o => [o.name, labelOf(o)])) as Record<string, string>,
   // 复选组各选项:手动开关 / 这一帧生效 / 被哪个条件状态接管
@@ -35,8 +35,54 @@ const toggleOpt = (r: QRow, name: string) => r.multi
   ? props.perform({ kind: 'option-on', ...c(), group: r.layer, option: name, on: !optPressed(r, name) })
   : pick(r.layer, name);
 // 只有一个选项(不算「（无）」)的状态组用勾选框紧凑排在一起:勾上 = 选这个选项,取消 = 「（无）」
-const multiRows = computed(() => rows.value.filter(r => r.options.length !== 1));
-const singleRows = computed(() => rows.value.filter(r => r.options.length === 1));
+// 折叠到另一组的(under)收在那一组的「分件」按钮下面;那一组这时不显示,就照常单独成行
+const partsOpen = computed(() => props.snapshot.settings.partsOpen === true);
+const shownNames = computed(() => new Set(rows.value.map(r => r.layer)));
+const isPart = (r: QRow) => !!r.under && shownNames.value.has(r.under);
+const partsOf = (r: QRow) => rows.value.filter(k => k.under === r.layer);
+const top = computed(() => rows.value.filter(r => !isPart(r)).map(row => ({ row, kids: partsOf(row) })));
+const multiRows = computed(() => top.value.filter(x => x.row.options.length !== 1 || x.kids.length).flatMap(x => [
+  { ...x.row, kids: x.kids, part: false }, ...(partsOpen.value ? x.kids.map(k => ({ ...k, kids: [] as QRow[], part: true })) : [])]));
+const singleRows = computed(() => top.value.filter(x => x.row.options.length === 1 && !x.kids.length).map(x => x.row));
+// 单独设置过的部位有几个(「跟随整套」和「（无）」不算)
+const partsSet = (kids: QRow[]) => kids.filter(k => k.multi ? Object.values(k.opts).some(o => o.locked ? o.eff : o.on)
+  : ![undefined, '', k.follow].includes(k.locked ? k.effective : k.active)).length;
+const toggleParts = () => props.perform({ kind: 'setting', id: 'parts_open', value: !partsOpen.value });
+
+// 复选组:「全部」打开所有没被条件接管的选项;按住一个选项拖过别的,整段一起变成它点下后的样子,松手才生效
+const free = (r: QRow) => r.options.filter(n => !r.opts[n]?.locked);
+const allPressed = (r: QRow) => free(r).length > 0 && free(r).every(n => r.opts[n]?.on);
+const setMany = (r: QRow, options: string[], on: boolean) => options.length === 1
+  ? props.perform({ kind: 'option-on', ...c(), group: r.layer, option: options[0], on })
+  : options.length > 1 && props.perform({ kind: 'options-set', ...c(), group: r.layer, options, on });
+const selectAll = (r: QRow) => !allPressed(r) && props.perform({ kind: 'options-set', ...c(), group: r.layer, options: free(r), on: true });
+const drag = reactive({ layer: '', held: false, from: 0, at: 0, on: false });
+const chipAt = (e: PointerEvent, layer: string) => {
+  const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-chip]');
+  return el && el.dataset.layer === layer ? Number(el.dataset.chip) : undefined;
+};
+const inDrag = (r: QRow, i: number) => drag.layer === r.layer && i >= Math.min(drag.from, drag.at) && i <= Math.max(drag.from, drag.at);
+const chipOn = (r: QRow, name: string, i: number) =>
+  optLocked(r, name) ? optEff(r, name) : inDrag(r, i) ? drag.on : optPressed(r, name);
+function dragDown(e: PointerEvent, r: QRow) {
+  if (props.busy || drag.layer || e.button !== 0 || !e.isPrimary) return;
+  const i = chipAt(e, r.layer);
+  if (i === undefined || optLocked(r, r.options[i])) return;
+  Object.assign(drag, { layer: r.layer, held: true, from: i, at: i, on: !optPressed(r, r.options[i]) });
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+}
+function dragMove(e: PointerEvent, r: QRow) {
+  if (!drag.held || drag.layer !== r.layer) return;
+  const i = chipAt(e, r.layer);
+  if (i !== undefined) drag.at = i;
+}
+async function dragUp(r: QRow) {
+  if (!drag.held || drag.layer !== r.layer) return;
+  drag.held = false;
+  const names = r.options.filter((n, i) => inDrag(r, i) && !optLocked(r, n) && optPressed(r, n) !== drag.on);
+  // 等新快照回来再撤掉拖动时的样子,免得闪回旧状态
+  try { await setMany(r, names, drag.on); } finally { drag.layer = ''; }
+}
 // 被条件接管时显示生效的选项,否则显示手动选择
 const singleOn = (r: QRow) => r.multi
   ? (r.opts[r.options[0]]?.locked ? r.opts[r.options[0]]?.eff === true : r.opts[r.options[0]]?.on === true)
@@ -94,26 +140,30 @@ const cycleKey = (layer: string) => cycleOf(props.snapshot, layerTarget(layer))?
       </div>
       <div v-if="groupsOpen" class="re4-panel-body">
         <span v-if="!rows.length" class="re4-muted re4-small">{{ t('noGroups') }}</span>
-        <div v-for="row in multiRows" :key="row.layer" class="re4-qrow" :class="{ locked: row.locked }">
+        <div v-for="row in multiRows" :key="row.layer" class="re4-qrow" :class="{ locked: row.locked, 're4-qpart': row.part, 're4-qparent': row.kids.length }">
           <span class="re4-qname">{{ row.label }}<span v-if="cycleKey(row.layer) !== undefined" class="re4-qkey" :title="t('hotkeyCycleHint')">Alt+{{ cycleKey(row.layer) }} {{ t('hotkeyCycle') }}</span></span>
           <!-- 复选组:左边「（无）」用分段按钮的框(点一下关掉全部),右边各选项用勾选框紧凑排列 -->
-          <span v-if="row.multi" class="re4-qmulti" role="group" :aria-label="row.label">
-            <span class="re4-seg"><button :disabled="busy" :aria-pressed="nonePressed(row)" @click="!nonePressed(row) && pick(row.layer, '')">{{ t('none') }}<span v-if="hotkeyOf(row.layer, '') !== undefined" class="re4-qkey">Alt+{{ hotkeyOf(row.layer, '') }}</span></button></span>
-            <label v-for="name in row.options" :key="name + '|' + optPressed(row, name) + '|' + optEff(row, name)" class="re4-schip"
+          <span v-if="row.multi" class="re4-qmulti" role="group" :aria-label="row.label"
+            @pointerdown="e => dragDown(e, row)" @pointermove="e => dragMove(e, row)" @pointerup="dragUp(row)" @pointercancel="drag.layer = ''">
+            <span class="re4-seg"><button :disabled="busy" :aria-pressed="nonePressed(row)" @click="!nonePressed(row) && pick(row.layer, '')">{{ t('none') }}<span v-if="hotkeyOf(row.layer, '') !== undefined" class="re4-qkey">Alt+{{ hotkeyOf(row.layer, '') }}</span></button>
+              <button :disabled="busy || !free(row).length" :aria-pressed="allPressed(row)" :title="t('multiDragHint')" @click="selectAll(row)">{{ t('selectAll') }}</button></span>
+            <label v-for="(name, i) in row.options" :key="name + '|' + chipOn(row, name, i)" class="re4-schip" :data-chip="i" :data-layer="row.layer"
               :class="{ locked: !!optLocked(row, name), eff: optEff(row, name) }" :title="optLocked(row, name) ? t('lockedBy', owner(optLocked(row, name))) : ''">
-              <input type="checkbox" :checked="optLocked(row, name) ? optEff(row, name) : optPressed(row, name)" :disabled="busy || !!optLocked(row, name)"
-                @change="toggleOpt(row, name)">
+              <!-- 鼠标由外层的拖动处理(松手才改);这里只接键盘(空格产生的 click 的 detail 是 0) -->
+              <input type="checkbox" :checked="chipOn(row, name, i)" :disabled="busy || !!optLocked(row, name)"
+                @click.prevent="e => e.detail === 0 && toggleOpt(row, name)">
               <span class="re4-sname">{{ row.labels[name] }}</span>
               <span v-if="hotkeyOf(row.layer, name) !== undefined" class="re4-qkey">Alt+{{ hotkeyOf(row.layer, name) }}</span>
             </label>
           </span>
           <span v-else class="re4-seg" role="group" :aria-label="row.label">
-            <button :disabled="busy || (!row.multi && !!row.locked)" :aria-pressed="nonePressed(row)" :title="!row.multi && row.locked ? t('lockedBy', owner(row.locked)) : ''"
+            <button v-if="!(row.part && row.follow)" :disabled="busy || (!row.multi && !!row.locked)" :aria-pressed="nonePressed(row)" :title="!row.multi && row.locked ? t('lockedBy', owner(row.locked)) : ''"
               @click="pick(row.layer, '')">{{ t('none') }}<span v-if="hotkeyOf(row.layer, '') !== undefined" class="re4-qkey">Alt+{{ hotkeyOf(row.layer, '') }}</span></button>
             <button v-for="name in row.options" :key="name" :disabled="busy || !!optLocked(row, name)"
-              :aria-pressed="optPressed(row, name)" :class="{ eff: optEff(row, name) }"
+              :aria-pressed="optPressed(row, name) || (row.part && name === row.follow && nonePressed(row))" :class="{ eff: optEff(row, name) }"
               :title="optLocked(row, name) ? t('lockedBy', owner(optLocked(row, name))) : ''" @click="toggleOpt(row, name)">{{ row.labels[name] }}<span v-if="hotkeyOf(row.layer, name) !== undefined" class="re4-qkey">Alt+{{ hotkeyOf(row.layer, name) }}</span></button>
           </span>
+          <button v-if="row.kids.length" class="re4-qparts" :aria-expanded="partsOpen" :disabled="busy" :title="t('partsHint')" @click="toggleParts">{{ t('parts') }}<b v-if="partsSet(row.kids)"> · {{ partsSet(row.kids) }}</b> {{ partsOpen ? '▾' : '▸' }}</button>
         </div>
         <div v-if="singleRows.length" class="re4-sflow re4-qsingles">
           <label v-for="row in singleRows" :key="row.layer + '|' + row.active + '|' + row.effective" class="re4-schip"
@@ -191,6 +241,13 @@ const cycleKey = (layer: string) => cycleOf(props.snapshot, layerTarget(layer))?
 .re4-qrow { display: grid; grid-template-columns: minmax(5em, 8em) minmax(0, 1fr); gap: 6px 12px; align-items: center; padding: 3px 0; }
 .re4-qrow + .re4-qrow { border-top: 1px solid var(--avm-line); padding-top: 6px; }
 @media (max-width: 520px) { .re4-qrow { grid-template-columns: minmax(0, 1fr); } }
+.re4-qrow.re4-qparent { grid-template-columns: minmax(5em, 8em) minmax(0, 1fr) auto; }
+@media (max-width: 520px) { .re4-qrow.re4-qparent { grid-template-columns: minmax(0, 1fr) auto; } .re4-qparent .re4-qname { grid-column: 1 / -1; } }
+.re4-qrow.re4-qpart { border-top: 0; padding-top: 3px; }
+.re4-qpart .re4-qname { padding-left: 14px; font-weight: 400; font-size: 13px; }
+.re4-qparts { align-self: start; border: 1px dashed var(--avm-line); background: transparent; border-radius: 6px; padding: 1px 10px; min-height: 26px; color: var(--avm-muted); cursor: pointer; white-space: nowrap; }
+.re4-qparts:hover:not(:disabled), .re4-qparts[aria-expanded=true] { border-color: var(--avm-accent); color: var(--avm-accent); }
+.re4-qparts b { color: var(--avm-accent); font-weight: 600; }
 .re4-qname { font-weight: 500; overflow-wrap: anywhere; }
 .re4-qrow.locked .re4-qname { color: var(--avm-muted); }
 .re4-seg { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -211,7 +268,7 @@ const cycleKey = (layer: string) => cycleOf(props.snapshot, layerTarget(layer))?
 .re4-schip input { margin: 0; }
 .re4-schip .re4-sname { font-weight: 500; }
 .re4-qsingles { padding-top: 6px; }
-.re4-qmulti { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.re4-qmulti { touch-action: pan-y; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .re4-qrow + .re4-qsingles { border-top: 1px solid var(--avm-line); }
 .re4-schip.locked { cursor: not-allowed; color: var(--avm-muted); }
 .re4-schip.eff { box-shadow: 0 0 0 2px var(--re4-ok); }

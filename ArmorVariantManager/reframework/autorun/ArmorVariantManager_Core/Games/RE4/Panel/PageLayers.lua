@@ -188,7 +188,7 @@ local function cards_of(snap, t, mode, d)
     for _, g in ipairs(snap.groups or {}) do
         out[#out + 1] = { id = "g:" .. g.name, is_base = false, name = g.name, label = g.label, active = g.active, effective = g.effective,
             from_state = g.fromState, options = g.options, multi = g.multi == true,
-            bases = type(g.bases) == "table" and g.bases or {} }
+            bases = type(g.bases) == "table" and g.bases or {}, under = g.under }
     end
     return out
 end
@@ -356,6 +356,30 @@ function Page.draw(ctx, x, y, w)
                             end
                         end
                         if #names == 0 then SF:text(t("baseCount", 0)) end
+                    end
+                    -- 折叠到另一组:点开后列出能当上级的组(自己下面已经有组时不能再折叠)
+                    local parents, has_kids = {}, false
+                    for _, g in ipairs(snap.groups or {}) do
+                        if g.under == card.name then has_kids = true end
+                        if g.name ~= card.name and not g.under then parents[#parents + 1] = g end
+                    end
+                    if not has_kids and (#parents > 0 or card.under) then
+                        st.under_open = st.under_open or {}
+                        local cur = card.under and U.group_label(snap, card.under) or t("groupUnderNone")
+                        if SF:button(t("groupUnder") .. "：" .. cur, { tip = t("groupUnderHint") }) then
+                            st.under_open[card.id] = (not st.under_open[card.id]) or nil
+                        end
+                        if st.under_open[card.id] then
+                            cy = cy + SF:height() + 4
+                            SF = W.flow(ox + 40, cy, ow - 40, 10, ROW)
+                            local items = { { t("groupUnderNone"), "" } }
+                            for _, g in ipairs(parents) do items[#items + 1] = { U.label(g), g.name } end
+                            local picked, uh = W.segments(ox + 40, cy, ow - 40, items, card.under or "")
+                            SF:place(ow - 40, uh)
+                            if picked ~= nil and picked ~= (card.under or "") then
+                                ctx.act({ kind = "group-under", group = card.name, under = picked })
+                            end
+                        end
                     end
                 end
                 cy = cy + SF:height() + 4

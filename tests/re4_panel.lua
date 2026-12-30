@@ -168,7 +168,7 @@ end
 
 -- 控制器认识的操作(Reff.lua 的 actions 表 + character / setting / migrate)
 local KNOWN = {}
-for _, k in ipairs({ "character", "setting", "migrate", "manual", "auto", "armor-mirror", "note", "locate", "base-new", "base-duplicate",
+for _, k in ipairs({ "character", "setting", "migrate", "manual", "option-on", "options-set", "group-under", "auto", "armor-mirror", "note", "locate", "base-new", "base-duplicate",
     "base-rename", "base-move", "base-delete", "base-recapture", "palette-view", "palette-set", "palette-reset", "palette-reload",
     "scale-view", "scale-set", "palette-export", "palette-replace", "base-height", "option-height", "height-override", "base-material", "group-new", "group-rename", "group-move",
     "group-delete", "option-new", "option-duplicate", "option-rename", "option-move",
@@ -716,6 +716,92 @@ do
     assert(#warnings == 0, tostring(warnings[1]))
 end
 print("PASS: RE4 panel replace mdf asks in a separate dialog that blocks the page; only confirm sends the action")
+
+-- 快速切换页:多选的「全部」和拖动连选、折叠在「分件」下面的状态组
+do
+    local Quick = require("ArmorVariantManager_Core.Games.RE4.Panel.PageQuick")
+    local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
+    local t = require("ArmorVariantManager_Core.Games.RE4.Panel.Text").translator("zh")
+    local sent = {}
+    local ctx = { t = t, state = {}, snap = fixture("leon", 3), act = function(a) assert(KNOWN[a.kind], a.kind); sent[#sent + 1] = a; return true end }
+    local snap = ctx.snap
+    local function single(name, active, under, follow, options)
+        local g = { name = name, active = active, under = under, follow = follow, options = {} }
+        for i, n in ipairs(options) do g.options[i] = { name = n, values = {} } end
+        return g
+    end
+    snap.states = {}
+    snap.groups = {
+        single("整套配色", "白", nil, nil, { "白", "黑" }),
+        single("外套配色", "跟随", "整套配色", "跟随", { "跟随", "白", "黑" }),
+        single("靴子配色", "黑", "整套配色", "跟随", { "跟随", "白", "黑" }),
+        { name = "隐藏", active = "", multi = true, options = {
+            { name = "一", values = {} }, { name = "二", values = {}, on = true }, { name = "三", values = {}, fromState = 1, effective = true },
+            { name = "四", values = {} }, { name = "五", values = {} } } },
+    }
+    local D = require("ArmorVariantManager_Core.Games.RE4.Panel.Draw")
+    local spots, values
+    local real_mid, real_button, real_check = D.text_mid, W.button, W.checkbox
+    D.text_mid = function(s, x, y, h, ...) spots[#spots + 1] = { s, x, y }; return real_mid(s, x, y, h, ...) end
+    W.button = function(label, x, y, w, h, opt)
+        spots[#spots + 1] = { "[" .. label .. "]", x, y }
+        return real_button(label, x, y, w, h, opt)
+    end
+    W.checkbox = function(label, x, y, value, opt) values[#values + 1] = value; return real_check(label, x, y, value, opt) end
+    local function at(label)
+        for _, s in ipairs(spots) do if s[1] == label then return s[2] + 4, s[3] + 10 end end
+    end
+    local function paint(x, y, clicked, down)
+        I.tick = I.tick + 1
+        I.mx, I.my, I.clicked, I.down = x or -1, y or -1, clicked == true, down == true
+        if not down then I.active = nil end
+        spots, values = {}, {}
+        Quick.draw(ctx, 10, 10, 900)
+    end
+    local function press(label) local x, y = at(label); assert(x, "not drawn: " .. label); paint(x, y, true, true); return x, y end
+    local function drag(from, ...)
+        press(from)
+        for _, to in ipairs({ ... }) do local x, y = at(to); paint(x, y, false, true) end
+        local shown = values
+        paint(I.mx, I.my, false, false)
+        return shown
+    end
+    paint()
+    assert(at("整套配色") and not at("外套配色"), "parts are folded by default")
+    assert(at("分件 · 1"), "the button counts the parts that have their own colour")
+    press("分件 · 1"); paint()
+    assert(#sent == 1 and sent[1].kind == "setting" and sent[1].id == "parts_open" and sent[1].value == true)
+    snap.settings.partsOpen = true
+    paint()
+    assert(at("外套配色") and at("靴子配色"), "unfolded")
+    local none = 0
+    for _, s in ipairs(spots) do if s[1] == "[（无）]" then none = none + 1 end end
+    assert(none == 2, "the parts have no separate (none): only the parent and the multi group do, got " .. none)
+
+    sent = {}
+    press("[全部]"); paint()
+    assert(#sent == 1 and sent[1].kind == "options-set" and sent[1].on == true)
+    assert(table.concat(sent[1].options, ",") == "一,二,四,五", "options held by a condition are left out")
+    sent = {}
+    local shown = drag("一", "二", "四")
+    assert(#sent == 1 and sent[1].kind == "options-set" and sent[1].on == true and table.concat(sent[1].options, ",") == "一,四",
+        "one change on release, only for options that differ")
+    assert(shown[1] and shown[2] and shown[3] and shown[4] and not shown[5], "the range is shown while dragging")
+    sent = {}
+    drag("一", "五", "一")
+    assert(#sent == 1 and sent[1].kind == "option-on" and sent[1].option == "一" and sent[1].on == true, "dragging back shrinks the range")
+    sent = {}
+    drag("二")
+    assert(#sent == 1 and sent[1].kind == "option-on" and sent[1].option == "二" and sent[1].on == false, "a plain click toggles one option")
+    sent = {}
+    drag("三", "四")
+    assert(#sent == 0, "a drag cannot start on an option held by a condition")
+    press("一"); I.tick = I.tick + 5; paint()
+    assert(#sent == 0, "leaving the page half way drops the drag")
+    D.text_mid, W.button, W.checkbox = real_mid, real_button, real_check
+    I.active, I.clicked, I.down = nil, false, false
+end
+print("PASS: RE4 panel quick page: select all, drag over several options, part groups folded behind their parent")
 
 -- 快捷键:默认 F8 按一次开、再按一次关;改成 Ctrl+F7 后只认组合;输入框在打字时不响应;入口关掉时不响应
 local TextInput = require("ArmorVariantManager_Core.Games.RE4.Panel.TextInput")

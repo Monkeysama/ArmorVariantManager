@@ -49,6 +49,29 @@ function OpsV3.set_option_on(cfg, group, option, on)
     return true, true
 end
 
+-- 复选组:一次打开 / 关闭多个选项(「全部」、拖动连选)。只算一次改动,溶解只播一次
+function OpsV3.set_options_on(cfg, group, names, on)
+    local g = M3.find_group(cfg, group)
+    if not g or not M3.is_multi(g) or type(names) ~= "table" then return false end
+    on = on == true
+    local pick, changed = {}, false
+    for _, n in ipairs(names) do
+        if type(n) == "string" and g.options[n] then
+            pick[n] = true
+            if M3.is_on(g, n) ~= on then changed = true end
+        end
+    end
+    if not changed then return false end
+    local list = {}
+    for _, n in ipairs(g.order) do
+        if pick[n] then
+            if on then list[#list + 1] = n end
+        elseif M3.is_on(g, n) then list[#list + 1] = n end
+    end
+    g.actives = M3.clean_actives(list, g)
+    return true, true
+end
+
 -- 选择方式:on = 复选。单选改复选时原来选中的选项保持打开;复选改单选时只保留顺序最靠后的已选选项
 -- (它本来就是叠加结果里说了算的那个)。复选组没有轮换快捷键,改成复选时作废
 function OpsV3.set_group_multi(cfg, group, on)
@@ -206,6 +229,7 @@ function OpsV3.rename_group(cfg, old, new, lang)
             if t.group == old then t.group = new end
         end
     end
+    for _, o in ipairs(cfg.groups) do if o.under == old then o.under = new end end
     for _, b in pairs(type(cfg.hotkeys) == "table" and cfg.hotkeys or {}) do
         if b.kind == "group" and b.group == old then b.group = new end
     end
@@ -216,6 +240,7 @@ function OpsV3.delete_group(cfg, name)
     local _, i = M3.find_group(cfg, name)
     if not i then return false end
     table.remove(cfg.groups, i)
+    for _, g in ipairs(cfg.groups) do if g.under == name then g.under = nil end end
     M3.clean_hotkey_table(cfg)
     return true, true
 end
@@ -230,6 +255,21 @@ function OpsV3.set_group_bases(cfg, name, list)
     if same then for i, n in ipairs(v or {}) do if old[i] ~= n then same = false end end end
     if same then return false end
     g.bases = v
+    return true, false
+end
+
+-- 快速切换页里折叠到另一组下面;under = "" / nil 取消。只折一层
+function OpsV3.set_group_under(cfg, name, under)
+    local g = M3.find_group(cfg, name)
+    if not g then return false end
+    if under == "" then under = nil end
+    if g.under == under then return false end
+    if under then
+        local parent = M3.find_group(cfg, under)
+        if not parent or under == name or parent.under then return false end
+        for _, o in ipairs(cfg.groups) do if o.under == name then return false end end
+    end
+    g.under = under
     return true, false
 end
 

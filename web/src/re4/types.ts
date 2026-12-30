@@ -25,7 +25,7 @@ export interface Re4Settings {
   weaponHideStorage: boolean; uiDissolveEnabled: boolean; uiDissolveTime: number;
   previewDistance?: number; previewHeight?: number; blockGameMouse?: boolean; heightEnabled?: boolean; hitRecordEnabled?: boolean;
   // 新版特性开关:生效值、是否自动、关掉后是否还有装过的钩子(Reset Scripts 后完全卸下)
-  newFeatures?: boolean; newFeaturesAuto?: boolean; extrasInstalled?: boolean;
+  newFeatures?: boolean; newFeaturesAuto?: boolean; extrasInstalled?: boolean; partsOpen?: boolean;
   dissolvePresets?: Re4DissolvePresets;
 }
 // 溶解预设库(全局,Lua DissolveStyles.presets_view):default = 预设名 / "random" / "";shapes = 内置形状
@@ -100,7 +100,9 @@ export interface Re4Sks {
 export interface Re4Group { name: string; label?: string; active: string; effective?: string; fromState?: number; options: Re4Option[];
   bases?: string[] | Record<string, never>; shown?: boolean;
   // multi:复选组(各选项各自开关);actives:手动打开的选项。复选组的 fromState 是各选项里优先级最高的接管
-  multi?: boolean; actives?: string[] | Record<string, never> }
+  multi?: boolean; actives?: string[] | Record<string, never>;
+  // under:快速切换页里折叠到这一组的「分件」下面;follow:什么都不改的选项(「跟随整套」),和「（无）」是一回事
+  under?: string; follow?: string }
 
 export interface Re4Material { shapeTest?: 'opaque' | 'forward'; kind?: "group"; part?: string; name: string; note?: string }
 export interface Re4Slot { id: string; label: string; mirrored: boolean; materials: Re4Material[] }
@@ -241,7 +243,7 @@ export type Re4Action =
   | { kind: 'dissolve-default'; preset: string }
   | { kind: 'setting'; id: 'language'; value: 'zh' | 'en' }
   | { kind: 'reff-language'; value: string }
-  | { kind: 'setting'; id: 'weapon_hide_storage' | 'ui_dissolve_enabled' | 'ui_dissolve_time' | 'portrait_enabled' | 'portrait_distance' | 'portrait_height' | 'block_game_mouse' | 'height_enabled' | 'hit_record_enabled' | 'hit_record_size' | 'hit_record_strength' | 'hit_record_recovery' | 'new_features'; value: boolean | number }
+  | { kind: 'setting'; id: 'weapon_hide_storage' | 'ui_dissolve_enabled' | 'ui_dissolve_time' | 'portrait_enabled' | 'portrait_distance' | 'portrait_height' | 'block_game_mouse' | 'height_enabled' | 'hit_record_enabled' | 'hit_record_size' | 'hit_record_strength' | 'hit_record_recovery' | 'new_features' | 'parts_open'; value: boolean | number }
   | C & { kind: 'migrate' }
   | C & { kind: 'manual'; layer: string; option: string }
   | C & { kind: 'auto'; enabled: boolean }
@@ -273,6 +275,8 @@ export type Re4Action =
   | C & { kind: 'preset-revert'; id: string }
   | C & { kind: 'group-multi'; group: string; on: boolean }
   | C & { kind: 'option-on'; group: string; option: string; on: boolean }
+  | C & { kind: 'options-set'; group: string; options: string[]; on: boolean }
+  | C & { kind: 'group-under'; group: string; under: string }
   | C & { kind: 'sks-ref'; layer: string; option: string; group: string; value: string | 0 }
   | C & { kind: 'state-dissolve'; index: number; preset: string }
   | C & { kind: 'state-weapons'; index: number; mode: string }

@@ -200,7 +200,7 @@ function Ops.set_global(global_config, id, value)
         if global_config.hit_record_enabled == nil or type(value) ~= "boolean" then return false end
         global_config.hit_record_enabled = value
     elseif id == "weapon_hide_storage" or id == "ui_dissolve_enabled" or id == "portrait_enabled" or id == "block_game_mouse"
-        or id == "height_enabled" or id == "new_features" then
+        or id == "height_enabled" or id == "new_features" or id == "parts_open" then
         global_config[id] = value == true
     elseif id == "portrait_distance" or id == "portrait_height" then
         local n = tonumber(value)

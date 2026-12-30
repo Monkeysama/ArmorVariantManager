@@ -5,6 +5,7 @@ local D = require("ArmorVariantManager_Core.Games.RE4.Panel.Draw")
 local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
 local U = require("ArmorVariantManager_Core.Games.RE4.Panel.Common")
 local R = require("ArmorVariantManager_Core.Games.RE4.Panel.Refs")
+local I = require("ArmorVariantManager_Core.Games.RE4.Panel.Input")
 
 local Scale = require("ArmorVariantManager_Core.Games.RE4.Panel.ModelScale")
 local C = T.c
@@ -14,46 +15,105 @@ Page.leave = Scale.leave
 
 local function owner(snap, i) return U.state_label(snap.states or {}, i) or "" end
 
--- 复选组的一行:左边名字;右边先是「（无）」按钮(框同分段按钮,点一下关掉全部),
--- 后面各选项用勾选框紧凑排列,按各自的接管锁定。返回高度
+-- 复选组的一行:左边名字;右边先是「（无）」「全部」两个按钮(关掉全部 / 打开全部没被接管的),
+-- 后面各选项用勾选框紧凑排列,按各自的接管锁定。按住一个选项拖过别的,整段一起变成它点下后的样子,松手才生效
+-- (只发一次操作,溶解只播一次)。返回高度
+local chip_drag
 local function multi_row(ctx, x, y, w, g)
     local snap, t = ctx.snap, ctx.t
     local name_w = math.min(180, w * 0.28)
     D.text_mid(U.label(g), x, y, 26, C.text, W.body(), name_w - 8)
-    local any = false
-    for _, o in ipairs(g.options) do if o.on then any = true end end
+    local key = "chips:" .. g.name
+    local d = chip_drag
+    if d and (d.key ~= key or I.tick - d.tick > 1) then
+        if d.key == key then chip_drag = nil end   -- 中途切走过页面
+        d = nil
+    end
+    local any, all, free = false, true, {}
+    for _, o in ipairs(g.options) do
+        if o.on then any = true end
+        if not o.fromState then
+            free[#free + 1] = o.name
+            if not o.on then all = false end
+        end
+    end
     local F = W.flow(x + name_w, y, w - name_w, 10, 26)
     local nw = D.measure(W.small(), t("none")) + 20
     local nx, ny = F:place(nw, 26)
     if W.button(t("none"), nx, ny, nw, 26, { font = W.small(), pressed = not any }) and any then
         ctx.act({ kind = "manual", layer = g.name, option = "" })
     end
-    for _, o in ipairs(g.options) do
+    local aw = D.measure(W.small(), t("selectAll")) + 20
+    nx, ny = F:place(aw, 26)
+    if W.button(t("selectAll"), nx, ny, aw, 26, { font = W.small(), pressed = all and #free > 0, disabled = #free == 0, tip = t("multiDragHint") })
+        and not all then
+        ctx.act({ kind = "options-set", group = g.name, options = free, on = true })
+    end
+    for i, o in ipairs(g.options) do
         local locked = o.fromState
-        local on
-        if locked then on = o.effective == true else on = o.on == true end
         local cw = 16 + 8 + D.measure(W.body(), U.label(o)) + 6
         local bx, by = F:place(cw, 26)
-        local ch = W.checkbox("", bx, by, on, { h = 26, disabled = locked ~= nil })
-        if ch then ctx.act({ kind = "option-on", group = g.name, option = o.name, on = not o.on }) end
+        if not locked and not I.active and I.click(bx, by, cw, 26) then
+            I.active = key
+            d = { key = key, from = i, at = i, on = not o.on }
+            chip_drag = d
+        elseif d and I.active == key and I.hit(bx, by, cw, 26) then d.at = i end
+        local on
+        if locked then on = o.effective == true
+        elseif d and i >= math.min(d.from, d.at) and i <= max(d.from, d.at) then on = d.on
+        else on = o.on == true end
+        W.checkbox("", bx, by, on, { h = 26, disabled = locked ~= nil })
         D.text_mid(U.label(o), bx + 22, by, 26, (locked and on) and C.ok or (locked and C.muted or C.text), W.body())
         if locked then W.tooltip(t("lockedBy", owner(snap, locked)), bx, by, cw, 26) end
+    end
+    if d then
+        d.tick = I.tick
+        if I.active ~= key then
+            chip_drag = nil
+            local names = {}
+            for i = math.min(d.from, d.at), max(d.from, d.at) do
+                local o = g.options[i]
+                if o and not o.fromState and (o.on == true) ~= d.on then names[#names + 1] = o.name end
+            end
+            if #names == 1 then ctx.act({ kind = "option-on", group = g.name, option = names[1], on = d.on })
+            elseif #names > 1 then ctx.act({ kind = "options-set", group = g.name, options = names, on = d.on }) end
+        end
     end
     return max(26, F:height())
 end
 
--- 一行:左边名字,右边分段按钮。options = 快照里的预设 / 选项行(按 name 发动作,显示 label)。返回高度
-local function layer_row(ctx, x, y, w, label, layer, active, effective, locked, options, with_none)
+-- 一行:左边名字,右边分段按钮。options = 快照里的预设 / 选项行(按 name 发动作,显示 label)。
+-- extra = { indent, follow, right }:follow = 等同「（无）」的选项名(不再另列「（无）」);right = 右侧留出的宽度。返回高度
+local function layer_row(ctx, x, y, w, label, layer, active, effective, locked, options, with_none, extra)
     local snap, t = ctx.snap, ctx.t
+    extra = extra or {}
     local name_w = math.min(180, w * 0.28)
-    D.text_mid(label, x, y, 26, locked and C.muted or C.text, W.body(), name_w - 8)
+    local indent = extra.indent or 0
+    D.text_mid(label, x + indent, y, 26, locked and C.muted or C.text, indent > 0 and W.small() or W.body(), name_w - 8 - indent)
     local items = {}
-    if with_none then items[#items + 1] = { t("none"), "" } end
+    if extra.follow then
+        if active == "" then active = extra.follow end
+        if effective == "" then effective = extra.follow end
+    elseif with_none then items[#items + 1] = { t("none"), "" } end
     for _, o in ipairs(options) do items[#items + 1] = { U.label(o), o.name, eff = locked and effective == o.name or nil } end
     local tip = locked and t("lockedBy", owner(snap, locked)) or nil
-    local picked, h = W.segments(x + name_w, y, w - name_w, items, active, { disabled = locked ~= nil, tip = tip })
+    local picked, h = W.segments(x + name_w, y, w - name_w - (extra.right or 0), items, active, { disabled = locked ~= nil, tip = tip })
     if picked ~= nil then ctx.act({ kind = "manual", layer = layer, option = picked }) end
     return max(26, h)
+end
+
+-- 折叠在这一组下面的状态组里,单独设置过的有几个
+local function parts_set(list)
+    local n = 0
+    for _, g in ipairs(list) do
+        if g.multi then
+            for _, o in ipairs(g.options) do if o.on or (o.fromState and o.effective) then n = n + 1; break end end
+        else
+            local v = g.fromState and g.effective or g.active
+            if v and v ~= "" and v ~= g.follow then n = n + 1 end
+        end
+    end
+    return n
 end
 
 local function hp_summary(snap, t)
@@ -148,16 +208,45 @@ function Page.draw(ctx, x, y, w)
         end
         -- 造型归属:当前整套造型不在这个状态组的归属里时不显示。
         -- 只有一个选项(不算「（无）」)的状态组用勾选框紧凑排在最后:勾上 = 选这个选项,取消 = 「（无）」
-        local singles = {}
+        -- 折叠到另一组的(under)收在那一组的「分件」按钮下面;那一组这时不显示,就照常单独成行
+        local singles, shown, parts = {}, {}, {}
+        for _, g in ipairs(snap.groups or {}) do if g.shown ~= false then shown[g.name] = true end end
         for _, g in ipairs(snap.groups or {}) do
-            if g.shown ~= false then
-                if #g.options == 1 then
+            if g.shown ~= false and g.under and shown[g.under] then
+                parts[g.under] = parts[g.under] or {}
+                table.insert(parts[g.under], g)
+            end
+        end
+        local parts_open = snap.settings.partsOpen == true
+        for _, g in ipairs(snap.groups or {}) do
+            if g.shown ~= false and not (g.under and shown[g.under]) then
+                local kids = parts[g.name]
+                if #g.options == 1 and not kids then
                     singles[#singles + 1] = g
-                elseif g.multi then
-                    cy = cy + multi_row(ctx, x + 12, cy, w - 24, g) + 6
                 else
-                    local rh = layer_row(ctx, x + 12, cy, w - 24, U.label(g), g.name, g.active, g.effective, g.fromState, g.options, true)
+                    local gw, right = w - 24, 0
+                    if kids then
+                        local n = parts_set(kids)
+                        local label = t("parts") .. (n > 0 and (" · " .. n) or "")
+                        local bw = D.measure(W.small(), label) + 34
+                        right = bw + 8
+                        local bx = x + 12 + gw - bw
+                        if W.button("", bx, cy, bw, 26, { kind = "ghost", tip = t("partsHint") }) then
+                            ctx.act({ kind = "setting", id = "parts_open", value = not parts_open })
+                        end
+                        D.text_mid(label, bx + 10, cy, 26, n > 0 and C.brass or C.text, W.small())
+                        D.icon_tri(bx + bw - 13, cy + 13, 4, parts_open, C.brass)
+                    end
+                    local rh
+                    if g.multi then rh = multi_row(ctx, x + 12, cy, gw - right, g)
+                    else rh = layer_row(ctx, x + 12, cy, gw, U.label(g), g.name, g.active, g.effective, g.fromState, g.options, true, { right = right }) end
                     cy = cy + rh + 6
+                    for _, k in ipairs(parts_open and kids or {}) do
+                        if k.multi then rh = multi_row(ctx, x + 12, cy, gw, k)
+                        else rh = layer_row(ctx, x + 12, cy, gw, U.label(k), k.name, k.active, k.effective, k.fromState, k.options, true,
+                            { indent = 14, follow = k.follow }) end
+                        cy = cy + rh + 6
+                    end
                 end
             end
         end

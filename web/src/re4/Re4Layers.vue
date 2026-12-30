@@ -79,7 +79,7 @@ const stateName = (i?: number) => stateLabel(props.snapshot.states ?? [], i);
 
 interface Card {
   id: string; isBase: boolean; name: string; label?: string; active: string; effective?: string; fromState?: number; bases?: string[];
-  multi?: boolean; actives?: string[];
+  multi?: boolean; actives?: string[]; under?: string;
   options: { name: string; label?: string; values: Re4Values; match?: { status: string; skipped: string[] }; height?: number; palette?: string; dissolve?: string; sks?: Re4SksRefs;
     on?: boolean; effective?: boolean; fromState?: number }[];
 }
@@ -91,8 +91,11 @@ const cards = computed<Card[]>(() => {
   }
   return (props.snapshot.groups ?? []).map(g => ({ id: 'g:' + g.name, isBase: false, name: g.name, label: g.label, active: g.active,
     effective: g.effective, fromState: g.fromState, options: g.options, bases: Array.isArray(g.bases) ? g.bases : [],
-    multi: g.multi === true, actives: Array.isArray(g.actives) ? g.actives : [] }));
+    multi: g.multi === true, actives: Array.isArray(g.actives) ? g.actives : [], under: g.under }));
 });
+// 能当折叠上级的组:自己没有折叠到别处;自己下面已经有组时不能再折叠
+const parentsFor = (card: Card) => (props.snapshot.groups ?? []).some(g => g.under === card.name) ? []
+  : (props.snapshot.groups ?? []).filter(g => g.name !== card.name && !g.under);
 
 // 整套造型只数当前模型上的材质;状态组数选项写了的材质
 const counts = (card: Card, values: Re4Values) => {
@@ -284,6 +287,13 @@ function nameTitle(card: Card, key: string) {
               :placeholder="t('groupBasesAll')" :aria-label="t('groupBases')"
               @change="v => perform({ kind: 'group-bases', ...c(), group: card.name, bases: (v as string[]) ?? [] })">
               <ElOption v-for="n in baseNames" :key="n" :value="n" :label="baseLabel(snapshot, n)" />
+            </ElSelect></label>
+          <!-- 折叠到:快速切换页把这个状态组收进另一组的「分件」下面 -->
+          <label v-if="!card.isBase && (card.under || parentsFor(card).length)" class="re4-height" :title="t('groupUnderHint')">{{ t('groupUnder') }}
+            <ElSelect :model-value="card.under ?? ''" size="small" style="width:9em" :disabled="busy" :aria-label="t('groupUnder')"
+              @change="v => perform({ kind: 'group-under', ...c(), group: card.name, under: String(v ?? '') })">
+              <ElOption value="" :label="t('groupUnderNone')" />
+              <ElOption v-for="g in parentsFor(card)" :key="g.name" :value="g.name" :label="labelOf(g)" />
             </ElSelect></label>
           <Re4HotkeyPick v-if="!card.multi" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" :target="cycleTarget(card)" :label="t('hotkeyCycleRef')" />
           <ElButton v-if="card.isBase" size="small" :disabled="busy" @click="perform({ kind: 'base-new', ...c() }).then(ok => ok && open.add(card.id))">{{ t('newBase') }}</ElButton>

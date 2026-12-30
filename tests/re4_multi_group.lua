@@ -139,4 +139,30 @@ assert(names[1] == "Red" and masks[1].body.hat, "its materials still limit the p
 pc.groups[1].palette_only = nil
 assert(res().hat == true, "without the mark the option shows its materials")
 
+-- ---------------------------------------------------------------- 一次开关多个选项
+cfg = new_cfg()
+g = M3.find_group(cfg, "配件")
+local ok, live = OpsV3.set_options_on(cfg, "配件", { "全关", "无帽", "不存在", 3 }, true)
+assert(ok and live, "turning several on is one change that refreshes the look")
+S.equal(g.actives, { "无帽", "无围巾", "全关" }, "unknown names ignored, kept in option order")
+assert(not OpsV3.set_options_on(cfg, "配件", { "无帽", "全关" }, true), "nothing to change")
+assert(OpsV3.set_options_on(cfg, "配件", { "无帽", "全关" }, false))
+S.equal(g.actives, { "无围巾" }, "options not named keep their switch")
+assert(not OpsV3.set_options_on(cfg, "单", { "X" }, true) and not OpsV3.set_options_on(cfg, "无此组", { "X" }, true)
+    and not OpsV3.set_options_on(cfg, "配件", nil, true), "single groups, missing groups and bad lists are refused")
+
+-- ---------------------------------------------------------------- under:快速切换页折叠到另一组
+local function grp(name, under) return { name = name, options = { X = {} }, order = { "X" }, active = "", under = under } end
+local uc = M3.normalize({ version = 3, base = { presets = { A = {} }, order = { "A" }, active = "A" },
+    groups = { grp("甲", "整"), grp("整"), grp("乙", "整"), grp("丙", "甲"), grp("丁", "丁"), grp("戊", "没有"), grp("己", 3), grp("庚", "辛"), grp("辛", "庚") } })
+local unders = {}
+for _, x in ipairs(uc.groups) do unders[x.name] = x.under or "-" end
+S.equal(unders, { ["甲"] = "整", ["整"] = "-", ["乙"] = "整", ["丙"] = "-", ["丁"] = "-", ["戊"] = "-", ["己"] = "-", ["庚"] = "-", ["辛"] = "-" },
+    "one level only; missing parents, self and loops dropped")
+assert(OpsV3.rename_group(uc, "整", "全身") and M3.find_group(uc, "甲").under == "全身", "renaming the parent follows")
+assert(not OpsV3.set_group_under(uc, "丙", "甲") and not OpsV3.set_group_under(uc, "全身", "丙")
+    and not OpsV3.set_group_under(uc, "丙", "丙") and not OpsV3.set_group_under(uc, "丙", "没有"), "no second level, self or missing parent")
+assert(OpsV3.set_group_under(uc, "丙", "全身") and OpsV3.set_group_under(uc, "丙", "") and M3.find_group(uc, "丙").under == nil)
+assert(OpsV3.delete_group(uc, "全身") and M3.find_group(uc, "甲").under == nil, "deleting the parent unfolds its groups")
+
 print("PASS: RE4 multiple-selection state groups: cleaning, per-option layers stacked in option order, conditions take over only their option, height / SKS stacking, toggles, mode switches, new / duplicate / rename / delete, hotkeys")
