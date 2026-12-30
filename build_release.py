@@ -31,7 +31,8 @@ DISSOLVE_ASSETS = PROJECT / "natives" / "STM" / "ArmorVariantManager" / "Dissolv
 DISSOLVE_FILES = ("Dissolve_Hex_NoiseMap.tex.143221013", "Dissolve_Square_NoiseMap.tex.143221013",
                   "Dissolve_Rect_NoiseMap.tex.143221013", "Dissolve_Diamond_NoiseMap.tex.143221013",
                   "Dissolve_Triangle_NoiseMap.tex.143221013", "Dissolve_Circle_NoiseMap.tex.143221013",
-                  "Dissolve_Star_NoiseMap.tex.143221013", "Dissolve_Shards_NoiseMap.tex.143221013")
+                  "Dissolve_Star_NoiseMap.tex.143221013", "Dissolve_Shards_NoiseMap.tex.143221013",
+                  "Dissolve_Dots_NoiseMap.tex.143221013", "Dissolve_Cloud_NoiseMap.tex.143221013")
 REFF_PLUGIN = SOURCE_REFRAMEWORK / "reff" / "plugins" / "monkeysama.avm"
 LICENSE = ROOT / "LICENSE"
 CHANGELOG = ROOT / "CHANGELOG.md"

@@ -3,6 +3,7 @@
 Run with --out <scratch>, then convert the PNGs to linear BC7 TEX 143221013
 using png_to_tex.py --tex-version 143221013 --out <AVM dissolve directory>.
 R controls cell timing, G masks the glowing outline. All distances are in pixels.
+Dots and Cloud have a continuous R and no outline.
 """
 import argparse
 from pathlib import Path
@@ -12,6 +13,17 @@ from PIL import Image
 
 
 SIZE = 512
+
+
+def value_noise(rng, n, x, y):
+    """Interpolate an n by n periodic grid of random values with zero slope at the grid points."""
+    grid = rng.random((n, n))
+    u, v = x * n / SIZE, y * n / SIZE
+    i, j = u.astype(int), v.astype(int)
+    a, b = (t * t * t * (t * (6 * t - 15) + 10) for t in (u - i, v - j))
+    top = grid[j, i] * (1 - a) + grid[j, (i + 1) % n] * a
+    bottom = grid[(j + 1) % n, i] * (1 - a) + grid[(j + 1) % n, (i + 1) % n] * a
+    return top * (1 - b) + bottom * b
 
 
 def maps():
@@ -61,6 +73,15 @@ def maps():
         nearest = np.minimum(nearest, d)
     yield "Shards", rate, (np.sqrt(second) - np.sqrt(nearest)) / 2
 
+    # Halftone screen: holes open at the centres of a 45 degree lattice and grow until they merge.
+    u, v = (x + y) / 64, (x - y) / 64
+    dist = np.hypot(u - np.rint(u), v - np.rint(v)) * np.sqrt(2)
+    yield "Dots", 0.98 - 0.96 * dist, None
+
+    # Smooth periodic clouds, ranked so that every value covers the same area.
+    cloud = sum(weight * value_noise(rng, n, x, y) for n, weight in ((7, 1.0), (14, 0.35), (28, 0.08)))
+    yield "Cloud", 0.02 + 0.96 * cloud.argsort(axis=None).argsort().reshape(SIZE, SIZE) / SIZE**2, None
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -68,7 +89,7 @@ def main():
     out = parser.parse_args().out
     out.mkdir(parents=True, exist_ok=True)
     for name, rate, distance in maps():
-        edge = np.clip((4 - distance) / 3, 0, 1)
+        edge = np.zeros_like(rate) if distance is None else np.clip((4 - distance) / 3, 0, 1)
         rgb = np.stack((rate, edge, np.zeros_like(rate)), axis=-1)
         Image.fromarray(np.rint(rgb * 255).astype("uint8")).save(out / f"Dissolve_{name}_NoiseMap.png")
 

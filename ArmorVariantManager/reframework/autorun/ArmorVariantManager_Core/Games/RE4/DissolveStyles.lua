@@ -22,6 +22,7 @@ Styles.NOISE_SLOT = "Dissolve_NoiseMap"
 local DIR = require("ArmorVariantManager_Core.Games.RE4.GameProfile").config_dir .. "/Dissolve/"
 
 -- 样式表。noise = 噪声图资源路径(nil = 不换);params[变量名] = { x, y, z, w },nil 的分量保持材质原值
+-- smooth = 图案是连续的,没有格子也没有描边:不写按格子随机的几项(见 bind_material)
 Styles.LIST = {
     { id = "original", label = { ["zh-CN"] = "模组原样", ["en-US"] = "As authored" } },
     { id = "hex", label = { ["zh-CN"] = "六边形", ["en-US"] = "Hexagon" }, noise = DIR .. "Dissolve_Hex_NoiseMap.tex" },
@@ -31,6 +32,8 @@ Styles.LIST = {
     { id = "circle", label = { ["zh-CN"] = "圆形", ["en-US"] = "Circle" }, noise = DIR .. "Dissolve_Circle_NoiseMap.tex" },
     { id = "star", label = { ["zh-CN"] = "五角星", ["en-US"] = "Star" }, noise = DIR .. "Dissolve_Star_NoiseMap.tex" },
     { id = "shards", label = { ["zh-CN"] = "碎片", ["en-US"] = "Shards" }, noise = DIR .. "Dissolve_Shards_NoiseMap.tex" },
+    { id = "dots", label = { ["zh-CN"] = "网点", ["en-US"] = "Halftone" }, noise = DIR .. "Dissolve_Dots_NoiseMap.tex", smooth = true },
+    { id = "cloud", label = { ["zh-CN"] = "云斑", ["en-US"] = "Cloud" }, noise = DIR .. "Dissolve_Cloud_NoiseMap.tex", smooth = true },
     { id = "rect", label = { ["zh-CN"] = "矩形", ["en-US"] = "Rectangle" }, noise = DIR .. "Dissolve_Rect_NoiseMap.tex" },
 }
 
@@ -288,6 +291,7 @@ local function kit(id, zh, en, shape, scan, edge, fx)
     return { id = id, label = { ["zh-CN"] = zh, ["en-US"] = en }, item = { shape = shape, scan = scan, edge = on, fx = fx } }
 end
 local UP = { mode = "world", yaw = 0, pitch = 90, height = 0.82, length = 1.6 }
+local DIAGONAL = { mode = "world", yaw = 90, pitch = 45, height = 0.88, length = 1.5 }
 local CHEST = { mode = "sphere", bone = "Spine_2", length = 1.15 }
 Styles.KITS = {
     kit("shards", "晶片", "Shards", "shards", CHEST, { color = { 0.06, 1, 0.6 }, width = 0.035, intensity = 2.2, noise = 0.14, cell = 0.143 },
@@ -299,6 +303,12 @@ Styles.KITS = {
           behind = 0, behind_light = 0, behind_flicker = 0, groups = 0.12 }),
     kit("bloom", "绯色", "Bloom", "shards", CHEST, { color = { 1, 0.25, 0.55 }, width = 0.025, intensity = 2, noise = 0.12, cell = 0.125 },
         { color2 = { 0.45, 0.2, 1 }, white = 1.2, ahead = 0.09, behind = 0.2, rim = 0.35 }),
+    kit("dots", "网点", "Halftone", "dots", DIAGONAL, { color = { 0.16, 0.2, 1 }, width = 0.09, intensity = 2, noise = 0.5, cell = 0.2 },
+        { color2 = { 0.05, 0.02, 0.5 }, white = 0.5, ahead = 0.12, ahead_light = 0, ahead_cells = 0, ahead_dark = 0.6,
+          behind = 0, behind_light = 0, behind_flicker = 0 }),
+    kit("burn", "烧蚀", "Burn away", "cloud", UP, { color = { 1, 0.3, 0.04 }, width = 0.1, intensity = 2, noise = 2, cell = 0.222 },
+        { color2 = { 0.5, 0.03, 0.003 }, white = 0.6, ahead = 0.25, ahead_light = 0, ahead_cells = 0, ahead_dark = 0.9,
+          behind = 0, behind_light = 0, behind_flicker = 0 }),
 }
 
 -- 读盘的库 → 规范化;没有库时用 legacy = { shape, edge }(旧版的全局形状和光边)建一个「默认」预设
@@ -849,6 +859,9 @@ function Styles.new(opt)
                     want.DissolveFX_Color2 = { c2[1], c2[2], c2[3], f.white }
                     want.DissolveFX_Ahead = { f.ahead, f.ahead_light, f.ahead_cells, f.ahead_dark }
                     want.DissolveFX_Behind = { f.behind, f.behind_light, f.behind_grid, f.behind_flicker }
+                    if style.smooth then    -- 连续的图案逐像素都不同,按格子随机会变成噪点
+                        want.DissolveFX_Ahead[3], want.DissolveFX_Behind[3], want.DissolveFX_Behind[4] = 0, 1, 0
+                    end
                     want.DissolveFX_Rim = { c1[1] or base.x, c1[2] or base.y, c1[3] or base.z, f.rim }
                 end
             end

@@ -102,6 +102,17 @@ for _, m in ipairs({ old, new }) do
     assert(m.v.Dissolve_Rate.x == 0 and m.v.Dissolve_Flag.x == 1 and m.v.Dissolve_Flag.y == 0 and m.v.DissolveFX_Switch.x == 0, "restored")
     assert(m.tex[2].path == "a/noise.tex")
 end
+-- 连续的图案:按格子随机的几项不写,调高了也不会出噪点
+assert(Styles.preset_new(lib, "网点", nil, "dots") and Styles.preset_new(lib, "烧蚀", nil, "burn"))
+assert(Styles.preset_fx(lib, "烧蚀", { ahead_cells = 0.5, behind = 0.2, behind_grid = 0, behind_flicker = 1 }))
+for name, file in pairs({ ["网点"] = "Dots", ["烧蚀"] = "Cloud" }) do
+    local m = mesh()
+    switch(m, false, name)
+    assert(m.tex[2].path:find("Dissolve_" .. file .. "_NoiseMap", 1, true), m.tex[2].path)
+    assert(m.v.DissolveFX_Ahead.z == 0 and m.v.DissolveFX_Behind.z == 1 and m.v.DissolveFX_Behind.w == 0)
+    run(1.1)
+    assert(m.on == false and m.tex[2].path == "a/noise.tex")
+end
 -- 旧模板用同一个预设:只取曲线和光边,出现仍是倒放
 local plain = mesh("x/RE4_lilToon2_Dissolve.mmtr"); plain.on = false
 switch(plain, true, "shards")

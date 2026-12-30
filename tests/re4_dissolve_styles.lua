@@ -97,7 +97,7 @@ local function run(preset, mesh, want, cur)
 end
 
 styles.preload(); styles.preload()
-assert(#loaded == 8 and styles.loaded_count() == #Styles.LIST - 1, "preload each style noise once")
+assert(#loaded == 10 and styles.loaded_count() == #Styles.LIST - 1, "preload each style noise once")
 
 for _, id in ipairs({ "diamond", "triangle", "circle", "star", "shards" }) do
     assert(Styles.preset_shape(presets, "原样", id))

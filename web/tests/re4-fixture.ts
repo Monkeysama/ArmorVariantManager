@@ -197,8 +197,8 @@ export function installRe4Fixture() {
     { key: 'cell_size', kind: 'float', on: false, value: 0.667, min: 0.1, max: 10 },
     { key: 'flow', kind: 'float', on: false, value: 1, min: 0, max: 10 },
   ];
-  const SHAPES = ['original', 'hex', 'square', 'diamond', 'triangle', 'circle', 'star', 'shards', 'rect'];
-  const SHAPE_LABELS: Record<string, string> = { original: '模组原样', hex: '六边形', square: '方块', diamond: '菱形', triangle: '三角形', circle: '圆形', star: '五角星', shards: '碎片', rect: '矩形' };
+  const SHAPES = ['original', 'hex', 'square', 'diamond', 'triangle', 'circle', 'star', 'shards', 'dots', 'cloud', 'rect'];
+  const SHAPE_LABELS: Record<string, string> = { original: '模组原样', hex: '六边形', square: '方块', diamond: '菱形', triangle: '三角形', circle: '圆形', star: '五角星', shards: '碎片', dots: '网点', cloud: '云斑', rect: '矩形' };
   const newMotion = () => ({ mode: 'bounce' as const, curve: 'smooth' as const, rise: 2, fall: 2, stagger: 0, low: 0, high: 100, pulse: 0, action: '', invert: false, hold: 0.4 });
   const lights: Record<string, string> = {};
   const newScan = () => ({ bone: 'Spine_2' as const, ox: 0, oy: 0, oz: 0, inward: false,
@@ -207,7 +207,7 @@ export function installRe4Fixture() {
     { name: '蓝光六边形', shape: 'hex', edge: newEdge().map(e => e.key === 'color' ? { ...e, on: true, value: [0.2, 0.5, 1] } : e) }];
   const newLook = (on = false) => ({ on, uv2: true, curve: (on ? 'fast' : 'linear') as 'fast' | 'linear', color2: [0.05, 0.2, 1], white: 1.2, ahead: 0.14, ahead_light: 1,
     ahead_cells: 0.5, ahead_dark: 0.5, behind: 0.26, behind_light: 1.1, behind_grid: 1, behind_flicker: 0.5, rim: 0, groups: 0 });
-  const KITS: Record<string, string> = { shards: '晶片', hex: '蜂窝', ember: '灰烬', bloom: '绯色' };
+  const KITS: Record<string, string> = { shards: '晶片', hex: '蜂窝', ember: '灰烬', bloom: '绯色', dots: '网点', burn: '烧蚀' };
   disList.push({ name: '晶片', shape: 'shards', fx: newLook(true), edge: newEdge() });
   let disDefault = '默认', disRecolor = '', disRecolorTint = true;
   // 溶解预设引用:'base|预设' / 'g:组|选项' → 预设名
