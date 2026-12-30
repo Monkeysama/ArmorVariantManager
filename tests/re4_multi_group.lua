@@ -126,4 +126,17 @@ S.equal(lg.actives, { "胸前", "私处" }, "their switches are kept")
 assert(lg.sks["胸前"]["遮挡"] == "开" and lg.sks["私处"]["遮挡2"] == "开", "their SKS refs are kept")
 assert(reloaded.base.presets.B and reloaded.base.sks.B["鞋跟"] == "高跟", "same for full-outfit presets")
 
+-- ---------------------------------------------------------------- palette_only:只换颜色,不写显示 / 隐藏
+local pc = M3.normalize({ version = 3, base = { presets = { A = snap("body", { hat = false, coat = true }) }, order = { "A" }, active = "A" },
+    palettes = { Red = { body = { hat = { BaseColor = { x = 1, y = 0, z = 0, w = 1 } } } } }, palette_order = { "Red" },
+    groups = { { name = "配色", options = { ["红"] = snap("body", { hat = true }) }, order = { "红" }, active = "红", palettes = { ["红"] = "Red" }, palette_only = true } } })
+assert(pc.groups[1].palette_only == true, "normalize keeps palette_only")
+cfg = pc
+m, info = res()
+assert(m.hat == false and m.coat == true, "a part switched off in the outfit stays off")
+local names, _, _, masks = M3.palette_sources(pc, info.v3)
+assert(names[1] == "Red" and masks[1].body.hat, "its materials still limit the palette")
+pc.groups[1].palette_only = nil
+assert(res().hat == true, "without the mark the option shows its materials")
+
 print("PASS: RE4 multiple-selection state groups: cleaning, per-option layers stacked in option order, conditions take over only their option, height / SKS stacking, toggles, mode switches, new / duplicate / rename / delete, hotkeys")

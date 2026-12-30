@@ -200,4 +200,19 @@ assert(OpsV3.delete_base(c2, "Day") and #g1.bases == 1 and g1.bases[1] == "夜",
 assert(OpsV3.delete_base(c2, "夜") and g1.bases == nil, "scope emptied by deletes falls back to all")
 assert(OpsV3.set_group_bases(c2, "鞋", { "Swim" }) and OpsV3.set_group_bases(c2, "鞋", {}) and g1.bases == nil, "{} clears")
 
+-- ---------------------------------------------------------------- bases_only:归属外不写高度和键组
+local c3 = M3.normalize({
+    base = { presets = { Day = {}, Swim = {} }, order = { "Day", "Swim" }, active = "Day", sks = { Swim = { ["足部"] = 0 } }, heights = { Swim = 1 } },
+    groups = { { name = "鞋", options = { Heel = {} }, order = { "Heel" }, active = "Heel", bases = { "Day" }, bases_only = true,
+                 sks = { Heel = { ["足部"] = "高跟" } }, heights = { Heel = 5 } } },
+})
+local shoes, heel = c3.groups[1], { base = "Day", ["group:鞋"] = "Heel" }
+assert(M3.sks_of(c3, heel)["足部"] == "高跟" and M3.height_of(c3, heel) == 5)
+heel.base = "Swim"
+assert(M3.sks_of(c3, heel)["足部"] == 0 and M3.height_of(c3, heel) == 1, "silent outside its outfits")
+shoes.bases_only = nil
+assert(M3.sks_of(c3, heel)["足部"] == "高跟" and M3.height_of(c3, heel) == 5, "bases alone only affects the quick page")
+shoes.bases_only = true
+assert(OpsV3.set_group_bases(c3, "鞋", {}) and M3.sks_of(c3, heel)["足部"] == "高跟", "no list = all outfits")
+
 print("re4_sks_link ok")

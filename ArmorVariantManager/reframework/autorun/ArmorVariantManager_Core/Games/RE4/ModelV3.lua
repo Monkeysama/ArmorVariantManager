@@ -39,6 +39,10 @@
 --     高度、调色、溶解、SKS 键组的引用按打开的选项依次叠加(见 group_picks)。
 --   造型归属(可选):groups[i].bases = { 整套造型预设名, ... };nil = 全部。只影响快速切换页:
 --     当前生效的整套造型不在列表里时,这个状态组在快速切换页不显示。不影响解算和条件状态。
+--     groups[i].bases_only = true:归属同时限制作用范围。造型不在列表里时,这个状态组不写材质、高度和 SKS 键组;
+--     选项和引用的调色方案照常保留(调色只作用于自己的材质,换造型的溶解途中颜色不变)。
+--   只换颜色(可选):groups[i].palette_only = true。选项里的材质只用来圈定调色方案的作用范围,不写显示 / 隐藏,
+--     部件显不显示仍由整套造型和其他状态组决定。
 --   毛皮高度(可选):fur_ranges = { [毛皮材质名] = { 低, 高 } },站立时离根节点的高度(米)。
 --     按世界方向溶解时,毛在分界线扫过这一段之后长出、扫到之前缩回;没写的毛皮最先缩、最后长。
 --   SKS 键组(可选,形态键插件 ShapeKeySystem 的键组选项,见 SksLink.lua):
@@ -364,6 +368,15 @@ function M.group_shown_for(g, base_name)
     return false
 end
 
+-- 这个状态组在当前整套造型下写不写材质、高度和 SKS 键组(见文件头 bases_only)
+function M.group_applies(g, base_name)
+    return not is_tbl(g) or g.bases_only ~= true or M.group_shown_for(g, base_name)
+end
+-- 写不写材质的显示 / 隐藏(只换颜色的组不写)
+function M.group_shows(g, base_name)
+    return M.group_applies(g, base_name) and not (is_tbl(g) and g.palette_only == true)
+end
+
 -- 这一帧要交给 SKS 的键组选项:整套造型 → 状态组按叠加顺序,同一个键组后写覆盖先写。
 -- 返回 { [键组名] = 选项名 | 0 } 或 nil(没有任何一层写键组)
 function M.sks_of(cfg, picks)
@@ -375,7 +388,7 @@ function M.sks_of(cfg, picks)
     local base = cfg.base or {}
     if picks.base and is_tbl(base.sks) then add(base.sks[picks.base]) end
     for _, g in ipairs(cfg.groups or {}) do
-        if is_tbl(g.sks) then
+        if is_tbl(g.sks) and M.group_applies(g, picks.base) then
             for _, pick in ipairs(M.group_picks(g, picks)) do add(g.sks[pick]) end
         end
     end
@@ -514,7 +527,7 @@ function M.height_of(cfg, picks)
     end
     for _, g in ipairs(cfg.groups or {}) do
         for _, pick in ipairs(M.group_picks(g, picks)) do
-            if g.heights and g.heights[pick] then cm, src = g.heights[pick], { layer = g.name, option = pick } end
+            if g.heights and g.heights[pick] and M.group_applies(g, picks.base) then cm, src = g.heights[pick], { layer = g.name, option = pick } end
         end
     end
     return cm, src
@@ -614,7 +627,8 @@ function M.normalize(cfg)
                 palettes = clean_palette_refs(g.palettes, options),
                 dissolves = clean_palette_refs(g.dissolves, options),
                 sks = M.clean_sks_refs(g.sks, options),
-                bases = M.clean_bases(g.bases, presets),
+                bases = M.clean_bases(g.bases, presets), bases_only = g.bases_only == true or nil,
+                palette_only = g.palette_only == true or nil,
             }
             if multi then row.actives = M.clean_actives(g.actives, row) end
             groups[#groups + 1] = row

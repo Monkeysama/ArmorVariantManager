@@ -404,7 +404,7 @@ local function make_build(base, sparse, mirror, body_updater)
         for _, layer in ipairs(sparse) do
             local pname = picks[layer.key]
             local preset = pname and (layer.presets or {})[pname]
-            if preset then
+            if preset and (not layer.group or ModelV3.group_shows(layer.group, base_name)) then
                 for slot, data in pairs(preset) do
                     if type(data) == "table" then
                         for m, v in pairs(data.materials or {}) do write(slot, m, v, layer.key) end
@@ -530,7 +530,7 @@ local function prepare_v3(config, context)
     local sparse = {}
     for _, g in ipairs(config.groups or {}) do
         for _, l in ipairs(ModelV3.group_layers(g)) do
-            sparse[#sparse + 1] = { key = l.key, presets = g.options }
+            sparse[#sparse + 1] = { key = l.key, presets = g.options, group = g }
         end
     end
     local r = ModelV3.resolve(config, context)
