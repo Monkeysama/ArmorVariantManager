@@ -1193,6 +1193,23 @@ do
     print("PASS: RE4 real frame callback applies JSON, API override, clear and feature disable")
 end
 
+-- 角色配置自带的溶解预设:读到配置时补进全局库并存盘;删除后重载和重新读取都不会补回
+do
+    local own = {version = 3, base = {presets = {A = {body = {materials = {Skin = true}}}}, active = "A", dissolves = {A = "Mine"}},
+        dissolve_presets = {order = {"Mine"}, items = {Mine = {shape = "hex", fx = {on = true}}}, recolor = "Mine"}}
+    files, meshes, handlers, tick = run({player = true, config = own, reff = true, dissolve = "fx", global = {language = "en"}})
+    tick()
+    local g = files[GLOBAL_PATH]
+    assert(g.dissolve_presets.items.Mine.shape == "hex" and g.dissolve_presets.recolor == "Mine" and g.dissolve_adopted.Mine)
+    assert(g.dissolve_presets.default == "默认" and g.dissolve_presets.items["默认"], "the player's library stays")
+    handlers["monkeysama.avm.action"]({kind = "dissolve-preset-delete", preset = "Mine"})
+    g = files[GLOBAL_PATH]
+    assert(not g.dissolve_presets.items.Mine and g.dissolve_adopted.Mine)
+    files, meshes, handlers, tick = run({player = true, config = own, reff = true, dissolve = "fx", global = g})
+    tick()
+    assert(not files[GLOBAL_PATH].dissolve_presets.items.Mine)
+end
+
 -- 溶解换色走完整条路:面板选预设 → 切调色方案 → 主循环里扫过去 → 写进原参数并复位
 do
     local clock, now = os.clock, 100

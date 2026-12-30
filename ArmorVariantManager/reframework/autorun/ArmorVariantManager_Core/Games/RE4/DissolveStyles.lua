@@ -345,6 +345,26 @@ function Styles.clean_presets(t, legacy)
     return out
 end
 
+-- 角色配置自带的预设(cfg.dissolve_presets,结构同全局库)补进全局库,返回有没有改动。
+-- 每个名字只处理一次(记在 seen 里):同名的不覆盖,用户之后改名、删除都不会再补回来。
+-- 自带库的 recolor 只在它第一次出现、用户还没选换色预设时采用;default 不采用,免得改掉其他角色的溶解
+function Styles.adopt_presets(lib, seen, own)
+    if type(own) ~= "table" then return false end
+    own = Styles.clean_presets(own)
+    local changed = false
+    for _, n in ipairs(own.order) do
+        if not seen[n] then
+            seen[n], changed = true, true
+            if not lib.items[n] then
+                lib.items[n] = own.items[n]
+                lib.order[#lib.order + 1] = n
+            end
+            if own.recolor == n and lib.recolor == nil and lib.items[n].fx.on then lib.recolor = n end
+        end
+    end
+    return changed
+end
+
 function Styles.preset_new(lib, name, from, kit_id)
     if not Styles.valid_preset_name(name) or lib.items[name] then return false end
     local src = from and lib.items[from]

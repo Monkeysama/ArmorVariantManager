@@ -82,6 +82,8 @@ function Main.start(ctx)
         end
         global_config.dissolve_presets = DissolveStyles.clean_presets(loaded.dissolve_presets, legacy)
         global_config.dissolve_edge = nil
+        -- 已经从角色配置补进来过的预设名(DissolveStyles.adopt_presets)
+        if type(loaded.dissolve_adopted) == "table" then global_config.dissolve_adopted = loaded.dissolve_adopted end
         -- 全身预览(REFF 页面里显示)
         if type(loaded.portrait_enabled) == "boolean" then global_config.portrait_enabled = loaded.portrait_enabled end
         if tonumber(loaded.portrait_distance) then global_config.portrait_distance = tonumber(loaded.portrait_distance) end
@@ -97,6 +99,16 @@ function Main.start(ctx)
         json.dump_file(global_config_path, global_config)
     end
     load_global_settings()
+
+    -- 读到一份角色配置时,把它自带的溶解预设补进全局库(放在 Main 上:Main.start 的局部变量已到上限)
+    function Main.adopt_dissolves(cfg)
+        if profile.name == "Onimusha" or type(cfg.dissolve_presets) ~= "table" then return cfg end
+        global_config.dissolve_adopted = global_config.dissolve_adopted or {}
+        if DissolveStyles.adopt_presets(global_config.dissolve_presets, global_config.dissolve_adopted, cfg.dissolve_presets) then
+            save_global_settings()
+        end
+        return cfg
+    end
 
     -- 术语(**别再弄反**):
     --   * 一个层(代码里的 axis)= 用户看到的「状态组」,例如「条件切换-面部」
@@ -601,7 +613,7 @@ function Main.start(ctx)
                 if not cfg then
                     local raw = json.load_file(get_config_path(kind))
                     if raw then
-                        cfg = normalize_config(raw)
+                        cfg = Main.adopt_dissolves(normalize_config(raw))
                         loaded_configs[key] = cfg
                     end
                 end
@@ -620,7 +632,7 @@ function Main.start(ctx)
         local nk = cfg_key(kind_id)
         if not loaded_configs[nk] then
             local src = json.load_file(get_config_path(kind_id))   -- 已解析到 target 的文件
-            loaded_configs[nk] = src and normalize_config(src) or normalize_config(default_config())
+            loaded_configs[nk] = src and Main.adopt_dissolves(normalize_config(src)) or normalize_config(default_config())
         end
         ui_state = {}
         return loaded_configs[nk]
@@ -749,7 +761,7 @@ function Main.start(ctx)
         end
 
         if raw then
-            loaded_configs[key] = normalize_config(raw)
+            loaded_configs[key] = Main.adopt_dissolves(normalize_config(raw))
             return loaded_configs[key]
         end
 
@@ -1297,6 +1309,7 @@ function Main.start(ctx)
     local function replace_config(cfg, new)
         for k in pairs(cfg) do cfg[k] = nil end
         for k, v in pairs(normalize_config(new)) do cfg[k] = v end
+        Main.adopt_dissolves(cfg)
         TransformManager.clear_last_state_cache()
     end
 
@@ -3849,6 +3862,8 @@ function Main.start(ctx)
 
     -- 模型高度。装不上只记日志,不影响其他功能
     -- 按需安装(见 Main.features_on):新版特性一直关着就不装它的引擎阶段回调
+    -- 模块在加载期就读入:REFramework 在回调里找不到没载入过的模块,而首次安装时开关要等读到配置才打开
+    if profile.name == "RE4" then pcall(require, "ArmorVariantManager_Core.Games.RE4.HeightFix") end
     Main.install_height_fix = function()
         if profile.name ~= "RE4" then return end
         local ok_hf, err_hf = pcall(function()
@@ -3862,8 +3877,6 @@ function Main.start(ctx)
                 on_error = function(msg) note_error("height_fix", msg) end,
             })
         end)
-    -- 模块在加载期就读入:REFramework 在回调里找不到没载入过的模块,而首次安装时开关要等读到配置才打开
-    if profile.name == "RE4" then pcall(require, "ArmorVariantManager_Core.Games.RE4.HeightFix") end
         if not ok_hf then note_error("height_fix", err_hf) end
     end
 

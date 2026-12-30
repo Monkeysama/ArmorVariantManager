@@ -38,6 +38,24 @@
 { "palette_glow": { "黑色": [0.55, 0.7, 1.0] } }
 ```
 
+## 随模组提供溶解预设
+
+溶解预设存在玩家自己的 `GlobalSettings.json` 里，角色配置中的 `dissolves`、`dissolve` 只引用名字。要让玩家看到相同的溶解，把用到的预设写进角色 JSON 的 `dissolve_presets`，与 `palettes` 同级：
+
+```json
+{
+  "dissolve_presets": {
+    "order": ["Astraea 扫描"],
+    "items": { "Astraea 扫描": { "shape": "hex", "scan": {}, "edge": {}, "fx": { "on": true } } },
+    "recolor": "Astraea 扫描"
+  }
+}
+```
+
+- `items` 中每一项的内容从自己的 `GlobalSettings.json` 的 `dissolve_presets.items` 原样复制。
+- 读到配置时，玩家没有的预设会加入「溶解」页，之后由玩家自己修改。每个名字只加入一次，已有同名预设时用玩家的，所以名字建议带上模组名。更新预设内容时要换一个名字。
+- `recolor` 是切换配色时使用的预设，需要启用新外观。只在玩家还没有选择时采用。默认预设和过渡时长仍由玩家决定。
+
 ## 从 Lua 调用
 
 在 AVM 初始化后的回调中读取全局表。只在需要改变差分时调用。以下是互相独立的操作，按需要选用。

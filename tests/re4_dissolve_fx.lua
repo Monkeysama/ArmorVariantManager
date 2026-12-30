@@ -33,6 +33,22 @@ assert(not Styles.preset_recolor(lib, "旧") and Styles.preset_recolor(lib, "blo
 assert(Styles.preset_rename(lib, "bloom", "绯") and lib.recolor == "绯")
 assert(Styles.presets_view(lib).recolor == "绯" and #Styles.presets_view(lib).kits == #Styles.KITS)
 assert(Styles.clean_presets(lib).recolor == "绯", "survives saving and loading")
+do  -- 角色配置自带的预设:只补一次,不覆盖同名,删除后不再补回
+    local mine = Styles.clean_presets({ items = { A = { shape = "hex" } }, default = "A" })
+    local own = { order = { "B", "A", "C" }, items = { A = { shape = "square" }, B = { shape = "zzz", fx = { on = true } }, C = {}, random = {} }, default = "B", recolor = "B" }
+    local seen = {}
+    assert(Styles.adopt_presets(mine, seen, own))
+    assert(table.concat(mine.order, ",") == "A,B,C" and mine.items.A.shape == "hex" and mine.items.B.shape == "original")
+    assert(mine.default == "A" and mine.recolor == "B" and mine.items.B ~= own.items.B)
+    assert(not Styles.adopt_presets(mine, seen, own), "second read changes nothing")
+    assert(Styles.preset_delete(mine, "B") and Styles.preset_rename(mine, "C", "D"))
+    assert(not Styles.adopt_presets(mine, seen, own) and not mine.items.B and not mine.items.C and not mine.recolor)
+    local chosen = Styles.clean_presets({ items = { X = { fx = { on = true } } }, recolor = "X" })
+    assert(Styles.adopt_presets(chosen, {}, own) and chosen.recolor == "X", "the player's own choice stays")
+    local plain = Styles.clean_presets({ items = { B = {} } })
+    assert(Styles.adopt_presets(plain, {}, own) and not plain.recolor, "a same-named preset without the new look cannot recolour")
+    for _, bad in ipairs({ false, "x", {}, { items = 3 } }) do assert(not Styles.adopt_presets(mine, {}, bad)) end
+end
 assert(Styles.preset_fx(lib, "绯", { on = false }) and lib.recolor == nil, "turning the look off also stops the recolour")
 assert(Styles.preset_fx(lib, "绯", { on = true, ahead = 9 }) and lib.items["绯"].fx.ahead == 1)
 assert(not Styles.preset_fx(lib, "绯", { curve = "nope" }) and not Styles.preset_fx(lib, "绯", { ahead = 0 / 0 }))
