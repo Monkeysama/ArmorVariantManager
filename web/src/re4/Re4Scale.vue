@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onDeactivated, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onDeactivated, ref, shallowRef, watch } from 'vue';
 import Re4Num from './Re4Num.vue';
 import type { Re4Translate } from './i18n';
 import type { Re4CameraAxis, Re4CameraEdit, Re4LiveWrite, Re4ModelScale, Re4Perform, Re4ScaleVector } from './types';
@@ -19,18 +19,26 @@ const cameraFields = [
   ['distance', 'scaleDistance'], ['height', 'scaleHeight'], ['shoulder', 'scaleShoulder'], ['fov', 'scaleFov'],
 ] as const;
 const unit = { x: 1, y: 1, z: 1 };
+const zero = { x: 0, y: 0, z: 0 };
+const channel = ref<'scale' | 'offset'>('scale');
+const offset = computed(() => channel.value === 'offset');
+const uniform = computed(() => !offset.value && linked.value);
+const neutral = computed(() => offset.value ? zero : unit);
+const values = computed(() => offset.value ? props.scale.offsets : props.scale.values);
+const min = computed(() => offset.value ? props.scale.offsetMin : props.scale.min);
+const max = computed(() => offset.value ? props.scale.offsetMax : props.scale.max);
 type Axis = keyof Re4ScaleVector;
 const axes: Axis[] = ['x', 'y', 'z'];
 const draft = shallowRef<Re4ScaleVector>();
-const modified = computed(() => Object.keys(props.scale.values));
+const modified = computed(() => new Set([...Object.keys(props.scale.values), ...Object.keys(props.scale.offsets)]));
 const available = computed(() => new Set(props.scale.names));
 const present = computed(() => available.value.has(name.value));
-const saved = computed(() => props.scale.values[name.value] ?? unit);
+const saved = computed(() => values.value[name.value] ?? neutral.value);
 const shown = computed(() => draft.value ?? saved.value);
 const paired = computed(() => present.value && /^[LR]_/.test(name.value)
   && available.value.has((name.value.startsWith('L_') ? 'R_' : 'L_') + name.value.slice(2)));
 const rows = computed(() => {
-  const names = [...available.value, ...modified.value.filter(n => !available.value.has(n))];
+  const names = [...new Set([...available.value, ...modified.value])];
   const q = search.value.trim().toLowerCase();
   return names.map((n, i) => ({ n, depth: props.scale.depths?.[i] ?? 0 }))
     .filter(r => r.n !== 'root' && r.n.toLowerCase().includes(q));
@@ -39,23 +47,31 @@ function select(n: string) {
   name.value = n;
   confirming.value = mirror.value = false;
   draft.value = undefined;
-  const v = saved.value;
+  const v = props.scale.values[n] ?? unit;
   linked.value = v.x === v.y && v.y === v.z;
 }
-watch(() => props.scale.open, open => { if (open) select('root'); }, { immediate: true });
+watch(() => props.scale.open, open => {
+  if (open) { channel.value = 'scale'; select('root'); }
+}, { immediate: true });
 function view(open: boolean) {
   return props.perform({ kind: 'scale-view', character: props.character, open });
 }
-onDeactivated(() => { if (props.scale.open) void view(false); });
+onDeactivated(() => {
+  cancelDrag();
+  if (props.scale.open) void view(false);
+});
+onBeforeUnmount(() => cancelDrag());
 
-// 拖动时最多一个写入在途。松手先排空预览，再提交最终倍率，避免迟到的预览盖住结果。
+// 拖动时最多一个写入在途。松手先排空预览，再提交最终值，避免迟到的预览盖住结果。
 function action(value: Re4ScaleVector) {
-  return { kind: 'scale-set' as const, character: props.character, bone: name.value, value, mirror: paired.value && mirror.value };
+  return { kind: 'scale-set' as const, character: props.character, channel: channel.value,
+    bone: name.value, value, mirror: paired.value && mirror.value };
 }
 function cameraAction(camera: Re4CameraEdit) {
   return { kind: 'scale-set' as const, character: props.character, camera };
 }
-type Edit = ReturnType<typeof action> | ReturnType<typeof cameraAction>;
+type Edit = ReturnType<typeof action> | ReturnType<typeof cameraAction> |
+  { kind: 'scale-set'; character: string; cancel: true; live: true };
 let pending: Edit | undefined;
 let flight: Promise<void> | undefined;
 async function send() {
@@ -66,12 +82,47 @@ async function send() {
   }
 }
 function vector(axis: Axis, v: number) {
-  return linked.value ? { x: v, y: v, z: v } : { ...shown.value, [axis]: v };
+  return uniform.value ? { x: v, y: v, z: v } : { ...shown.value, [axis]: v };
 }
-function preview(axis: Axis, e: Event) {
-  draft.value = vector(axis, (e.target as HTMLInputElement).valueAsNumber);
+// 横拖相对于按下时的值。只捕获数字框左侧的空白区域，保留框内的原生文本选择。
+let drag: { id: number; x: number; start: number; axis: Axis } | undefined;
+function startDrag(axis: Axis, e: PointerEvent) {
+  if (drag || e.button !== 0 || !e.isPrimary || locked.value || props.disabled) return;
+  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+  if (locked.value) return;
+  e.preventDefault();
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  drag = { id: e.pointerId, x: e.clientX, start: shown.value[axis], axis };
+  window.addEventListener('blur', cancelDrag);
+}
+function moveDrag(e: PointerEvent) {
+  if (!drag || drag.id !== e.pointerId) return;
+  const dx = e.clientX - drag.x;
+  if (!draft.value && Math.abs(dx) < 3) return;
+  const v = drag.start + dx * (offset.value ? 0.05 : 0.005);
+  const n = Math.max(min.value, Math.min(max.value, Math.round(v * 1000) / 1000));
+  if (shown.value[drag.axis] === n) return;
+  draft.value = vector(drag.axis, n);
   queue(action(draft.value));
 }
+function endDrag(e: PointerEvent) {
+  if (!drag || drag.id !== e.pointerId) return;
+  moveDrag(e);
+  if (!draft.value || draft.value[drag.axis] === drag.start) return cancelDrag();
+  drag = undefined;
+  window.removeEventListener('blur', cancelDrag);
+  void save(draft.value);
+}
+function cancelDrag() {
+  if (!drag) return;
+  drag = undefined;
+  window.removeEventListener('blur', cancelDrag);
+  if (draft.value) {
+    draft.value = undefined;
+    queue({ kind: 'scale-set', character: props.character, cancel: true, live: true });
+  }
+}
+watch(() => props.disabled || !props.scale.open || !present.value, stop => { if (stop) cancelDrag(); });
 function previewCamera(field: Re4CameraAxis, e: Event) {
   cameraDraft.value = { field, value: (e.target as HTMLInputElement).valueAsNumber };
   queue(cameraAction(cameraDraft.value));
@@ -104,7 +155,7 @@ function linkAxes() {
 }
 function resetAll() {
   confirming.value = false;
-  void props.perform({ kind: 'scale-set', character: props.character, resetAll: true });
+  void props.perform({ kind: 'scale-set', character: props.character, channel: channel.value, resetAll: true });
 }
 </script>
 
@@ -112,49 +163,57 @@ function resetAll() {
   <section class="re4-panel re4-panel-body scale" :class="{ 're4-nf-lock': disabled }" :inert="disabled">
     <button class="heading" :aria-expanded="!!scale.open" :disabled="locked" @click="view(!scale.open)">
       <span>{{ scale.open ? '▾' : '▸' }} {{ t('scaleTitle') }}</span>
-      <span class="re4-muted re4-small">{{ t('scaleCount', modified.length) }}</span>
+      <span class="re4-muted re4-small">{{ t('scaleCount', modified.size) }}</span>
     </button>
     <template v-if="scale.open">
       <div v-if="scale.error" role="alert" class="re4-bad-text">{{ scale.error }}</div>
       <div class="editor">
         <div class="picker">
           <input v-model="search" type="search" :aria-label="t('scaleFind')" :placeholder="t('scaleFind')" spellcheck="false">
-          <button :disabled="locked" :aria-pressed="name === 'root'" @click="select('root')">{{ t('scaleRoot') }} · root {{ scale.values.root ? '●' : '' }}</button>
+          <button :disabled="locked" :aria-pressed="name === 'root'" @click="select('root')">{{ t('scaleRoot') }} · root {{ modified.has('root') ? '●' : '' }}</button>
           <div class="bones">
             <button :disabled="locked" v-for="r in rows" :key="r.n" :style="{ paddingLeft: (6 + Math.min(7, r.depth) * 7) + 'px' }"
-              :aria-pressed="name === r.n" :title="r.n" @click="select(r.n)">{{ r.n }} {{ scale.values[r.n] ? '●' : '' }}</button>
+              :aria-pressed="name === r.n" :title="r.n" @click="select(r.n)">{{ r.n }} {{ modified.has(r.n) ? '●' : '' }}</button>
             <span v-if="!rows.length" class="re4-small re4-muted">{{ t('scaleEmpty') }}</span>
           </div>
         </div>
         <div>
           <strong>{{ name === 'root' ? t('scaleRoot') : name }}</strong>
-          <div v-if="present" class="options">
-            <label><input v-model="linked" type="checkbox" :disabled="locked" @change="linkAxes">{{ t('scaleLink') }}</label>
+          <div v-if="scale.offsetMin !== undefined" class="re4-seg modes">
+            <button :aria-pressed="!offset" :disabled="locked" @click="channel = 'scale'; confirming = false">{{ t('scaleMode') }}</button>
+            <button :aria-pressed="offset" :disabled="locked" @click="channel = 'offset'; confirming = false">{{ t('offsetMode') }}</button>
+          </div>
+          <div v-if="present && (!offset || paired)" class="options">
+            <label v-if="!offset"><input v-model="linked" type="checkbox" :disabled="locked" @change="linkAxes">{{ t('scaleLink') }}</label>
             <label v-if="paired"><input v-model="mirror" :disabled="locked" type="checkbox">{{ t('scaleMirror') }}</label>
           </div>
-          <p v-else class="re4-muted">{{ t('notOnModel') }}</p>
+          <p v-if="!present" class="re4-muted">{{ t('notOnModel') }}</p>
           <template v-if="present">
-            <div v-for="axis in (linked ? axes.slice(0, 1) : axes)" :key="axis" class="axis">
-              <span>{{ linked ? 'XYZ' : axis.toUpperCase() }}</span>
-              <input type="range" :aria-label="name + ' ' + axis" :min="scale.min" :max="scale.max" step="0.01"
-                :value="shown[axis]" :disabled="locked" @input="preview(axis, $event)" @change="save(shown)">
-              <Re4Num :aria-label="name + ' ' + axis.toUpperCase()" :value="shown[axis]" :min="scale.min" :max="scale.max"
-                :disabled="locked" @change="v => v !== undefined && save(vector(axis, v))" />
+            <div v-for="axis in (uniform ? axes.slice(0, 1) : axes)" :key="channel + axis" class="drag-row">
+              <div class="drag-zone" :aria-disabled="locked" :title="t('scaleDrag')"
+                @pointerdown="startDrag(axis, $event)" @pointermove="moveDrag" @pointerup="endDrag"
+                @pointercancel="cancelDrag" @lostpointercapture="cancelDrag">
+                {{ uniform ? 'XYZ' : axis.toUpperCase() }}
+              </div>
+              <Re4Num :aria-label="name + ' ' + (offset ? 'cm ' : '') + axis.toUpperCase()"
+                :value="shown[axis]" :min="min" :max="max" :disabled="locked"
+                @change="v => v !== undefined && save(vector(axis, v))" />
             </div>
+            <p class="re4-small re4-muted">{{ t('scaleDrag') }}</p>
           </template>
-          <p class="re4-small re4-muted">{{ t('scaleHint') }}</p>
+          <p class="re4-small re4-muted">{{ t(offset ? 'offsetHint' : 'scaleHint') }}</p>
         </div>
       </div>
       <div class="re4-seg">
         <template v-if="confirming">
-          <span>{{ t('scaleConfirm') }}</span>
+          <span>{{ t(offset ? 'offsetConfirm' : 'scaleConfirm') }}</span>
           <button :disabled="locked" @click="resetAll">{{ t('yes') }}</button>
           <button @click="confirming = false">{{ t('cancel') }}</button>
         </template>
         <template v-else>
           <button :disabled="locked" @click="view(true)">{{ t('scaleReload') }}</button>
-          <button :disabled="locked || (!scale.values[name] && !(paired && mirror))" @click="save(unit)">{{ t('scaleReset') }}</button>
-          <button :disabled="locked || !modified.length" @click="confirming = true">{{ t('scaleClear') }}</button>
+          <button :disabled="locked || (!values[name] && !(paired && mirror))" @click="save(neutral)">{{ t('scaleReset') }}</button>
+          <button :disabled="locked || !Object.keys(values).length" @click="confirming = true">{{ t(offset ? 'offsetClear' : 'scaleClear') }}</button>
         </template>
       </div>
       <div v-if="name === 'root' && scale.camera && scale.cameraRanges" class="camera">
@@ -198,6 +257,14 @@ function resetAll() {
 .picker button[aria-pressed=true], .picker button:hover { color: var(--avm-accent); background: var(--re4-soft); }
 .bones { overflow: auto; height: 152px; }
 strong { overflow-wrap: anywhere; }
+.modes { margin: 9px 0; }
+.modes button[aria-pressed=true] { color: var(--avm-accent); background: var(--re4-soft); border-color: var(--avm-accent); }
+.drag-row { display: flex; align-items: center; }
+.drag-zone { flex: 1; display: flex; align-items: center; justify-content: space-between; min-height: 30px; padding: 0 8px;
+  color: var(--avm-muted); border-radius: 4px; cursor: ew-resize; touch-action: none; user-select: none; }
+.drag-zone[aria-disabled=true] { cursor: default; }
+.drag-zone[aria-disabled=false]:is(:hover, :active) { background: var(--re4-soft); color: var(--avm-accent); }
+.drag-zone[aria-disabled=false]:is(:hover, :active)::after { content: '↔'; }
 .options { flex-wrap: wrap; margin: 10px 0; }
 .axis { font-variant-numeric: tabular-nums; margin: 6px 0; }
 .axis span { width: 2em; }

@@ -1,4 +1,4 @@
--- RE4 模型缩放。主骨架优先，头发、衣物等同步部件只补主骨架上没有的骨骼。
+-- RE4 模型缩放与位移。主骨架优先，头发、衣物等同步部件只补主骨架上没有的骨骼。
 -- 在 PrepareRendering 末尾像 EMV 的姿态编辑器一样写局部缩放。这里保存的是倍率，
 -- 每次乘动画的原值；只写选中的骨骼，子级由引擎继承。
 local CameraScale = require("ArmorVariantManager_Core.Games.RE4.CameraScale")
@@ -40,28 +40,50 @@ local function inspect(utils, source)
     return { names = names, depths = depths, known = known }
 end
 
-local function same(a, b)
-    return a and b and math.abs(a.x-b.x) < 1e-5 and math.abs(a.y-b.y) < 1e-5 and math.abs(a.z-b.z) < 1e-5
+local function close(a, b)
+    return math.abs(a - b) < 1e-5
+end
+
+local function multiply(v, mul)
+    return Vector3f.new(v.x * mul.x, v.y * mul.y, v.z * mul.z)
+end
+
+local function translate(v, cm)
+    return Vector3f.new(v.x + cm.x / 100, v.y + cm.y / 100, v.z + cm.z / 100)
 end
 
 local function lookup(tr, name)
     return tr:call("getJointByName(System.String)", name)
 end
 
-local function restore(a)
+local function restore(a, channel)
     if not sdk.is_managed_object(a.tr) then return end
     local go = a.tr:call("get_GameObject")
     if not go or not go:call("get_Valid") then return end
     local joint = lookup(a.tr, a.name)
-    if joint and joint:get_address() == a.address and same(joint:call("get_LocalScale"), a.written) then
-        joint:call("set_LocalScale", a.base)
+    if not joint or joint:get_address() ~= a.address then return end
+    local v = joint:call(channel.get)
+    if not v then return end
+    local b, w = a.base, a.written
+    if channel.additive then
+        -- 其他插件可能只改一轴。仅撤销仍保留 AVM 写入值的轴。
+        local x = b.x ~= w.x and close(v.x, w.x)
+        local y = b.y ~= w.y and close(v.y, w.y)
+        local z = b.z ~= w.z and close(v.z, w.z)
+        if x or y or z then
+            joint:call(channel.set, Vector3f.new(x and b.x or v.x, y and b.y or v.y, z and b.z or v.z))
+        end
+    elseif close(v.x, w.x) and close(v.y, w.y) and close(v.z, w.z) then
+        joint:call(channel.set, b)
     end
 end
 
 function Scale.new(utils, events, on_error)
     local api = {}
-    local wanted, applied, bindings = {}, {}, {}
-    local catalog, preview, installed, stopped
+    local wanted, bindings = {}, {}
+    local scale = { get = "get_LocalScale", set = "set_LocalScale", apply = multiply, applied = {} }
+    local offset = { get = "get_LocalPosition", set = "set_LocalPosition", apply = translate, additive = true, applied = {} }
+    local catalog, preview, stopped
     local reported = {}
 
     local function report(err)
@@ -153,50 +175,58 @@ function Scale.new(utils, events, on_error)
     end
 
     -- 拖动的临时值不会写进角色存档。界面意外中断时自动过期。
-    function api.preview(cfg, values, settings)
-        preview = cfg and { cfg = cfg, values = values, camera = settings, until_t = os.clock() + 2 } or nil
+    function api.preview(cfg, values, settings, offsets)
+        preview = cfg and { cfg = cfg, values = values, camera = settings, offsets = offsets, until_t = os.clock() + 2 } or nil
     end
 
     function api.previewing(cfg) return preview and preview.cfg == cfg end
 
-    local function restore_all()
-        for id, a in pairs(applied) do
-            applied[id] = nil
-            local ok, err = pcall(restore, a)
+    local function restore_all(channel)
+        for id, a in pairs(channel.applied) do
+            channel.applied[id] = nil
+            local ok, err = pcall(restore, a, channel)
             if not ok then report(err) end
         end
     end
 
-    local function write(entry, name, mul)
+    local function write(channel, entry, name, value)
         for _, tr in ipairs(entry.transforms) do
             if sdk.is_managed_object(tr) then
                 local j = lookup(tr, name)
                 if j then
                     local id = j:get_address()
-                    if applied[id] then return true end
-                    local v = assert(j:call("get_LocalScale"), "Missing LocalScale: " .. name)
+                    if channel.applied[id] then return true end
+                    local v = j:call(channel.get)
+                    if not v then error(channel.get .. " failed: " .. name) end
                     local base = Vector3f.new(v.x, v.y, v.z)
-                    local result = Vector3f.new(v.x * mul.x, v.y * mul.y, v.z * mul.z)
-                    j:call("set_LocalScale", result)
-                    applied[id] = { address = id, tr = tr, name = name, base = base, written = result }
+                    local result = channel.apply(v, value)
+                    j:call(channel.set, result)
+                    channel.applied[id] = { address = id, tr = tr, name = name, base = base,
+                        written = { x = result.x, y = result.y, z = result.z } }
                     return true
                 end
             end
         end
     end
 
+    local function apply(channel, entry, values)
+        if not values then return end
+        local changed, failure = false, nil
+        for name, value in pairs(values) do
+            local ok, result = pcall(write, channel, entry, name, value)
+            if not ok then failure = tostring(result); report(result)
+            elseif result then changed = true end
+        end
+        return changed, failure
+    end
+
     local function render()
         if stopped then return end
         -- 暂停或多视图渲染可能连续触发两次，中间没有 UpdateMotion。
-        if next(applied) then restore_all() end
+        if next(scale.applied) then restore_all(scale) end
         for _, entry in pairs(wanted) do
-            entry.error = nil
-            local scaled = false
-            for name, mul in pairs(entry.values) do
-                local ok, result = pcall(write, entry, name, mul)
-                if not ok then entry.error = tostring(result); report(result)
-                elseif result then scaled = true end
-            end
+            local scaled
+            scaled, entry.error = apply(scale, entry, entry.values)
             if scaled then
                 local ok, err = pcall(keep_chains, entry)
                 if not ok then entry.chain_error = tostring(err); report(err) end
@@ -207,9 +237,20 @@ function Scale.new(utils, events, on_error)
         release_unused(false)
     end
 
+    -- 武器姿态也会在 LateUpdateBehavior 乃至 LockScene 前更新。在已有回调之后
+    -- 读取当下的局部位置。解锁场景后撤销，下一帧的动画、模型高度和插件都拿到原值。
+    local function shift()
+        if stopped then return end
+        if next(offset.applied) then restore_all(offset) end
+        for _, entry in pairs(wanted) do
+            local _, err = apply(offset, entry, entry.offsets)
+            entry.offset_error = err
+        end
+    end
+
     function api.begin_frame()
         camera.clear()
-        if not installed and not preview then return end
+        if not scale.installed and not offset.installed and not preview then return end
         if preview and os.clock() > preview.until_t then preview = nil end
         for key in pairs(bindings) do
             if not wanted[key] then bindings[key] = nil end
@@ -218,32 +259,41 @@ function Scale.new(utils, events, on_error)
     end
 
     function api.track(source, cfg, key, player)
-        local values, settings = cfg.model_scale, cfg.model_camera
-        if preview and preview.cfg == cfg then values, settings = preview.values, preview.camera end
+        local values, settings, offsets = cfg.model_scale, cfg.model_camera, cfg.model_offset
+        if preview and preview.cfg == cfg then
+            values, settings, offsets = preview.values, preview.camera, preview.offsets
+        end
         if player then camera.track(player, values and values.root, settings) end
-        if not values or not next(values) then return end
-        if not installed then
-            events.on_pre_application_entry("UpdateMotion", restore_all)
+        local scaling, shifting = values and next(values), offsets and next(offsets)
+        if not scaling and not shifting then return end
+        if scaling and not scale.installed then
+            events.on_pre_application_entry("UpdateMotion", function() restore_all(scale) end)
             events.on_application_entry("PrepareRendering", render)
-            installed = true
+            scale.installed = true
+        end
+        if shifting and not offset.installed then
+            events.on_application_entry("UnlockScene", function() restore_all(offset) end)
+            events.on_pre_application_entry("LockScene", shift)
+            offset.installed = true
         end
         local entry = bindings[key]
         if not entry or #entry.transforms == 0 then
             entry = { transforms = transforms(utils, source) }
             bindings[key] = entry
         end
-        entry.values, wanted[key] = values, entry
+        entry.values, entry.offsets, wanted[key] = values, offsets, entry
     end
 
     function api.status(source)
         local entry = wanted[utils.get_mesh_identity(source)]
-        return (entry and (entry.error or entry.chain_error)) or camera.status()
+        return (entry and (entry.error or entry.offset_error or entry.chain_error)) or camera.status()
     end
 
     events.on_script_reset(function()
         stopped = true
         camera.clear()
-        restore_all()
+        restore_all(offset)
+        restore_all(scale)
         release_unused(true)
         wanted, bindings, catalog, preview = {}, {}, nil, nil
     end)

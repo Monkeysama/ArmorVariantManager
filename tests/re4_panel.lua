@@ -67,6 +67,7 @@ local function fixture(character, version)
     if character == "" then snap.characters = {}; snap.configVersion = nil; return snap end
     if snap.configVersion ~= 3 then return snap end
     snap.modelScale = { min = 0.1, max = 3, values = { root = { x=1.2, y=1.2, z=1.2 } },
+        offsetMin = -100, offsetMax = 100, offsets = {},
         camera = { follow = true, distance = 1, height = 0, shoulder = 0, fov = 0 },
         cameraRanges = require("ArmorVariantManager_Core.Games.RE4.ModelV3").CAMERA_RANGES,
         names = { "root", "L_Hand", "R_Hand" }, depths = {0, 1, 1} }
@@ -435,6 +436,51 @@ do
     assert(not positions["Body.mmtr"], "stale template after changing selection")
     panel.set_open(false)
     D.text_mid = draw
+end
+
+-- 模型页横拖只在数字框外开始。通过实际点击矩形找到每一行。
+do
+    local editor = require("ArmorVariantManager_Core.Games.RE4.Panel.ModelScale")
+    local t = require("ArmorVariantManager_Core.Games.RE4.Panel.Text").translator("zh")
+    local sent = {}
+    local ctx = { t = t, state = {}, snap = fixture("leon", 3),
+        act = function(a) sent[#sent+1] = a; return true end }
+    ctx.snap.modelScale.open = true
+    local function draw(x, y, clicked, down)
+        I.mx, I.my, I.clicked, I.down = x, y, clicked, down
+        if not down then I.active = nil end
+        rects = {}
+        editor.draw(ctx, 10, 10, 500)
+        local rows = {}
+        for _, r in ipairs(rects) do if r[5] == 428 and r[6] == 30 then rows[#rows+1] = r[2] end end
+        rects = nil
+        return rows
+    end
+    local rows = draw(-1, -1, false, false)
+    assert(#rows == 1)
+    draw(405, rows[1], true, true)
+    draw(445, rows[1]+60, false, true)
+    draw(445, rows[1]+60, false, false)
+    assert(#sent == 2 and sent[1].live and not sent[2].live and sent[2].channel == "scale")
+    assert(sent[2].value.x == 1.4 and sent[2].value.z == 1.4)
+    ctx.state.scale.channel = "offset"
+    rows = draw(-1, -1, false, false)
+    assert(#rows == 3)
+    draw(160, rows[2], true, true)
+    draw(100, rows[2], false, true)
+    draw(100, rows[2], false, false)
+    assert(#sent == 4 and sent[3].live and not sent[4].live and sent[4].channel == "offset")
+    assert(sent[4].value.x == 0 and sent[4].value.y == -3 and sent[4].value.z == 0)
+    draw(480, rows[1], true, true)
+    draw(160, rows[1], false, false)
+    draw(160, rows[1], true, true)
+    draw(162, rows[1], false, false)
+    assert(#sent == 4, "number box and small movements never start a drag")
+    draw(160, rows[1], true, true)
+    draw(120, rows[1], false, true)
+    draw(160, rows[1], false, false)
+    assert(#sent == 6 and sent[6].cancel and sent[6].live)
+    print("PASS: RE4 standalone relative drag, numeric field exclusion, click tolerance and preview cancellation")
 end
 
 -- 拖动标题栏移动窗口,松手后存位置

@@ -3,7 +3,14 @@ import type { Re4Snapshot } from './types';
 
 // RE4 页面文案。用词：整套造型 / 状态组 / 选项 / 条件状态 / 预设。不用口语化描述（如"被压过"）。
 const zh = {
-  scaleTitle: "模型与骨骼缩放", scaleHint: "1 为原始大小。子骨骼随父级缩放。松手后保存到当前角色配置，整体缩放可能影响瞄准和脚部接地。",
+  scaleTitle: "模型与骨骼调整",
+  scaleMode: "缩放",
+  offsetMode: "位移 (cm)",
+  scaleDrag: "按住行内空白左右拖动，松开保存。也可在数字框输入。",
+  scaleHint: "1 为原始大小，子骨骼随父级缩放。整体缩放可能影响瞄准和脚部接地。",
+  offsetHint: "在当前姿态上追加局部位移。0 为原位，左右同步时 X 轴反向。",
+  offsetClear: "重置全部位移",
+  offsetConfirm: "清除当前角色的全部位移设置？",
   scaleFollow: "镜头跟随整体缩放",
   scaleCamera: "镜头微调",
   scaleCameraReset: "重置镜头",
@@ -12,7 +19,7 @@ const zh = {
   scaleShoulder: "左右 (cm)",
   scaleFov: "视野 (°)",
   scaleCameraHint: "只影响当前玩家的第三人称镜头。跟随整体缩放时，距离和高度按 Y 轴倍率调整。微调在此基础上生效，正值向上、向右或扩大视野。",
-  scaleRoot: "整体缩放", scaleFind: "搜索骨骼",
+  scaleRoot: "整体模型", scaleFind: "搜索骨骼",
   scaleLink: "等比缩放", scaleMirror: "左右同步",
   scaleReset: "重置当前", scaleClear: "重置全部缩放",
   scaleConfirm: "清除当前角色的全部缩放设置？", scaleReload: "刷新骨骼",
@@ -296,7 +303,14 @@ const zh = {
   paletteRef: '调色方案', paletteRefNone: '（不调色）', paletteRefBroken: '方案不存在',
 };
 const en: Record<keyof typeof zh, string> = {
-  scaleTitle: "Model and bone scale", scaleHint: "1 is the original size. Children inherit the scale. Release to save to this character. Scaling the model may affect aiming and foot placement.",
+  scaleTitle: "Model and bone adjustments",
+  scaleMode: "Scale",
+  offsetMode: "Offset (cm)",
+  scaleDrag: "Drag the blank part of a row left or right. Release to save, or type a value.",
+  scaleHint: "1 is the original size. Children inherit scale. Scaling the model may affect aim and footing.",
+  offsetHint: "Adds to the current local pose. 0 keeps the original position. Mirror L/R reverses X.",
+  offsetClear: "Reset all offsets",
+  offsetConfirm: "Clear all offsets for this character?",
   scaleFollow: "Camera follows model scale",
   scaleCamera: "Camera adjustments",
   scaleCameraReset: "Reset camera",

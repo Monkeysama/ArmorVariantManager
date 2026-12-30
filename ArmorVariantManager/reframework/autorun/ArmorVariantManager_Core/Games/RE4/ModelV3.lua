@@ -294,20 +294,25 @@ end
 
 -- 每个骨骼只记相对动画姿态的三轴倍率。root 就是整体缩放，不再另乘一次。
 M.SCALE_MIN, M.SCALE_MAX = 0.1, 3
-function M.scale_vector(v)
+-- 局部位移按厘米保存。零位移和单位倍率都不占用每帧的骨骼操作。
+M.OFFSET_MIN, M.OFFSET_MAX = -100, 100
+local function checked_vector(v, lo, hi)
     if not is_tbl(v) then return nil end
     for _, axis in ipairs({ "x", "y", "z" }) do
         local n = v[axis]
-        if type(n) ~= "number" or not (n >= M.SCALE_MIN and n <= M.SCALE_MAX) then return nil end
+        if type(n) ~= "number" or not (n >= lo and n <= hi) then return nil end
     end
     return { x = v.x, y = v.y, z = v.z }
 end
 
-local function clean_scale(values)
+function M.scale_vector(v) return checked_vector(v, M.SCALE_MIN, M.SCALE_MAX) end
+function M.offset_vector(v) return checked_vector(v, M.OFFSET_MIN, M.OFFSET_MAX) end
+
+local function clean_vectors(values, check, neutral)
     local out = {}
     for name, value in pairs(is_tbl(values) and values or {}) do
-        local v = M.scale_vector(value)
-        if type(name) == "string" and name ~= "" and v and (v.x ~= 1 or v.y ~= 1 or v.z ~= 1) then out[name] = v end
+        local v = check(value)
+        if type(name) == "string" and name ~= "" and v and (v.x ~= neutral or v.y ~= neutral or v.z ~= neutral) then out[name] = v end
     end
     return next(out) and out or nil
 end
@@ -647,7 +652,8 @@ function M.normalize(cfg)
 
     cfg.axes, cfg.axis_order = nil, nil
     if profile.name == "RE4" then
-        cfg.model_scale = clean_scale(cfg.model_scale)
+        cfg.model_scale = clean_vectors(cfg.model_scale, M.scale_vector, 1)
+        cfg.model_offset = clean_vectors(cfg.model_offset, M.offset_vector, 0)
         cfg.model_camera = M.clean_camera(cfg.model_camera)
     end
     if is_tbl(cfg.height_override) then

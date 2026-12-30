@@ -427,30 +427,35 @@ local function set_camera(cfg, edit)
 end
 
 function OpsV3.set_model_scale(cfg, p, known)
-    if p.camera ~= nil then return set_camera(cfg, p.camera) end
+    if p.camera ~= nil then return p.channel == nil and set_camera(cfg, p.camera) end
+    if p.channel ~= nil and p.channel ~= "scale" and p.channel ~= "offset" then return false end
+    local offset = p.channel == "offset"
+    local field = offset and "model_offset" or "model_scale"
+    local check = offset and M3.offset_vector or M3.scale_vector
+    local neutral = offset and 0 or 1
     if p.resetAll == true then
-        cfg.model_scale = nil
+        cfg[field] = nil
         return true
     end
-    local name, v = p.bone, M3.scale_vector(p.value)
+    local name, v = p.bone, check(p.value)
     if type(name) ~= "string" or name == "" or not v then return false end
-    local clear = v.x == 1 and v.y == 1 and v.z == 1
+    local clear = v.x == neutral and v.y == neutral and v.z == neutral
     local values = {}
-    for k, old in pairs(cfg.model_scale or {}) do values[k] = old end
+    for k, old in pairs(cfg[field] or {}) do values[k] = old end
     -- 换了 MOD 仍能清除已不在当前骨架中的设置。
     if not known[name] and not (clear and values[name]) then return false end
-    local function put(k)
-        if clear then values[k] = nil else values[k] = v end
+    local function put(k, value)
+        if clear then values[k] = nil else values[k] = value end
     end
-    put(name)
+    put(name, v)
     if p.mirror == true then
         local side, suffix = name:match("^([LR])_(.+)$")
         if not side then return false end
         local other = (side == "L" and "R_" or "L_") .. suffix
         if not known[other] then return false end
-        put(other)
+        put(other, offset and { x = -v.x, y = v.y, z = v.z } or v)
     end
-    cfg.model_scale = next(values) and values or nil
+    cfg[field] = next(values) and values or nil
     return true
 end
 

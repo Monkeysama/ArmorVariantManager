@@ -19,6 +19,12 @@ local function joint(name, value, parent)
         if method == "get_Name" then return name end
         if method == "get_Parent" then return parent end
         if method == "get_LocalScale" then return self.value end
+        if method == "get_LocalPosition" then return self.pos end
+        if method == "set_LocalPosition" then
+            if self.fail then error("offset refused") end
+            self.pos, self.shifts = v, (self.shifts or 0) + 1
+            return
+        end
         assert(method == "set_LocalScale")
         if self.fail then error("write refused") end
         self.value, writes = v, writes + 1
@@ -121,6 +127,82 @@ post.PrepareRendering()
 shutdown()
 S.equal(other.value, vec(2))
 assert(Ops.set_model_scale(cfg, { resetAll = true }, {}) and cfg.model_scale == nil)
+
+-- 位移按厘米保存。只在最后一次读取姿态时相加，和同骨的倍率分别撤销。
+do
+    pre, post, errors = {}, {}, {}
+    local shifts = Scale.new(utils, events, function(e) errors[#errors+1] = e end)
+    local wep = joint("R_Wep", vec(1))
+    local bones = {wep, joint("L_Wep", vec(1))}
+    local player = { key = "player", driver = rig(bones) }
+    local known = shifts.catalog(player).known
+    local settings = Model.normalize({model_offset = {
+        R_Wep = vec(25, -50, 0), Zero = vec(0), Out = vec(101), Bad = vec(0/0), Missing = vec(2),
+    }})
+    local function change(name, v, mirror)
+        return Ops.set_model_scale(settings, {channel = "offset", bone = name, value = v, mirror = mirror}, known)
+    end
+    assert(change("Missing", vec(0)) and not change("R_Wep", vec(-101)))
+    S.equal(settings.model_offset, {R_Wep = vec(25, -50, 0)})
+    assert(not Ops.set_model_scale(settings, {channel = "unknown", resetAll = true}, known))
+    assert(change("R_Wep", vec(25, -50, 0), true))
+    S.equal(settings.model_offset.L_Wep, vec(-25, -50, 0))
+    assert(change("L_Wep", vec(0)))
+    local function step()
+        shifts.begin_frame()
+        shifts.track(player, settings, player.key)
+        shifts.track(player, settings, "same")
+    end
+    step()
+    assert(not post.PrepareRendering and not pre.UpdateMotion and not player.driver.probes)
+    wep.pos = vec(1,2,3) -- 模拟其他插件在绑定后调整 Wep
+    pre.LockScene()
+    assert(wep.shifts == 1)
+    S.equal(wep.pos, vec(1.25,1.5,3))
+    pre.LockScene()
+    S.equal(wep.pos, vec(1.25,1.5,3), "multiple draws")
+    wep.pos.x = 10
+    post.UnlockScene()
+    S.equal(wep.pos, vec(10,2,3), "preserve later X write, undo Y")
+    settings.model_scale = {R_Wep = vec(2)}
+    for i=1,50 do
+        step()
+        post.PrepareRendering()
+        wep.pos = vec(i)
+        pre.LockScene()
+        S.equal(wep.pos, vec(i+.25, i-.5, i))
+        S.equal(wep.value, vec(2))
+        post.UnlockScene()
+        pre.UpdateMotion()
+        S.equal(wep.pos, vec(i))
+    end
+    shifts.preview(settings, settings.model_scale, nil, {R_Wep = vec(0,0,100)})
+    step()
+    pre.LockScene()
+    S.equal(wep.pos, vec(50,50,51))
+    shifts.preview(nil)
+    post.UnlockScene()
+    wep.fail = true
+    step()
+    pre.LockScene()
+    assert(#errors == 1 and shifts.status(player):find("offset refused"))
+    wep.fail = false
+    step()
+    pre.LockScene()
+    local replacement = joint("R_Wep", vec(1))
+    replacement.pos = vec(50.25, 49.5, 50)
+    bones[1] = replacement
+    post.UnlockScene()
+    S.equal(replacement.pos, vec(50.25, 49.5, 50), "never restore onto a replacement joint")
+    wep, replacement.pos = replacement, vec(50)
+    step()
+    pre.LockScene()
+    shutdown()
+    S.equal(wep.pos, vec(50))
+    assert(Ops.set_model_scale(settings, {channel = "offset", resetAll = true}, known))
+    assert(not settings.model_offset and settings.model_scale.R_Wep.x == 2)
+    print("PASS: RE4 late Wep offsets, shared rig, mirror, preview, restore, repeated renders and external edits")
+end
 
 -- 动态缩放是部件级开关，不能每帧改半径，也不能关闭本来开启的组件。
 sdk.typeof = function(name) return name end

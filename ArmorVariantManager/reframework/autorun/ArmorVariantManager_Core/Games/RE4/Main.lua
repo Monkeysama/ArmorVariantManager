@@ -568,7 +568,7 @@ function Main.start(ctx)
     -- 配置文件被旁路掉(别名指向别处),里面的预设就成了孤儿。
     -- 判据:没有状态组,且整套造型预设最多只有一个自动生成的 default。
     local function config_is_trivial(cfg)
-        if profile.name == "RE4" and cfg and (cfg.model_scale or cfg.model_camera) then return false end
+        if profile.name == "RE4" and cfg and (cfg.model_scale or cfg.model_offset or cfg.model_camera) then return false end
         for _ in pairs((cfg or {}).axes or {}) do return false end
         local n = 0
         for name, _ in pairs(((cfg or {}).base or {}).presets or {}) do
@@ -1691,7 +1691,7 @@ function Main.start(ctx)
             identity = Utils.get_mesh_identity(source)
             if target.material_counts then target.verified_identity = identity end
         end
-        if Main.model_scale and Main.nf and info.v3 and (config.model_scale or config.model_camera or Main.model_scale.previewing(config)) then
+        if Main.model_scale and Main.nf and info.v3 and (config.model_scale or config.model_offset or config.model_camera or Main.model_scale.previewing(config)) then
             local player = type(target.id) == "string" and target.id:sub(1, 7) == "player:" and target.context
             local ok, err = pcall(Main.model_scale.track, source, config, identity, player)
             if not ok then note_error("model_scale", err) end

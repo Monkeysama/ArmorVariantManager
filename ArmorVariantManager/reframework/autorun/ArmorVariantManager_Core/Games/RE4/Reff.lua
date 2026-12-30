@@ -68,7 +68,7 @@ local CATEGORY = {
 function Reff.new(deps)
     local controller = {}
     local selected = nil
-    local scale_view  -- 只在展开模型缩放时传骨骼列表，按当前角色隔离
+    local scale_view  -- 只在展开模型调整时传骨骼列表，按当前角色隔离
     local notice = nil     -- 一次性提示(迁移结果之类),随下一份快照交给网页
     local T, TM, Registry, Utils = deps.T, deps.TransformManager, deps.Registry, deps.Utils
 
@@ -489,7 +489,10 @@ function Reff.new(deps)
         snapshot.heightOverride = { enabled = type(o) == "table" and o.enabled == true, cm = type(o) == "table" and o.cm or 0 }
 
         if profile.name == "RE4" and deps.model_scale then
-            local s = { values = config.model_scale or {}, min = M3.SCALE_MIN, max = M3.SCALE_MAX }
+            local s = {
+                values = config.model_scale or {}, min = M3.SCALE_MIN, max = M3.SCALE_MAX,
+                offsets = config.model_offset or {}, offsetMin = M3.OFFSET_MIN, offsetMax = M3.OFFSET_MAX,
+            }
             snapshot.modelScale = s
             if scale_view == cur.group.gid and snapshot.settings.newFeatures then
                 s.open = true
@@ -845,20 +848,24 @@ function Reff.new(deps)
         ["scale-set"] = function(p, cfg, cur)
             local scale = deps.model_scale
             if profile.name ~= "RE4" or not scale or p.character ~= cur.group.gid or not deps.features_on() then return false end
+            if p.cancel == true and p.live == true then
+                if scale.previewing(cfg) then scale.preview(nil) end
+                return "saved"
+            end
             local known = (p.resetAll == true or p.camera ~= nil) and {} or scale.catalog(cur.target.source).known
-            local draft = { model_scale = cfg.model_scale, model_camera = cfg.model_camera }
+            local draft = { model_scale = cfg.model_scale, model_camera = cfg.model_camera, model_offset = cfg.model_offset }
             if not OpsV3.set_model_scale(draft, p, known) then return false end
             if p.live == true then
-                scale.preview(cfg, draft.model_scale, draft.model_camera)
+                scale.preview(cfg, draft.model_scale, draft.model_camera, draft.model_offset)
                 return "saved"
             end
             scale.preview(nil)
-            local previous, camera = cfg.model_scale, cfg.model_camera
-            cfg.model_scale, cfg.model_camera = draft.model_scale, draft.model_camera
+            local previous, camera, offsets = cfg.model_scale, cfg.model_camera, cfg.model_offset
+            cfg.model_scale, cfg.model_camera, cfg.model_offset = draft.model_scale, draft.model_camera, draft.model_offset
             local ok, result, saved = pcall(deps.commit, cur.kind_id, true, false)
             if not ok or saved == false then
-                cfg.model_scale, cfg.model_camera = previous, camera
-                error(not ok and result or (language() == "zh" and "无法保存模型缩放或镜头设置" or "Could not save model scale or camera settings"))
+                cfg.model_scale, cfg.model_camera, cfg.model_offset = previous, camera, offsets
+                error(not ok and result or (language() == "zh" and "无法保存模型或镜头设置" or "Could not save model or camera settings"))
             end
             return "saved"
         end,

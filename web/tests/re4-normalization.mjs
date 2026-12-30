@@ -7,9 +7,9 @@ const settings = { weaponHideStorage: false, uiDissolveEnabled: true, uiDissolve
 
 test('normalizes an empty RE4 scale editor', () => {
   for (const empty of [null, {}]) {
-    const modelScale = { min: 0.1, max: 3, open: true, values: empty, names: empty, depths: empty };
+    const modelScale = { min: 0.1, max: 3, open: true, values: empty, offsets: empty, names: empty, depths: empty };
     const s = normalizeSnapshot({ game: 'RE4', settings, characters: [], character: 'Leon', configVersion: 3, modelScale });
-    assert.deepEqual(s.modelScale, { ...modelScale, values: {}, names: [], depths: [] });
+    assert.deepEqual(s.modelScale, { ...modelScale, values: {}, offsets: {}, names: [], depths: [] });
   }
 });
 

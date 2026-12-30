@@ -328,10 +328,12 @@ local function plain(value, path)
 end
 -- 走实际桥和帧回调。预览不能提前覆盖角色文件，角色切换和功能关闭都拒绝写入。
 do
-    local render
+    local render, lock, unlock
+    local pos = { x = 0, y = 0, z = 0 }
     local scale = { x = 1, y = 2, z = 1 }
     local root = managed({get_Name = "root", get_LocalScale = function() return scale end,
-        set_LocalScale = function(v) scale = v end})
+        set_LocalScale = function(v) scale = v end, get_LocalPosition = function() return pos end,
+        set_LocalPosition = function(v) pos = v end})
     local tr = managed({get_Joints = { get_size = function() return 1 end, get_element = function() return root end },
         ["getJointByName(System.String)"] = function(n) if n == "root" then return root end end})
     local go = managed({get_Transform = tr, get_Valid = true})
@@ -342,12 +344,30 @@ do
         local get = body.call
         body.call = function(self, m, ...) if m == "get_GameObject" then return go end; return get(self, m, ...) end
         _G.Vector3f = {new = function(x,y,z) return {x=x,y=y,z=z} end}
-        re.on_application_entry = function(k, fn) if k == "PrepareRendering" then render = fn end end
+        re.on_application_entry = function(k, fn)
+            if k == "PrepareRendering" then render = fn elseif k == "UnlockScene" then unlock = fn end
+        end
+        re.on_pre_application_entry = function(k, fn) if k == "LockScene" then lock = fn end end
     end})
     local edit = methods["monkeysama.avm.action"]
     local s = edit({kind = "scale-view", character = "Leon", open = true})
     plain(s.modelScale, "scale")
     assert(s.modelScale.names[1] == "root")
+    assert(s.modelScale.offsetMin == -100 and s.modelScale.offsetMax == 100 and not next(s.modelScale.offsets))
+    local offset = {kind = "scale-set", character = "Leon", channel = "offset", bone = "root",
+        value = {x = -10, y = 20, z = 0}, live = true}
+    assert(edit(offset).live and not f[CONFIG_PATH].model_offset)
+    step(); assert(lock)()
+    S.equal(pos, {x=-.1,y=.2,z=0})
+    assert(unlock)()
+    assert(edit({kind = "scale-set", character = "Leon", live = true, cancel = true}).live)
+    step(); lock()
+    S.equal(pos, {x=0,y=0,z=0}, "cancel drops preview without saving")
+    offset.live = nil
+    assert(edit(offset).modelScale.offsets.root.x == -10 and f[CONFIG_PATH].model_offset.root.y == 20)
+    step(); lock()
+    S.equal(pos, {x=-.1,y=.2,z=0})
+    unlock()
     assert(s.modelScale.camera.follow and s.modelScale.cameraRanges.distance.default == 1)
     local camera = {kind = "scale-set", character = "Leon", camera = {field = "height", value = 12}, live = true}
     assert(edit(camera).live and not f[CONFIG_PATH].model_camera)
@@ -362,7 +382,8 @@ do
     cmd.live = nil
     assert(edit(cmd).modelScale.values.root.x == 1.1 and f[CONFIG_PATH].model_scale.root.y == 1.5)
     edit({kind = "setting", id = "new_features", value = false})
-    step(); render()
+    step(); render(); lock()
+    S.equal(pos, {x=0,y=0,z=0}, "disabling new features also stops offsets")
     S.equal(scale, {x=1,y=2,z=1})
     assert(not pcall(edit, cmd))
     edit({kind = "setting", id = "new_features", value = true})
@@ -370,6 +391,9 @@ do
     local dump = json.dump_file
     json.dump_file = function() return false end
     assert(not pcall(edit, {kind = "scale-set", character = "Leon", resetAll = true}))
+    offset.value.x = 50
+    assert(not pcall(edit, offset))
+    assert(methods["monkeysama.avm.snapshot"]().modelScale.offsets.root.x == -10)
     camera.camera.value = 24
     assert(not pcall(edit, camera))
     assert(methods["monkeysama.avm.snapshot"]().modelScale.camera.height == 12)
@@ -377,6 +401,9 @@ do
     json.dump_file = dump
     edit({kind = "scale-set", character = "Leon", resetAll = true})
     assert(not f[CONFIG_PATH].model_scale)
+    assert(f[CONFIG_PATH].model_offset.root.x == -10)
+    edit({kind = "scale-set", character = "Leon", channel = "offset", resetAll = true})
+    assert(not f[CONFIG_PATH].model_offset)
     assert(f[CONFIG_PATH].model_camera.height == 12)
     camera.camera = {reset=true}
     assert(edit(camera).modelScale.camera.height == 0 and not f[CONFIG_PATH].model_camera)

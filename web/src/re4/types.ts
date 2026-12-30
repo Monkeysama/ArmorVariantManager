@@ -181,6 +181,7 @@ export interface Re4ModelScale {
   camera?: Re4CameraSettings;
   cameraRanges?: Record<Re4CameraAxis, { min: number; max: number; step: number; default: number }>;
   values: Record<string, Re4ScaleVector>; min: number; max: number;
+  offsets: Record<string, Re4ScaleVector>; offsetMin: number; offsetMax: number;
   open?: boolean; names?: string[]; depths?: number[]; error?: string;
 }
 export interface Re4Snapshot {
@@ -213,8 +214,9 @@ export type Re4ConditionInput = { type: string; op?: Re4Op; value: number | stri
 type C = { character: string };
 export type Re4Action =
   | C & { kind: 'scale-view'; open: boolean }
-  | C & { kind: 'scale-set'; bone: string; value: Re4ScaleVector; mirror?: boolean; live?: boolean; resetAll?: false }
-  | C & { kind: 'scale-set'; resetAll: true }
+  | C & { kind: 'scale-set'; channel?: 'scale' | 'offset'; bone: string; value: Re4ScaleVector; mirror?: boolean; live?: boolean; resetAll?: false }
+  | C & { kind: 'scale-set'; channel?: 'scale' | 'offset'; resetAll: true }
+  | C & { kind: 'scale-set'; cancel: true; live: true }
   | C & { kind: 'scale-set'; camera: Re4CameraEdit; live?: boolean }
   | C & { kind: 'dissolve-light'; preset: string }
   | C & { kind: 'effect-scope'; page: 'dissolve' | 'damage'; keys: string[] }
