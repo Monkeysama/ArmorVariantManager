@@ -1,5 +1,5 @@
 -- 预设页(对应 web/src/re4/Re4Presets.vue)。当前配置是唯一生效的那份,预设只是套用的来源;
--- 套用前当前配置进自动保存。模型变了时只提醒有没有更合适的预设,从不自动切换。可折叠的栏默认收起。
+-- 套用前当前配置进自动保存。模型变了时提醒有没有更合适的预设,自动加载过时说明加载了哪个。可折叠的栏默认收起。
 local T = require("ArmorVariantManager_Core.Games.RE4.Panel.Theme")
 local D = require("ArmorVariantManager_Core.Games.RE4.Panel.Draw")
 local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
@@ -21,16 +21,17 @@ function Page.draw(ctx, x, y, w)
     st.drafts = st.drafts or {}
     local cy = y
 
-    -- 更合适的预设提醒
-    if p.current ~= "full" and #p.better > 0 and not p.dismissed then
+    -- 自动加载的说明 / 更合适的预设提醒
+    local better = p.current ~= "full" and #p.better > 0 and not p.dismissed
+    if p.auto or better then
         local names = {}
         for _, b in ipairs(p.better) do names[#names + 1] = "「" .. b.name .. "」" end
-        local text = t("betterHint", #p.better, table.concat(names))
+        local text = p.auto and t("autoHint", p.auto) or t("betterHint", #p.better, table.concat(names))
         local lines = D.wrap(W.small(), text, w - 130)
         local bh = math.max(40, #lines * 18 + 16)
         W.panel_box(x, cy, w, bh, C.signal)
         for i, l in ipairs(lines) do D.text(l, x + 12, cy + 9 + (i - 1) * 18, C.text, W.small()) end
-        if W.button(t("notNow"), x + w - 100, cy + (bh - 26) / 2, 88, 26, { font = W.small() }) then
+        if W.button(t(p.auto and "gotIt" or "notNow"), x + w - 100, cy + (bh - 26) / 2, 88, 26, { font = W.small() }) then
             ctx.act({ kind = "preset-dismiss" })
         end
         cy = cy + bh + 10

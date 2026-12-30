@@ -58,7 +58,11 @@ const time = (s: number) => s > 0 ? new Date(s * 1000).toLocaleString() : '';
 
 <template>
   <div class="re4-main">
-    <div v-if="showBetter" class="re4-banner info" role="status">
+    <div v-if="p.auto" class="re4-banner info" role="status">
+      <span>{{ t('autoHint', p.auto) }}</span>
+      <ElButton size="small" :disabled="busy" @click="perform({ kind: 'preset-dismiss', ...c() })">{{ t('gotIt') }}</ElButton>
+    </div>
+    <div v-else-if="showBetter" class="re4-banner info" role="status">
       <span>{{ t('betterHint', p.better.length, p.better.map(b => '「' + b.name + '」').join('')) }}</span>
       <ElButton size="small" :disabled="busy" @click="perform({ kind: 'preset-dismiss', ...c() })">{{ t('notNow') }}</ElButton>
     </div>

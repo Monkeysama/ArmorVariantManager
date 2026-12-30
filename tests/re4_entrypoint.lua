@@ -911,6 +911,37 @@ do
     print("PASS: RE4 standalone panel (no REFF) drives the real controller through every page without errors (" .. clicks .. " clicks)")
 end
 
+-- 换了模组、当前配置还是上一个模型的:恰好一个完全适用的预设时自动加载一次,旧配置进自动保存;
+-- 之后用户换回旧配置不再覆盖
+do
+    local PRESETS, AUTOSAVE = "ArmorVariantManager/presets/", "ArmorVariantManager/autosave/Leon.json"
+    local function v3(body, head, hair)
+        return {version = 3, armor_mirrors_body = true, groups = {}, conditions = {auto = true, states = {}},
+            base = {active = "A", order = {"A"}, presets = {A = {body = {materials = body}, head = {materials = head}, hair = {materials = hair}}}}}
+    end
+    local fits = v3({Skin = true, Jacket = false}, {Face = true}, {Hair = true, Clip = true})
+    local foreign = v3({cloth1 = true}, {ink = true}, {horn = true})
+    local function preset(name, cfg) return {version = 3, name = name, source = "mod", character = "Leon", config = cfg} end
+    local index = {ids = {"mod_a", "mod_b"}}
+    local f, m, h, step = run({player = true, config = foreign, reff = true, files = {[PRESETS .. "_index.json"] = index,
+        [PRESETS .. "mod_a.json"] = preset("新衣服", fits), [PRESETS .. "mod_b.json"] = preset("别的", foreign)}})
+    local a = h["monkeysama.avm.action"]
+    assert(f[CONFIG_PATH].source_preset == "mod_a", "the fitting preset is loaded")
+    S.equal(m.body.state(), {Skin = true, Jacket = false})
+    assert(f[AUTOSAVE].entries[1].config.base.presets.A.body.materials.cloth1 == true, "the old config is kept")
+    local s = h["monkeysama.avm.snapshot"]()
+    assert(s.presets.auto == "新衣服" and s.presets.current == "full")
+    assert(a({kind = "preset-dismiss", character = "Leon"}).presets.auto == nil)
+    a({kind = "autosave-restore", character = "Leon", index = 1})
+    for _ = 1, 80 do step() end
+    assert(f[CONFIG_PATH].base.presets.A.body.materials.cloth1 == true, "the user's own choice is not replaced")
+
+    f = run({player = true, config = foreign, reff = true, files = {[PRESETS .. "_index.json"] = index,
+        [PRESETS .. "mod_a.json"] = preset("新衣服", fits), [PRESETS .. "mod_b.json"] = preset("备用", fits)}})
+    assert(f[CONFIG_PATH].source_preset == nil and f[AUTOSAVE] == nil, "two fitting presets: the config is left alone")
+end
+print("PASS: RE4 loads the only fitting preset once when the current config does not fit the model")
+
 -- 穿着护甲 + armor 照抄 body:定位 body 的材质时 armor 上同名材质一起显示(游戏把 body 换成了 armor);
 -- 关掉照抄时 armor 和其它槛位一样整个隐藏
 do

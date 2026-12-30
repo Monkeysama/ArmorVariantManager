@@ -203,7 +203,7 @@ function Panel.new(deps)
 
     local function preset_dot()
         local p = snap and snap.presets
-        return p and p.current ~= "full" and #p.better > 0 and not p.dismissed
+        return p and (p.auto or (p.current ~= "full" and #p.better > 0 and not p.dismissed))
     end
 
     local function draw_rail(x, y, h)

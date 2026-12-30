@@ -39,6 +39,39 @@ do
     assert(Presets.match(cfg, live({}, {})) == "none", "no live slots")
 end
 
+-- 护甲跟随身体:配置里没有护甲的材质,护甲按身体的指纹比
+do
+    local cfg = cfg_with({a = true, b = false}, {h = true})
+    assert(Presets.match(cfg, live({"a", "b"}, {"h"}, {"a", "b"})) == "full", "mirrored armor is compared with the body")
+    assert(Presets.match(cfg, live({"a", "b"}, {"h"}, {"a", "b", "vest"})) == "partial")
+    cfg.armor_mirrors_body = false
+    assert(Presets.match(cfg, live({"a", "b"}, {"h"}, {"a", "b"})) == "partial", "independent armor needs its own materials")
+end
+
+-- ============================================================ 自动加载
+do
+    local list = {}
+    local lib = { list = function() return list end }
+    local function entry(id, cfg, character) return { id = id, name = id, config = cfg, character = character } end
+    local now = live({"a", "b"}, {"h"}, {"a", "b"})
+    local fits, foreign = cfg_with({a = true, b = true}, {h = true}), cfg_with({x = true, y = true}, {z = true})
+    local function pick(cfg, sets) local e = Presets.auto_pick(lib, cfg, sets or now, "Leon"); return e and e.id end
+    list = { entry("mod", fits, "Leon"), entry("other", foreign, "Leon"), entry("half", cfg_with({a = true}, {h = true}), "Leon") }
+    assert(pick(foreign) == "mod", "the only full match replaces a config that does not fit at all")
+    assert(pick(fits) == nil and pick(cfg_with({a = true}, {q = true})) == nil, "a config that fits, even partly, stays")
+    assert(pick({version = 3, base = {presets = {}}, groups = {}}) == nil, "a blank config stays")
+    assert(pick(foreign, live({}, {"h"})) == nil, "no body materials yet")
+    list[#list + 1] = entry("ada", fits, "Ada")
+    assert(pick(foreign) == "mod", "presets of other characters do not count")
+    list[#list + 1] = entry("backup", fits)
+    assert(pick(foreign) == nil, "two full matches: only a hint")
+
+    local w, hits = Presets.auto_watch(), 0
+    for i = 1, 200 do if w.settled("player:1", i < 10 and "loading" or "ready") then hits = hits + 1 end end
+    assert(hits == 1, "checked once after the meshes stay the same")
+    assert(w.first("Leon", "s") and not w.first("Leon", "s") and w.first("Leon", "t") and w.first("Ada", "s"))
+end
+
 -- ============================================================ 预设文件
 local files, clock = {}, 100
 local io = {

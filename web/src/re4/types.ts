@@ -113,6 +113,8 @@ export interface Re4Presets {
   current?: Re4Fit; source?: { id: string; name: string; own: boolean }; dismissed: boolean;
   /** 有改动未保存:没有来源预设,或者当前配置和来源预设内容不同 */
   dirty?: boolean;
+  /** 自动加载过的预设名,点「知道了」后没有 */
+  auto?: string;
   list: Re4PresetEntry[]; better: { id: string; name: string }[]; autosaves: { name: string; time: number }[];
 }
 // palette-exported:exact = 取自 mod 的 mdf2;否则 reason 写明为什么读不到、只用了运行时数据

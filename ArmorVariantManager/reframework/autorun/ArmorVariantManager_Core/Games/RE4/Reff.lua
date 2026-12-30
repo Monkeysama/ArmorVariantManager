@@ -557,6 +557,7 @@ function Reff.new(deps)
                 override = r.entry.override_of ~= nil or nil }
         end
         for _, e in ipairs(view.better) do p.better[#p.better + 1] = { id = e.id, name = deps.preset_lib.label(e) } end
+        if view.auto then p.auto = deps.preset_lib.label(view.auto) end
         for k, a in ipairs(view.autosaves) do p.autosaves[k] = { name = a.name, time = a.time } end
         snapshot.presets = p
         snapshot.backups = { hasBackup = deps.has_backup(cur.kind_id) == true,

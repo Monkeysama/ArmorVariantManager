@@ -45,8 +45,9 @@ test('normalizes the REFramework empty-table shapes inside the v3 snapshot', () 
       base: { active: null, presets: [{ name: 'A', values: empty, match: { status: 'ok', skipped: empty } }] },
       groups: [{ name: 'G', active: null, options: [{ name: 'o', values: empty }] }],
       states: [{ name: 's', enabled: true, exclusive: false, logic: 'AND', hold: 0, fadeIn: 0, fadeOut: 0, kind: 'idle', targets: empty, conditions: empty }],
-      presets: { current: 'full', dismissed: false, list: empty, better: empty, autosaves: empty } });
+      presets: { current: 'full', dismissed: false, auto: 'X', list: empty, better: empty, autosaves: empty } });
     assert.deepEqual(result.characters[0].targets, []);
+    assert.equal(result.presets.auto, 'X');
     assert.deepEqual(result.status.flags, []);
     assert.deepEqual(result.conditions[0].ops, []);
     assert.deepEqual(result.slots[0].materials, []);

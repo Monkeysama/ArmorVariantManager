@@ -111,7 +111,10 @@ function ImGuiV3.draw(d)
         local line = view.source and string.format(T("v3_from_preset"), d.preset_label(view.source)) or T("v3_no_source")
         if view.current then line = line .. "  [" .. T(FIT[view.current]) .. "]" end
         imgui.text(T("v3_current") .. ": " .. line)
-        if #view.better > 0 and not view.dismissed then
+        if view.auto then
+            colored(string.format(T("v3_auto_loaded"), d.preset_label(view.auto)), GREEN)
+            if imgui.button(T("v3_got_it") .. "###v3_got_it") then d.dismiss_preset_hint(d.kind_id, d.source) end
+        elseif #view.better > 0 and not view.dismissed then
             local names = {}
             for _, e in ipairs(view.better) do names[#names + 1] = d.preset_label(e) end
             colored(string.format(T("v3_better"), table.concat(names, ", ")), GREEN)

@@ -61,10 +61,10 @@ const { t, english } = useRe4Text(snapshot);
 const hasCharacter = computed(() => !!snapshot.value?.character);
 const v3 = computed(() => snapshot.value?.configVersion === 3);
 const character = computed(() => snapshot.value?.characters.find(item => item.id === snapshot.value?.character));
-// 有更合适的预设时在「预设」页签上点个小圆点（只提醒，从不自动切换）
+// 有更合适的预设时在「预设」页签上点个小圆点，自动加载过预设时也点
 const presetDot = computed(() => {
   const p = snapshot.value?.presets;
-  return !!p && p.current !== 'full' && p.better.length > 0 && !p.dismissed;
+  return !!p && (!!p.auto || (p.current !== 'full' && p.better.length > 0 && !p.dismissed));
 });
 const showLook = computed(() => tab.value === 'base' || tab.value === 'groups' || tab.value === 'states');
 // 调色页左右两栏本身就宽,不放游戏状态,整页给调色

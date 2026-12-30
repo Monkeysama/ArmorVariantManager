@@ -1277,7 +1277,7 @@ function Main.start(ctx)
 
     -- ============================================================
     -- 预设库(v3),见 Presets.lua。当前配置是唯一生效的那份,预设只是套用的来源;
-    -- 套用 = 当前配置先进自动保存,再整份换成预设的内容。从不自动切换。
+    -- 套用 = 当前配置先进自动保存,再整份换成预设的内容。自动加载的条件见 Presets.auto_pick。
     -- ============================================================
     local preset_lib = Presets.library({
         preset_files = ctx.preset_files, perf = ctx.perf,
@@ -1289,6 +1289,9 @@ function Main.start(ctx)
     })
     -- "不用了"按模型记:[配置键] = 当时的材质签名;模型再变就重新提醒
     local preset_dismissed = {}
+    -- 自动加载过的预设:[配置键] = 预设 id,面板据此提示;用户点「知道了」或自己换了配置后清掉
+    Main.auto_loaded = {}
+    local auto_watch = profile.name == "RE4" and Presets.auto_watch() or nil
 
     local function live_sets_of(source) return Presets.live_sets(Utils.all_enabled_preset(source)) end
     -- 按 sets 自己的槛位取键:RE9 的槛位是动态的 mesh_YY,固定表会漏掉它们
@@ -1307,6 +1310,7 @@ function Main.start(ctx)
 
     -- 原地换内容:其他地方(解算缓存、面板)拿着的是同一个表
     local function replace_config(cfg, new)
+        for key, c in pairs(loaded_configs) do if c == cfg then Main.auto_loaded[key] = nil end end
         for k in pairs(cfg) do cfg[k] = nil end
         for k, v in pairs(normalize_config(new)) do cfg[k] = v end
         Main.adopt_dissolves(cfg)
@@ -1355,11 +1359,13 @@ function Main.start(ctx)
             dirty = cfg ~= nil and (not src or not same_content(cfg, src.config, true)),
             presets = ranked, better = better,
             dismissed = preset_dismissed[key] == live_signature(live),
+            auto = Main.auto_loaded[key] and preset_lib.get(Main.auto_loaded[key]) or nil,
             autosaves = preset_lib.autosaves(key),
         }
     end
 
     local function dismiss_preset_hint(kind_id, source)
+        if Main.auto_loaded[cfg_key(kind_id)] then Main.auto_loaded[cfg_key(kind_id)] = nil; return true end
         preset_dismissed[cfg_key(kind_id)] = live_signature(live_sets_of(source))
         return true
     end
@@ -1374,6 +1380,19 @@ function Main.start(ctx)
         replace_config(cfg, new)
         cfg.source_preset = id
         commit(kind_id, true, true)
+        return true
+    end
+
+    -- 玩家的模型稳定后查一次当前配置合不合适(条件见 Presets.auto_pick)。换了配置时返回 true
+    function Main.auto_load(target, kind_id, config, identity)
+        if not auto_watch or not identity or not auto_watch.settled(target.id, identity) then return false end
+        if not ModelV3.is_v3(config) then return false end
+        local key, live = cfg_key(kind_id), live_sets_of(target.source)
+        if not auto_watch.first(key, live_signature(live)) then return false end
+        local e = Presets.auto_pick(preset_lib, config, live, key)
+        if not e or not apply_preset(kind_id, e.id) then return false end
+        Main.auto_loaded[key] = e.id
+        log.info("[ArmorVariantManager] " .. key .. ": current config does not fit the model, loaded preset " .. e.id)
         return true
     end
 
@@ -1669,6 +1688,11 @@ function Main.start(ctx)
             register_kind(kind_id)
             -- 只有身份认不出来(走旧 kind 键)时才允许认亲
             config = load_config(kind_id, source, how == "legacy")
+        end
+        -- 换了配置就当网格刚换过:外观直接到位,不播溶解
+        if not target.borrowed and not preview_active and type(target.id) == "string" and target.id:sub(1, 7) == "player:"
+            and Main.auto_load(target, kind_id, config, last_mesh_identity[target.id]) then
+            last_mesh_identity[target.id] = nil
         end
         if Main.hit_record then target.hit_mirror = config.armor_mirrors_body == true end
         -- resolve 的第一个参数只是变化检测的缓存键,必须**按目标**唯一:

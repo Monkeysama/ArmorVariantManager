@@ -2,7 +2,8 @@
 --
 -- 每个角色有一份"当前配置"(<角色名>.json),是唯一生效的那份;预设库是全局的一个目录,
 -- 一个预设一个文件,只是"套用"的来源。套用是复制:当前配置先进自动保存,再被预设的内容覆盖。
--- **从不自动切换**:模型变了时只提醒有没有更合适的预设,换不换由用户决定。
+-- 模型变了时一般只提醒有没有更合适的预设,换不换由用户决定。唯一的例外见 Presets.auto_pick:
+-- 当前配置完全不适用、又恰好只有一个完全适用的预设时自动加载。
 --
 --   ArmorVariantManager/presets/<id>.json   = { version = 3, name, name_en?, source = "user"|"mod", character, updated, config }
 --   ArmorVariantManager/autosave/<角色名>.json = { entries = { { name, time, config }, ... } }   最近 5 份,新的在前
@@ -21,6 +22,7 @@
 --   partial 至少一个槛位的重合度(交集 / 并集)达到 SLOT_MATCH_THRESHOLD
 --   none    其他
 -- 指纹里有、当前模型上没有的槛位(比如没穿护甲)不参与判断。
+-- 护甲跟随身体(armor_mirrors_body)时配置里通常没有护甲的材质,护甲按身体的指纹比。
 local Presets = {}
 
 local Viscon = require("ArmorVariantManager_Core.Games.RE4.Viscon")
@@ -107,9 +109,14 @@ end
 function Presets.match(cfg, live_sets)
     local fp = Presets.fingerprint(cfg)
     local ratios, all_equal, any_ok, any_slot = {}, true, false, false
+    local mirrored = is_tbl(cfg) and cfg.armor_mirrors_body ~= false
     for slot, live in pairs(live_sets) do
         any_slot = true
         local r, equal = jaccard(comparable(fp[slot] or {}, live))
+        if slot == "armor" and mirrored and not equal and fp.body then
+            local mr, me = jaccard(comparable(fp.body, live))
+            if mr > r then r, equal = mr, me end
+        end
         ratios[slot] = r
         if not equal then all_equal = false end
         if r >= Presets.SLOT_MATCH_THRESHOLD then any_ok = true end
@@ -406,6 +413,46 @@ function Presets.ranked(lib, live_sets)
         return la < lb
     end)
     return out
+end
+
+-- 该自动加载的预设;不该自动加载时返回 nil。
+-- 条件:当前配置写了材质但完全不适用,这个角色恰好有一个完全适用的预设。同一个模型存了几份预设时
+-- 分不清用户要哪份,只提醒。空白配置不算不适用:用户可能就是不想让 AVM 改外观。
+function Presets.auto_pick(lib, cfg, live_sets, character)
+    if not (live_sets.body and next(live_sets.body)) or next(Presets.fingerprint(cfg)) == nil then return nil end
+    if Presets.match(cfg, live_sets) ~= "none" then return nil end
+    local found
+    for _, e in ipairs(lib.list()) do
+        if (e.character == nil or e.character == character) and Presets.match(e.config, live_sets) == "full" then
+            if found then return nil end
+            found = e
+        end
+    end
+    return found
+end
+
+-- 什么时候查:网格连续 AUTO_SETTLE 帧没变(加载途中材质不全)才查一次,同一套材质每次启动只查一次。
+-- 之后用户自己换成什么都不再动它。
+Presets.AUTO_SETTLE = 30
+function Presets.auto_watch()
+    local seen, checked = {}, {}
+    local watch = {}
+    -- 每帧调用;返回 true = 这一帧该查
+    function watch.settled(id, identity)
+        local s = seen[id]
+        if not s or s.identity ~= identity then seen[id] = { identity = identity, frames = 0 }; return false end
+        if s.frames > Presets.AUTO_SETTLE then return false end
+        s.frames = s.frames + 1
+        return s.frames == Presets.AUTO_SETTLE
+    end
+    -- 这套材质第一次查时返回 true
+    function watch.first(key, signature)
+        checked[key] = checked[key] or {}
+        if checked[key][signature] then return false end
+        checked[key][signature] = true
+        return true
+    end
+    return watch
 end
 
 return Presets
