@@ -50,7 +50,8 @@ export interface Re4DissolveLook {
   behind: number; behind_light: number; behind_grid: number; behind_flicker: number; rim: number; groups: number;
 }
 export interface Re4DissolvePreset { fx?: Re4DissolveLook; motion?: Re4DissolveMotion; name: string; scan?: Re4DissolveScan; shape: string; edge: Re4DissolveEdge[] }
-export interface Re4DissolvePresets { recolor?: string; recolorTint?: boolean; kits?: { id: string; label: Re4EffectLabel }[]; default: string; list: Re4DissolvePreset[]; shapes: { id: string; label: Re4EffectLabel }[] }
+// surprise = 「来点好玩的」用的那个预设,surpriseBack = 能退回上一次
+export interface Re4DissolvePresets { surprise?: string; surpriseBack?: boolean; recolor?: string; recolorTint?: boolean; kits?: { id: string; label: Re4EffectLabel }[]; default: string; list: Re4DissolvePreset[]; shapes: { id: string; label: Re4EffectLabel }[] }
 // 「溶解」页的光边覆盖一项(Lua DissolveStyles.EDGE):on = 是否覆盖模组自己的值;颜色的 value 是 [r, g, b](线性 0~1)
 export interface Re4DissolveEdge { key: string; kind: 'color' | 'float'; on: boolean; value: number | number[]; min?: number; max?: number }
 // 全身预览(和荒野同一个原生插件);只在装了预览插件和新版 REFF 时可用
@@ -235,6 +236,7 @@ export type Re4Action =
   | { kind: 'dissolve-edge'; preset: string; key: string; on?: boolean; value?: number | number[]; live?: boolean }
   | { kind: 'dissolve-fx'; preset: string; change: Partial<Re4DissolveLook>; live?: boolean }
   | { kind: 'dissolve-recolor'; preset: string }
+  | { kind: 'dissolve-surprise'; name: string; back?: boolean }
   | { kind: 'dissolve-recolor-tint'; on: boolean }
   | { kind: 'dissolve-preset-new'; name: string; from?: string; kit?: string }
   | { kind: 'dissolve-preset-rename'; preset: string; name: string }

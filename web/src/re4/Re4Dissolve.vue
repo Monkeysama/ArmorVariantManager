@@ -73,6 +73,18 @@ watch(presets, list => {
   editing.value = list.find(p => p.name === d)?.name ?? list[0]?.name ?? '';
 }, { immediate: true });
 
+// 「来点好玩的」:Lua 抽一套参数放进「惊喜」预设,这里选中它并试播一遍
+const surpriseTimer = ref<number>();
+const rolling = computed(() => surpriseTimer.value !== undefined && playing.value);
+async function surprise(back = false) {
+  if (!await props.perform({ kind: 'dissolve-surprise', name: props.t('surpriseName'), back })) return;
+  window.clearTimeout(surpriseTimer.value);
+  editing.value = lib.value?.surprise || editing.value;
+  const m = current.value?.motion;
+  if (!m || !ready.value || !hasRange.value || !previewKeys.value.length) return;
+  percent.value = 0; playing.value = true;
+  surpriseTimer.value = window.setTimeout(() => { surpriseTimer.value = undefined; if (playing.value) restore(); }, (m.rise + (m.mode === 'bounce' ? m.fall : 0)) * 1000);
+}
 // 新建 / 改名共用一个对话框(同调色页)
 const dialog = reactive({ open: false, mode: 'new' as 'new' | 'rename', name: '', from: 'none' });   // from = none / current / kit:<现成样式>
 const nameTaken = computed(() => presets.value.some(p => p.name === dialog.name.trim()) && !(dialog.mode === 'rename' && dialog.name.trim() === editing.value));
@@ -270,7 +282,8 @@ async function syncPreview() {
   }
   sending = false;
 }
-function restore() { playing.value = false; percent.value = 0; void syncPreview(); }
+function stopSurprise() { window.clearTimeout(surpriseTimer.value); surpriseTimer.value = undefined; }
+function restore() { stopSurprise(); playing.value = false; percent.value = 0; void syncPreview(); }
 // KeepAlive 按角色缓存勾选，离开时只还原实际材质和进度。
 function leave() { restore(); }
 function hidden() { if (document.hidden) leave(); }
@@ -400,7 +413,7 @@ onBeforeUnmount(() => {
       <div class="tiles" role="group" :aria-label="t('dissolvePresets')">
         <button v-for="p in presets" :key="p.name" type="button" class="tile" :aria-pressed="p.name === editing" @click="editing = p.name"
           @pointerenter="hovered = p.name" @pointerleave="hovered = ''" @focus="hovered = p.name" @blur="hovered = ''">
-          <Re4DissolveThumb :preset="p" :active="hovered === p.name" />
+          <Re4DissolveThumb :preset="p" :active="hovered === p.name || (rolling && p.name === editing)" />
           <b>{{ p.name }}</b><small>{{ usage(p.name) }}</small>
         </button>
         <button type="button" class="tile new" :disabled="busy" @click="openNew">+ {{ t('dissolvePresetNew') }}</button>
@@ -413,7 +426,7 @@ onBeforeUnmount(() => {
         <div class="re4-row dis-progress">
           <label for="dis-progress">{{ t('disPreview') }}</label>
           <ElButton v-if="motion" size="small" :disabled="!playing && (!previewKeys.length || !ready || busy)"
-            :type="playing ? 'danger' : 'primary'" @click="percent = 0; playing = !playing">{{ t(playing ? 'disStop' : 'disPlay') }}</ElButton>
+            :type="playing ? 'danger' : 'primary'" @click="stopSurprise(); percent = 0; playing = !playing">{{ t(playing ? 'disStop' : 'disPlay') }}</ElButton>
           <input id="dis-progress" v-model.number="percent" type="range" min="0" max="100" :disabled="!previewKeys.length" @input="playing = false" />
           <output>{{ playing ? '…' : percent + '%' }}</output>
           <ElButton size="small" :disabled="!percent && !playing" @click="restore">{{ t('disRestore') }}</ElButton>
@@ -448,7 +461,16 @@ onBeforeUnmount(() => {
     </section>
 
     <section v-if="current" class="re4-panel re4-panel-body dis">
-      <div class="re4-panel-title">{{ t('dissolveAdjust', current.name) }}</div>
+      <div class="adjust-head">
+        <div class="re4-panel-title">{{ t('dissolveAdjust', current.name) }}</div>
+        <template v-if="re4">
+          <template v-if="lib && current.name === lib.surprise">
+            <ElButton size="small" :disabled="busy || !lib.surpriseBack" @click="surprise(true)">{{ t('surpriseBack') }}</ElButton>
+            <ElButton size="small" :disabled="busy" :title="t('surpriseKeepTip')" @click="openRename">{{ t('surpriseKeep') }}</ElButton>
+          </template>
+          <ElButton size="small" type="primary" :disabled="busy" :title="t('surpriseTip')" @click="surprise()">{{ t('surprise') }}</ElButton>
+        </template>
+      </div>
       <div class="field">
         <span>{{ t('dissolveShape') }}</span>
         <ElSelect :model-value="current.shape" :disabled="busy" size="small" style="width: 12em" :title="t('dissolveShapeLead')" :aria-label="t('dissolveShape')" @change="setShape">
@@ -669,5 +691,7 @@ onBeforeUnmount(() => {
 .tile:hover { border-color: var(--el-color-primary); }
 .tile[aria-pressed=true] { border-color: var(--el-color-primary); box-shadow: inset 0 0 0 1px var(--el-color-primary); }
 .tile.new { align-content: center; text-align: center; border-style: dashed; }
+.adjust-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.adjust-head .re4-panel-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 560px) { .field { grid-template-columns: minmax(0, 1fr); } .field > span:empty { display: none; } }
 </style>

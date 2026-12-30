@@ -221,6 +221,7 @@ export function installRe4Fixture() {
     ahead_cells: 0.5, ahead_dark: 0.5, behind: 0.26, behind_light: 1.1, behind_grid: 1, behind_flicker: 0.5, rim: 0, groups: 0 });
   const KITS: Record<string, string> = { shards: '晶片', hex: '蜂窝', ember: '灰烬', bloom: '绯色', dots: '网点', burn: '烧蚀' };
   disList.push({ name: '晶片', shape: 'shards', fx: newLook(true), edge: newEdge() });
+  let disSurprise = ''; const disRolls: Re4DissolvePreset[] = [];
   let disDefault = '默认', disRecolor = '', disRecolorTint = true;
   // 溶解预设引用:'base|预设' / 'g:组|选项' → 预设名
   const disRefs: Record<string, string> = { 'base|原版': '蓝光六边形' };
@@ -315,7 +316,7 @@ export function installRe4Fixture() {
       Object.assign(base.settings.effects, { fields:rows, presets:[...hitPresets.keys()], selected:hitSelected,
         dirty:!!hitSelected && JSON.stringify(hitPresets.get(hitSelected)) !== JSON.stringify({size,strength,recovery,fields:rows}) });
     }
-    base.settings.dissolvePresets = { default: disDefault, recolor: disRecolor, recolorTint: disRecolorTint, kits: Object.entries(KITS).map(([id, zh]) => ({ id, label: { 'zh-CN': zh, 'en-US': id } })),
+    base.settings.dissolvePresets = { default: disDefault, recolor: disRecolor, recolorTint: disRecolorTint, surprise: disSurprise, surpriseBack: disRolls.length > 0, kits: Object.entries(KITS).map(([id, zh]) => ({ id, label: { 'zh-CN': zh, 'en-US': id } })),
       list: disList.map(p => ({ name: p.name, fx: { ...(p.fx ?? newLook()) }, motion: { ...(p.motion ?? newMotion()) }, scan: { ...(p.scan ?? newScan()) }, shape: p.shape, edge: p.edge.map(e => ({ ...e, value: Array.isArray(e.value) ? [...e.value] : e.value })) })),
       shapes: SHAPES.map(id => ({ id, label: { 'zh-CN': SHAPE_LABELS[id], 'en-US': id } })) };
     notice = undefined;
@@ -455,6 +456,7 @@ export function installRe4Fixture() {
       const p = disPreset(a.preset); const name = a.name.trim();
       if (!name || name === 'random' || disList.some(x => x.name === name)) fail('已有同名预设');
       p.name = name;
+      if (disSurprise === a.preset) { disSurprise = ''; disRolls.length = 0; }
       if (disDefault === a.preset) disDefault = name;
       if (disRecolor === a.preset) disRecolor = name;
       for (const k of Object.keys(disRefs)) if (disRefs[k] === a.preset) disRefs[k] = name;
@@ -463,6 +465,7 @@ export function installRe4Fixture() {
     }
     if (a.kind === 'dissolve-preset-delete') {
       disPreset(a.preset); disList = disList.filter(p => p.name !== a.preset);
+      if (disSurprise === a.preset) { disSurprise = ''; disRolls.length = 0; }
       if (disDefault === a.preset) disDefault = disList[0]?.name ?? '';
       if (disRecolor === a.preset) disRecolor = '';
       return;
@@ -477,6 +480,15 @@ export function installRe4Fixture() {
       preset.fx = { ...(preset.fx ?? newLook()), ...a.change };
       if (!preset.fx.on && disRecolor === a.preset) disRecolor = '';
       return;
+    }
+    if (a.kind === 'dissolve-surprise') {
+      if (a.back) { const old = disRolls.pop() ?? fail(); disList = disList.map(p => p.name === disSurprise ? old : p); return; }
+      if (disSurprise) disRolls.push(disPreset(disSurprise)); else { disSurprise = a.name; disList.push({ name: a.name, shape: 'hex', edge: newEdge() }); }
+      const roll = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)];
+      const next: Re4DissolvePreset = { name: disSurprise, shape: roll(SHAPES.slice(1)), motion: newMotion(), fx: newLook(true),
+        scan: { ...newScan(), mode: roll(['world', 'sphere', 'symmetric'] as const), pitch: roll([90, -90]) },
+        edge: newEdge().map(e => e.key === 'color' ? { ...e, on: true, value: roll([[1, 0.4, 0.1], [0.2, 1, 0.7], [1, 0.3, 0.7]]) } : e) };
+      disList = disList.map(p => p.name === disSurprise ? next : p); return;
     }
     if (a.kind === 'dissolve-recolor-tint') { disRecolorTint = a.on; return; }
     if (a.kind === 'dissolve-recolor') {

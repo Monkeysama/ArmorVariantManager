@@ -1272,6 +1272,12 @@ do
     local snap = act({kind = "dissolve-recolor", preset = "Bloom"})
     assert(snap.settings.dissolvePresets.recolor == "Bloom" and files[GLOBAL_PATH].dissolve_presets.recolor == "Bloom")
     assert(not pcall(act, {kind = "dissolve-recolor", preset = "默认"}), "only presets with the new look")
+    assert(not pcall(act, {kind = "dissolve-surprise", name = "惊喜", back = true}) and not pcall(act, {kind = "dissolve-surprise"}))
+    snap = act({kind = "dissolve-surprise", name = "惊喜"})
+    assert(snap.settings.dissolvePresets.surprise == "惊喜" and files[GLOBAL_PATH].dissolve_presets.items["惊喜"].fx.on)
+    act({kind = "dissolve-surprise", name = "惊喜"}); snap = act({kind = "dissolve-surprise", back = true})
+    assert(not snap.settings.dissolvePresets.surpriseBack and snap.settings.dissolvePresets.recolor == "Bloom")
+    act({kind = "dissolve-preset-delete", preset = "惊喜"})
     for _, scheme in ipairs({{"White", 1}, {"Rose", 0.4}, {"Black", 0}}) do
         act({kind = "palette-scheme-new", character = "Leon", name = scheme[1]})
         for _, m in ipairs({"Skin", "Jacket"}) do

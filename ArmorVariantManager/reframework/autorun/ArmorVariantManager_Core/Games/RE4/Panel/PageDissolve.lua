@@ -19,6 +19,7 @@ local SCAN_LIMITS = setmetatable({ yaw = limits(-180, 180), pitch = limits(-90, 
     ox = limits(-10, 10), oy = limits(-10, 10), oz = limits(-10, 10) }, { __index = function() return limits(-16, 16) end })
 
 local BUILTIN = "avm.builtin"
+local SURPRISE_SECONDS = 4    -- 默认的动态预览:溶解 2 秒、恢复 2 秒
 -- 提供者没给显示名时的中文兜底:社区测试包里那个提供者的效果 ID(同网页)
 local KNOWN_ZH = { original = "原版紫焰", square = "方块紫焰", hex = "六边形紫焰", height_down = "上下高度扫描",
     violet_cosmos = "紫宙能量", rainbow_radiance = "虹彩辉光", stellar_nebula = "星云流光" }
@@ -32,7 +33,7 @@ function Page.leave(ctx, st)
         ctx.act({ kind = "dissolve-preview", owner = "panel", percent = 0 })
     end
     -- 跨页保留同一角色的勾选，离页只释放临时写入。
-    if st.manual then st.manual.sent, st.manual.percent, st.manual.play = nil, 0, false end
+    if st.manual then st.manual.sent, st.manual.percent, st.manual.play, st.manual.until_time = nil, 0, false, nil end
 end
 
 local function part_buttons(snap, visible, m, t, x, y, w)
@@ -219,10 +220,11 @@ local function manual_preview(ctx, st, x, y, w, current, keys)
     if ctx.snap.configVersion ~= 3 or not st.manual then return y end
     local m, t = st.manual, ctx.t
     local ready = motion_ready(ctx.snap, current and current.motion) and #keys > 0
-    if not ready then m.play = false end
+    if not ready or not m.play then m.play, m.until_time = false, nil end
+    if m.until_time and os.clock() >= m.until_time then m.play, m.percent, m.until_time = false, 0, nil end
     local bx = x + D.text_mid(t("disPreview") .. " (" .. #keys .. ")", x, y, 26, C.text, W.body()) + 12
     if W.button(t(m.play and "disStop" or "disPlay"), bx, y, 70, 26, { pressed = m.play, disabled = not ready }) then
-        m.play, m.percent = not m.play, 0
+        m.play, m.percent, m.until_time = not m.play, 0, nil
     end
     local reset = W.button(t("disRestore"), x + w - 105, y, 105, 26, { disabled = m.percent == 0 and not m.play })
     local dragged, v = W.slider("dis_progress", bx + 82, y, math.max(40, x + w - bx - 202), 26, m.percent, 0, 100,
@@ -838,6 +840,23 @@ function Page.draw(ctx, x, y, w)
         if current then
             W.h2(t("dissolveAdjust", current.name), x, cy)
             cy = cy + 28
+            if snap.game == "RE4" then
+                local f = W.flow(x, cy, w, 6, 26)
+                local function surprise(back)
+                    if not ctx.act({ kind = "dissolve-surprise", name = t("surpriseName"), back = back }) then return end
+                    local made = ctx.snap.settings.dissolvePresets
+                    st.dis_edit, st.dis_naming = made and made.surprise or st.dis_edit, nil
+                    -- 试播一遍再还原
+                    local m = st.manual
+                    if m then m.play, m.percent, m.sent, m.until_time = true, 0, nil, os.clock() + SURPRISE_SECONDS end
+                end
+                if f:button(t("surprise"), { tip = t("surpriseTip") }) then surprise() end
+                if current.name == lib.surprise then
+                    if f:button(t("surpriseBack"), { disabled = not lib.surpriseBack }) then surprise(true) end
+                    if f:button(t("surpriseKeep"), { tip = t("surpriseKeepTip") }) then st.dis_naming = { mode = "rename" } end
+                end
+                cy = cy + f:height() + 8
+            end
             local shapes = type(lib.shapes) == "table" and lib.shapes or {}
             local sx = label_row(t("dissolveShape"))
             local svals, slabels, si = { "random" }, { t("effectRandom") }, 1

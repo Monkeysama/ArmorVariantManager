@@ -1103,6 +1103,11 @@ function Reff.new(deps)
             ["dissolve-preset-shape"] = function(lib) return DissolveStyles.preset_shape(lib, p.preset, p.shape) end,
             ["dissolve-edge"] = function(lib) return DissolveStyles.preset_edge(lib, p.preset, p.key, p.on, p.value) end,
             ["dissolve-fx"] = function(lib) return DissolveStyles.preset_fx(lib, p.preset, p.change) end,
+            ["dissolve-surprise"] = function(lib)
+                if profile.name ~= "RE4" then return false end
+                p.preset = DissolveStyles.preset_surprise(lib, p.name, p.back == true) or nil
+                return p.preset ~= nil
+            end,
             ["dissolve-recolor"] = function(lib) return DissolveStyles.preset_recolor(lib, p.preset) end,
             ["dissolve-recolor-tint"] = function(lib) return DissolveStyles.preset_recolor_tint(lib, p.on) end,
             ["dissolve-default"] = function(lib) return DissolveStyles.preset_default(lib, p.preset) end,
@@ -1113,7 +1118,7 @@ function Reff.new(deps)
             -- live = 数字框 / 滑条拖动中:只改内存并更新试播,不存盘。松手时再发一次不带 live 的;
             -- 那次的值可能和内存里的一样,仍要存盘
             local live = p.live == true and DISSOLVE_LIVE[p.kind] == true
-            if not dissolve_ops[p.kind](g.dissolve_presets) and (live or dissolve_unsaved ~= p.preset) then error(T("reff_action_rejected")) end
+            if not dissolve_ops[p.kind](g.dissolve_presets) and (live or p.preset == nil or dissolve_unsaved ~= p.preset) then error(T("reff_action_rejected")) end
             if live then
                 dissolve_unsaved = p.preset
                 if Dissolve.preview then Dissolve.preview.refresh() end

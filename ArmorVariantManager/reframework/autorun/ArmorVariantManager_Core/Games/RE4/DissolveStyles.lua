@@ -16,6 +16,7 @@
 local Styles = {}
 local Motion = require("ArmorVariantManager_Core.Games.RE4.DissolveMotion")
 local Mdf2 = require("ArmorVariantManager_Core.Games.RE4.Mdf2")
+local Surprise = require("ArmorVariantManager_Core.Games.RE4.DissolveSurprise")
 
 Styles.PROVIDER_ID = "avm.builtin"
 Styles.NOISE_SLOT = "Dissolve_NoiseMap"
@@ -342,6 +343,7 @@ function Styles.clean_presets(t, legacy)
     local r = t and out.items[t.recolor]
     out.recolor = r and r.fx.on and t.recolor or nil
     out.recolor_tint = not t or t.recolor_tint ~= false
+    out.surprise = t and out.items[t.surprise] and t.surprise or nil
     return out
 end
 
@@ -383,6 +385,7 @@ function Styles.preset_rename(lib, old, new)
     for i, n in ipairs(lib.order) do if n == old then lib.order[i] = new end end
     if lib.default == old then lib.default = new end
     if lib.recolor == old then lib.recolor = new end
+    if lib.surprise == old then lib.surprise = nil end    -- 改了名就是留下来的普通预设
     return true
 end
 
@@ -393,7 +396,44 @@ function Styles.preset_delete(lib, name)
     for i, n in ipairs(lib.order) do if n == name then table.remove(lib.order, i); break end end
     if lib.default == name then lib.default = lib.order[1] end
     if lib.recolor == name then lib.recolor = nil end
+    if lib.surprise == name then lib.surprise = nil end
     return true
+end
+
+-- 「来点好玩的」:抽到的结果只放进 lib.surprise 指的那一个预设,没有就新建;其他预设不动。
+-- 之前的几次记在内存里(不存盘),back = true 时退回上一次
+local rolls = setmetatable({}, { __mode = "k" })
+local MAX_BACK = 20
+local function rolled(lib)
+    local r = rolls[lib]
+    if not r or r.name ~= lib.surprise then r = { name = lib.surprise, back = {} }; rolls[lib] = r end
+    return r
+end
+function Styles.preset_surprise(lib, name, back, rand)
+    local r = rolled(lib)
+    if back then
+        local old = table.remove(r.back)
+        if not old then return false end
+        lib.items[lib.surprise], r.last = old.item, old.last
+        return lib.surprise
+    end
+    if not lib.surprise then
+        if not Styles.valid_preset_name(name) then return false end
+        local free, i = name, 2
+        while lib.items[free] do free, i = name .. " " .. i, i + 1 end
+        if not Styles.preset_new(lib, free) then return false end
+        lib.surprise = free
+        r = rolled(lib)
+    else
+        r.back[#r.back + 1] = { item = lib.items[lib.surprise], last = r.last }
+        if #r.back > MAX_BACK then table.remove(r.back, 1) end
+    end
+    local item, last = Surprise.roll(rand, r.last)
+    local old = lib.items[lib.surprise]
+    lib.items[lib.surprise] = { shape = clean_shape(item.shape), scan = clean_scan(item.scan), motion = Motion.clean(old.motion),
+        edge = Styles.clean_edge(item.edge), fx = clean_fx(item.fx) }
+    r.last = last
+    return lib.surprise
 end
 
 function Styles.preset_shape(lib, name, shape)
@@ -427,7 +467,8 @@ function Styles.presets_view(lib)
     for _, s in ipairs(Styles.LIST) do shapes[#shapes + 1] = { id = s.id, label = s.label } end
     local kits = {}
     for _, k in ipairs(Styles.KITS) do kits[#kits + 1] = { id = k.id, label = k.label } end
-    return { default = lib.default or "", recolor = lib.recolor or "", recolorTint = lib.recolor_tint ~= false, list = list, shapes = shapes, kits = kits }
+    return { default = lib.default or "", recolor = lib.recolor or "", recolorTint = lib.recolor_tint ~= false, list = list, shapes = shapes, kits = kits,
+        surprise = lib.surprise or "", surpriseBack = lib.surprise ~= nil and #rolled(lib).back > 0 }
 end
 
 -- 方式、形状、光边都沿用原样时让给外部提供者。

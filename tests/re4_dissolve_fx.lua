@@ -55,6 +55,34 @@ assert(not Styles.preset_fx(lib, "绯", { curve = "nope" }) and not Styles.prese
 assert(not Styles.preset_fx(lib, "绯", { color2 = { 1 } }) and lib.items["绯"].fx.color2)
 Styles.preset_fx(lib, "绯", { ahead = 0.09 }); Styles.preset_recolor(lib, "绯")
 
+do  -- 来点好玩的:只动自己的预设,每次都换样子,可以退回,改名后留下
+    local mine = Styles.clean_presets({ items = { A = { shape = "hex" }, ["惊喜"] = { shape = "star" } }, default = "A" })
+    local a, own = mine.items.A, mine.items["惊喜"]
+    assert(not Styles.preset_surprise(mine, "惊喜", true) and not Styles.preset_surprise(mine, "random") and not mine.surprise)
+    assert(Styles.preset_surprise(mine, "惊喜") == "惊喜 2" and mine.surprise == "惊喜 2" and mine.default == "A")
+    local shapes, before = {}, nil
+    for _ = 1, 500 do
+        before = mine.items["惊喜 2"]
+        assert(Styles.preset_surprise(mine, "惊喜") == "惊喜 2")
+        local it = mine.items["惊喜 2"]
+        assert(it.shape ~= before.shape and it.shape ~= "random" and it.fx.on, "a different pattern every time")
+        local s, b = it.scan, before.scan
+        assert(s.mode ~= b.mode or s.yaw ~= b.yaw or s.pitch ~= b.pitch or s.bone ~= b.bone or s.inward ~= b.inward, "a different way every time")
+        assert(math.max(table.unpack(it.edge.color.value)) >= 0.99 and it.edge.intensity.value <= 2.5, "bright, not blown out")
+        shapes[it.shape] = true
+    end
+    for _, s in ipairs(Styles.LIST) do assert(shapes[s.id], "never rolled " .. s.id) end
+    assert(#mine.order == 3 and mine.items.A == a and mine.items["惊喜"] == own, "other presets stay as they are")
+    assert(Styles.presets_view(mine).surprise == "惊喜 2" and Styles.presets_view(mine).surpriseBack)
+    assert(Styles.preset_surprise(mine, nil, true) and mine.items["惊喜 2"] == before)
+    for _ = 1, 19 do assert(Styles.preset_surprise(mine, nil, true)) end
+    assert(not Styles.preset_surprise(mine, nil, true) and not Styles.presets_view(mine).surpriseBack, "only the last 20 are kept")
+    assert(Styles.clean_presets(mine).surprise == "惊喜 2", "survives saving and loading")
+    assert(Styles.preset_default(mine, "惊喜 2") and Styles.preset_rename(mine, "惊喜 2", "留下") and not mine.surprise and mine.default == "留下")
+    assert(Styles.preset_surprise(mine, "惊喜") == "惊喜 2" and mine.items["留下"].fx.on and not Styles.presets_view(mine).surpriseBack)
+    assert(Styles.preset_delete(mine, "惊喜 2") and not mine.surprise and Styles.presets_view(mine).surprise == "")
+end
+
 -- ============================================================ 假网格
 local FX = "MasterMaterial/RE4_lilToon2_DissolveFX.mmtr"
 local VARS = { "Dissolve_Rate", "Dissolve_Flag", "Dissolve_Edge", "Dissolve_EdgeColor", "Dissolve_Misc", "Dissolve_Limb", "LIL_ShadowStrength",

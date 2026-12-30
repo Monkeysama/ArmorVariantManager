@@ -175,11 +175,11 @@ for _, k in ipairs({ "character", "setting", "migrate", "manual", "option-on", "
     "option-delete", "option-material", "state-new", "state-delete", "state-move", "state-rename", "state-field", "state-hp",
     "state-base", "state-target", "state-target-group", "state-target-remove", "condition-add", "condition-set", "condition-delete",
     "preset-apply", "preset-save", "preset-update", "preset-blank", "preset-rename", "preset-delete", "preset-dismiss", "autosave-restore",
-    "autosave-promote", "restore", "effect-select", "dissolve-edge", "dissolve-default", "dissolve-preset-new", "dissolve-preset-rename",
+    "autosave-promote", "restore", "effect-select", "dissolve-edge", "dissolve-default", "dissolve-preset-new", "dissolve-surprise", "dissolve-preset-rename",
     "effect-scope", "dissolve-light", "damage-edit", "hit-record-test", "hit-record-clear", "dissolve-preview", "dissolve-motion", "dissolve-preset-delete", "dissolve-scan", "dissolve-preset-shape", "dissolve-fx", "dissolve-recolor", "dissolve-recolor-tint" }) do KNOWN[k] = true end
 -- 全局设置类的操作:不带当前角色
 local GLOBAL = { ["dissolve-fx"] = true, ["dissolve-recolor"] = true, ["dissolve-recolor-tint"] = true, ["dissolve-scan"] = true, character = true, setting = true, ["effect-select"] = true, ["dissolve-edge"] = true, ["dissolve-default"] = true,
-    ["dissolve-preset-new"] = true, ["dissolve-preset-rename"] = true, ["dissolve-preset-delete"] = true, ["dissolve-preset-shape"] = true }
+    ["dissolve-preset-new"] = true, ["dissolve-preset-rename"] = true, ["dissolve-preset-delete"] = true, ["dissolve-preset-shape"] = true, ["dissolve-surprise"] = true }
 
 local function fake_controller(start)
     local c = { actions = {}, character = start or "leon", palette_open = false, version = 3 }
@@ -397,7 +397,7 @@ for _, a in ipairs(ctrl.actions) do seen[a.kind] = true end
 for _, k in ipairs({ "manual", "auto", "state-field", "base-new", "base-material", "option-material", "group-move", "group-delete",
     "option-delete", "base-recapture", "option-new", "state-move", "state-delete", "state-hp", "condition-add",
     "condition-delete", "state-target-remove", "preset-apply", "preset-update", "preset-blank", "preset-delete", "preset-dismiss", "autosave-restore", "restore",
-    "palette-view", "palette-reload", "palette-reset", "setting", "armor-mirror", "migrate", "dissolve-scan", "dissolve-edge", "effect-select", "dissolve-default", "dissolve-preset-shape", "dissolve-fx" }) do
+    "palette-view", "palette-reload", "palette-reset", "setting", "armor-mirror", "migrate", "dissolve-scan", "dissolve-edge", "effect-select", "dissolve-default", "dissolve-preset-shape", "dissolve-surprise", "dissolve-fx" }) do
     if k ~= "migrate" then assert(seen[k], "never sent " .. k) end
 end
 print("PASS: RE4 panel draws every page and every clickable control sends a known action for the current character")
