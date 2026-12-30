@@ -260,4 +260,87 @@ shutdown()
 assert(not replacement.enabled and not body.enabled and body.writes == count and armor.writes == 0)
 assert(#errors == 0)
 print("PASS: RE4 Chain dynamic scaling, deferred setup, sharing, replacement, ownership and reset")
+-- 链长跟随：开关写在内存里的 .chain，只有 reset() 后才生效。
+do
+    local memory, resets = {}, {}
+    sdk.find_type_definition = function(name) return name end
+    sdk.to_valuetype = function(a)
+        local function read() return assert(memory[a], "read outside the file") end
+        return { read_byte = read, read_dword = read, read_qword = read }
+    end
+    sdk.set_native_field = function(a, kind, field, v)
+        assert(kind == "System.Int32" and field == "mValue" and memory[a], "write outside the file")
+        memory[a] = v
+    end
+    local BIT = 0x10000
+    local function asset(base, flags)
+        local groups = base + 0x1000
+        memory[base], memory[base + 4], memory[base + 0x28], memory[base + 0x50] = 53, 0x6E616863, groups, #flags
+        for i, v in ipairs(flags) do memory[groups + (i - 1) * 120 + 0x1C] = v end
+        local res = base + 0x8000
+        memory[res + 8], memory[res + 0x58] = res + 0x90, base
+        return { res = res, flag = function(i) return memory[groups + (i - 1) * 120 + 0x1C] end }
+    end
+    local function follower(id, file)
+        local c = chain(id, true)
+        local base = c.call
+        c.file = file
+        function c:read_qword(offset) assert(offset == 0x180); return self.file.res end
+        function c:call(method, ...)
+            if method == "reset" then resets[id] = (resets[id] or 0) + 1; return end
+            return base(self, method, ...)
+        end
+        return c
+    end
+    local cloth, locks = asset(0x100000, {0x842B, 0x2B}), asset(0x200000, {0x840B, 0x840B | BIT})
+    local bodice, vest, wig = follower(21, cloth), follower(22, cloth), follower(23, locks)
+    local worn = { key = "worn", driver = rig({joint("Head", vec(1))}), body = rig({}), armor = rig({}), hair = rig({}) }
+    worn.body.chain, worn.armor.chain, worn.hair.chain = bodice, vest, wig
+    pre, post, errors = {}, {}, {}
+    local follow = Scale.new(utils, events, function(e) errors[#errors+1] = e end)
+    local small = {model_scale = {Head = vec(0.8)}}
+    local function step(config, times)
+        for _ = 1, times or 1 do
+            follow.begin_frame()
+            if config then follow.track(worn, config, worn.key) end
+            if post.PrepareRendering then post.PrepareRendering() end
+        end
+    end
+    step({model_offset = {Head = vec(1)}}, 3)
+    assert(cloth.flag(1) == 0x842B and not next(resets), "offsets leave physics alone")
+    step(small, 200)
+    assert(cloth.flag(1) == 0x842B | BIT and cloth.flag(2) == 0x2B | BIT and locks.flag(1) == 0x840B | BIT)
+    S.equal(resets, {[21] = 1, [22] = 1, [23] = 1}, "one reset per part")
+    step(nil, 20); step(small, 80)
+    S.equal(resets, {[21] = 1, [22] = 1, [23] = 1}, "passing the original size does not reset")
+    local bob = asset(0x300000, {0x840B})
+    wig.file = bob
+    step(small, 70)
+    assert(bob.flag(1) == 0x840B | BIT and resets[23] == 2, "a replaced file is set up")
+    local all_on = asset(0x400000, {0x840B | BIT})
+    wig.file = all_on
+    step(small, 130)
+    assert(resets[23] == 2 and bob.flag(1) == 0x840B | BIT, "nothing to change, files no longer in use stay untouched")
+    vest.dead = true
+    worn.armor.chain = nil
+    follow.refresh()
+    step(small, 5)
+    step(nil, 70)
+    assert(cloth.flag(1) == 0x842B and cloth.flag(2) == 0x2B and all_on.flag(1) == 0x840B | BIT, "only own changes are undone")
+    assert(resets[21] == 2 and resets[22] == 1 and resets[23] == 2)
+    step(small, 2)
+    assert(resets[21] == 3 and cloth.flag(1) == 0x842B | BIT)
+    shutdown()
+    assert(resets[21] == 4 and cloth.flag(1) == 0x842B, "script reset undoes the change")
+    local broken = asset(0x500000, {0x2B})
+    memory[0x500000] = 99
+    bodice.file = broken
+    follow = Scale.new(utils, { on_pre_application_entry = function(k, f) pre[k] = f end,
+        on_application_entry = function(k, f) post[k] = f end, on_script_reset = function() end },
+        function(e) errors[#errors+1] = e end)
+    step(small, 5)
+    assert(broken.flag(1) == 0x2B and resets[21] == 4, "unknown layout is left alone")
+    assert(#errors == 0, errors[1])
+    print("PASS: RE4 chain length follows scale, shared files, replacement, idle delay and undo")
+end
 print("PASS: RE4 relative root and joint scale, mirror, custom joints, shared rigs, re-render, preview, change and reset")

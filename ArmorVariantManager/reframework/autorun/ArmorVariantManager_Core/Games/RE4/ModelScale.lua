@@ -2,6 +2,7 @@
 -- 在 PrepareRendering 末尾像 EMV 的姿态编辑器一样写局部缩放。这里保存的是倍率，
 -- 每次乘动画的原值；只写选中的骨骼，子级由引擎继承。
 local CameraScale = require("ArmorVariantManager_Core.Games.RE4.CameraScale")
+local ChainFollow = require("ArmorVariantManager_Core.Games.RE4.ChainFollow")
 local Scale = {}
 
 local function transforms(utils, source)
@@ -96,6 +97,7 @@ function Scale.new(utils, events, on_error)
 
     -- RE4 的身体、头发和护甲各有自己的 Chain。关闭动态缩放时，关节会移动，
     -- 但碰撞半径仍为原尺寸。只借用组件开关，碰撞形状和半径由引擎自行求值。
+    -- 链长由链组自己的开关控制，见 ChainFollow。
     local chain_type, owned = nil, {}
 
     local function chain_of(tr)
@@ -117,11 +119,18 @@ function Scale.new(utils, events, on_error)
         return state
     end
 
+    local follow = sdk.to_valuetype and ChainFollow.new(chain_of, report)
+
+    local function follow_chain(tr)
+        local chain = chain_of(tr)
+        if chain and chain:call("get_Setuped") then return follow.bind(tr, chain) end
+    end
+
     local function keep_chains(entry)
         if not sdk.typeof then return end
         -- 绑定时查找，低频补查换装后晚创建的组件。连续渲染和共享骨架不重复写开关。
         if not entry.chains or entry.check_in <= 0 then
-            entry.chains, entry.check_in, entry.chain_error = {}, 60, nil
+            entry.chains, entry.follows, entry.check_in, entry.chain_error = {}, {}, 60, nil
             chain_type = chain_type or sdk.typeof("via.motion.Chain")
             if not chain_type then return end
             for _, tr in ipairs(entry.transforms) do
@@ -134,10 +143,20 @@ function Scale.new(utils, events, on_error)
                 elseif state then
                     entry.chains[#entry.chains + 1] = state
                 end
+                if ok and follow then
+                    local bound, handle = pcall(follow_chain, tr)
+                    if not bound then
+                        entry.chain_error = tostring(handle)
+                        report(handle)
+                    elseif handle then
+                        entry.follows[#entry.follows + 1] = handle
+                    end
+                end
             end
         end
         entry.check_in = entry.check_in - 1
         for _, state in ipairs(entry.chains) do state.used = true end
+        for _, handle in ipairs(entry.follows or {}) do handle.used = true end
     end
 
     local function release_chain(state)
@@ -231,7 +250,7 @@ function Scale.new(utils, events, on_error)
                 local ok, err = pcall(keep_chains, entry)
                 if not ok then entry.chain_error = tostring(err); report(err) end
             else
-                entry.chains, entry.chain_error = nil, nil
+                entry.chains, entry.follows, entry.chain_error = nil, nil, nil
             end
         end
         release_unused(false)
@@ -250,6 +269,7 @@ function Scale.new(utils, events, on_error)
 
     function api.begin_frame()
         camera.clear()
+        if follow then follow.tick() end
         if not scale.installed and not offset.installed and not preview then return end
         if preview and os.clock() > preview.until_t then preview = nil end
         for key in pairs(bindings) do
@@ -295,6 +315,7 @@ function Scale.new(utils, events, on_error)
         restore_all(offset)
         restore_all(scale)
         release_unused(true)
+        if follow then follow.release() end
         wanted, bindings, catalog, preview = {}, {}, nil, nil
     end)
     return api
