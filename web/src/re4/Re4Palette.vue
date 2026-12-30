@@ -80,7 +80,7 @@ const mmtr = computed(() => {
 });
 
 // ---------------------------------------------------------------- 可编辑的项（所有选中材质都能用的）
-interface Row { group: string; groupLabel: string; groupNote?: string; tier: 'basic' | 'more' | 'other'; entry: Re4PaletteEntry; options?: Re4PaletteOption[] }
+interface Row { label: string; original: string; tier: 'basic' | 'more' | 'other'; entry: Re4PaletteEntry; options?: Re4PaletteOption[] }
 function profilesOf(m: Re4PaletteMaterial) { return [m.main, ...m.addons].filter((x): x is string => !!x); }
 // 跨映射比较用的签名:同一个参数、同样的拆法就算同一项(比如 lilToon 的「主色」和通用兜底里的 BaseColor)
 const sig = (e: Re4PaletteEntry) => [e.param, e.kind, e.component ?? '', e.kind === 'color' ? e.channels ?? 'rgb' : ''].join('|');
@@ -96,7 +96,7 @@ const sigsOf = computed(() => {
   return out;
 });
 const usable = (m: Re4PaletteMaterial, e: Re4PaletteEntry) => sigsOf.value.get(m.key)?.has(sig(e)) ?? false;
-interface Group { key: string; section: string; label: string; note?: string; tier: 'basic' | 'more' | 'other'; rows: Row[]; extraFrom: number }
+interface Group { key: string; section: string; label: string; note?: string; tier: 'basic' | 'more' | 'other'; rows: Row[] }
 const groups = computed(() => {
   const first = chosen.value[0];
   const out: Group[] = [];
@@ -105,13 +105,13 @@ const groups = computed(() => {
     const basic: Row[] = [], extra: Row[] = [];
     for (const e of g.params) {
       if (!chosen.value.every(m => usable(m, e))) continue;
-      const row: Row = { group: g.id, groupLabel: text(g.label, g.id), groupNote: text(g.note) || undefined, tier: e.tier ?? g.tier, entry: e,
+      const row: Row = { label: text(e.label, e.param), original: e.component ? e.param + '.' + e.component : e.param, tier: e.tier ?? g.tier, entry: e,
         options: e.options ?? (e.enum ? enums[e.enum] : undefined) };
       // 基本组里的进阶项放在组的末尾(组内有一条「进阶」小标题);进阶组里不再细分
       (g.tier === 'basic' && row.tier === 'more' ? extra : basic).push(row);
     }
     if (basic.length + extra.length) out.push({ key: (profileId ?? 'generic') + ':' + g.id, section: g.section ?? 'other',
-      label: text(g.label, g.id), note: text(g.note) || undefined, tier: g.tier, rows: [...basic, ...extra], extraFrom: extra.length ? basic.length : -1 });
+      label: text(g.label, g.id), note: text(g.note) || undefined, tier: g.tier, rows: [...basic, ...extra] });
   };
   for (const id of profilesOf(first)) {
     const p = pal.value.profiles[id];
@@ -130,10 +130,24 @@ const sectionLabel = (id: string) => {
   }
   return id === 'color' ? props.t('paletteSectionColor') : props.t('paletteSectionOther');
 };
+// 只过滤显示的行，整体调色仍使用完整的共用参数。
+const search = shallowRef('');
+const query = computed(() => search.value.trim().toLowerCase());
+const visibleGroups = computed(() => {
+  const q = query.value;
+  if (!q) return groups.value;
+  const lang = props.snapshot.language;
+  return groups.value.flatMap(g => {
+    const rows = g.rows.filter(r => r.original.toLowerCase().includes(q)
+      || r.entry.label?.[lang]?.toLowerCase().includes(q)
+      || r.entry.labels?.[lang]?.some(label => label.toLowerCase().includes(q)));
+    return rows.length ? [{ ...g, rows }] : [];
+  });
+});
 // 版面:基本 / 进阶 / 其他 三块,每块里按类别(映射里的顺序)排组。其他 = 含义按参数名推断、可能不准的项
 const areas = computed(() => (['basic', 'more', 'other'] as const).map(tier => {
   const sections: { id: string; label: string; groups: Group[] }[] = [];
-  for (const g of groups.value.filter(x => x.tier === tier)) {
+  for (const g of visibleGroups.value.filter(x => x.tier === tier)) {
     let sec = sections.find(x => x.id === g.section);
     if (!sec) { sec = { id: g.section, label: sectionLabel(g.section), groups: [] }; sections.push(sec); }
     sec.groups.push(g);
@@ -142,7 +156,14 @@ const areas = computed(() => (['basic', 'more', 'other'] as const).map(tier => {
 }).filter(a => a.sections.length));
 // 组的展开状态(默认全部收起);换选材质时保留,同一个组还是展开的
 const openGroups = reactive(new Set<string>());
-const toggleGroup = (key: string) => { if (openGroups.has(key)) openGroups.delete(key); else openGroups.add(key); };
+// 搜索时自动展开命中组，临时折叠不影响清空搜索后的状态。
+const collapsedMatches = reactive(new Set<string>());
+watch([query, en, selection], () => collapsedMatches.clear());
+const isOpen = (key: string) => query.value ? !collapsedMatches.has(key) : openGroups.has(key);
+function toggleGroup(key: string) {
+  const keys = query.value ? collapsedMatches : openGroups;
+  if (keys.has(key)) keys.delete(key); else keys.add(key);
+}
 const groupModified = (g: Group) => g.rows.some(r => modified(r.entry));
 
 // ---------------------------------------------------------------- 默认贴图导致的失效
@@ -563,14 +584,18 @@ const clampSlider = (e: Re4PaletteEntry, v?: number) => Math.max(sliderMin(e), M
             </span>
             <span v-if="previewing" class="re4-muted re4-small">{{ t('paletteBatchLive') }}</span>
           </div>
-          <div v-for="area in areas" :key="area.tier" class="re4-pal-area">
+          <div v-if="groups.length" class="re4-pal-params">
+            <ElInput v-model="search" class="re4-pal-search" size="small" clearable spellcheck="false"
+              :aria-label="t('paletteSearch')" :placeholder="t('paletteSearch')" />
+            <span v-if="!areas.length" class="re4-muted re4-small" role="status">{{ t('paletteNoMatch') }}</span>
+            <template v-for="area in areas" :key="area.tier">
             <div class="re4-pal-areahead">{{ area.tier === 'basic' ? t('paletteBasic') : area.tier === 'more' ? t('paletteAdvanced') : t('paletteOther') }}
               <span v-if="area.tier === 'other'" class="re4-pal-areahint">{{ t('paletteOtherHint') }}</span></div>
             <div v-for="sec in area.sections" :key="sec.id" class="re4-pal-section">
               <div class="re4-pal-sechead">{{ sec.label }}</div>
-              <div v-for="g in sec.groups" :key="g.key" class="re4-pal-group" :class="{ open: openGroups.has(g.key), dead: groupDead(g) }">
-                <button class="re4-pal-ghead" :aria-expanded="openGroups.has(g.key)" @click="toggleGroup(g.key)">
-                  <span class="re4-caret">{{ openGroups.has(g.key) ? '▾' : '▸' }}</span>
+              <div v-for="g in sec.groups" :key="g.key" class="re4-pal-group" :class="{ open: isOpen(g.key), dead: groupDead(g) }">
+                <button class="re4-pal-ghead" :aria-expanded="isOpen(g.key)" @click="toggleGroup(g.key)">
+                  <span class="re4-caret">{{ isOpen(g.key) ? '▾' : '▸' }}</span>
                   <span v-if="groupModified(g)" class="re4-pal-dot" :title="t('paletteModified')"></span>
                   <span class="re4-pal-gname">{{ g.label }}</span>
                   <span class="re4-muted re4-small">{{ g.rows.length }}</span>
@@ -578,14 +603,17 @@ const clampSlider = (e: Re4PaletteEntry, v?: number) => Math.max(sliderMin(e), M
                   <span v-else-if="deadCount(g)" class="re4-pal-deadnote">{{ t('paletteDeadSome', deadCount(g)) }}</span>
                 </button>
                 <ElTooltip v-if="g.note" :content="g.note" placement="top"><span class="re4-pal-i re4-pal-gi" tabindex="0">i</span></ElTooltip>
-                <div v-if="openGroups.has(g.key)" class="re4-pal-gbody">
+                <div v-if="isOpen(g.key)" class="re4-pal-gbody">
                 <template v-for="(r, ri) in g.rows" :key="r.entry.param + (r.entry.component ?? '') + r.entry.kind">
-                <div v-if="ri === g.extraFrom" class="re4-pal-sub">{{ t('paletteAdvanced') }}</div>
+                <div v-if="g.tier === 'basic' && r.tier === 'more' && g.rows[ri - 1]?.tier !== 'more'" class="re4-pal-sub">{{ t('paletteAdvanced') }}</div>
                 <div class="re4-pal-row" :class="{ dead: dead(r.entry) }">
-                  <span class="re4-pal-label">
-                    <span v-if="modified(r.entry)" class="re4-pal-dot" :title="t('paletteModified')"></span>{{ text(r.entry.label, r.entry.param) }}
-                    <ElTooltip v-if="r.entry.note" :content="text(r.entry.note)" placement="top"><span class="re4-pal-i" tabindex="0">i</span></ElTooltip>
-                    <ElTooltip v-if="dead(r.entry)" :content="deadWhy(r.entry)" placement="top"><span class="re4-pal-deadtag" tabindex="0">{{ t('paletteDeadTag') }}</span></ElTooltip>
+                  <span class="re4-pal-caption">
+                    <span class="re4-pal-label">
+                      <span v-if="modified(r.entry)" class="re4-pal-dot" :title="t('paletteModified')"></span>{{ r.label }}
+                      <ElTooltip v-if="r.entry.note" :content="text(r.entry.note)" placement="top"><span class="re4-pal-i" tabindex="0">i</span></ElTooltip>
+                      <ElTooltip v-if="dead(r.entry)" :content="deadWhy(r.entry)" placement="top"><span class="re4-pal-deadtag" tabindex="0">{{ t('paletteDeadTag') }}</span></ElTooltip>
+                    </span>
+                    <span v-if="!r.label.includes(r.original)" class="re4-pal-original re4-muted re4-small">{{ r.original }}</span>
                   </span>
                   <span class="re4-pal-ctl">
                     <span v-if="r.entry.kind === 'color'" class="re4-pal-color" :title="colorTitle(r.entry)">
@@ -594,7 +622,7 @@ const clampSlider = (e: Re4PaletteEntry, v?: number) => Math.max(sliderMin(e), M
                     <template v-else-if="r.entry.kind === 'float'">
                       <ElSlider class="re4-pal-slider" :model-value="sliderShown(r.entry)" :min="sliderMin(r.entry)" :max="sliderMax(r.entry)"
                         :step="step(r.entry)" size="small" @input="v => slide(r.entry, v, true)" @change="v => slide(r.entry, v, false)" />
-                      <Re4Num :value="num(firstKey, r.entry)" :min="r.entry.hard_min" :max="r.entry.hard_max" :aria-label="text(r.entry.label, r.entry.param)"
+                      <Re4Num :value="num(firstKey, r.entry)" :min="r.entry.hard_min" :max="r.entry.hard_max" :aria-label="r.label"
                         @change="v => setNumber(r.entry, v)" />
                     </template>
                     <ElSelect v-else-if="r.entry.kind === 'enum'" :model-value="num(firstKey, r.entry)" size="small" @change="v => setNumber(r.entry, Number(v))">
@@ -615,8 +643,9 @@ const clampSlider = (e: Re4PaletteEntry, v?: number) => Math.max(sliderMin(e), M
                 </div>
               </div>
             </div>
+            </template>
           </div>
-          <div v-if="!groups.length" class="re4-panel-body re4-muted re4-small">{{ t('paletteNoEntries') }}</div>
+          <div v-else class="re4-panel-body re4-muted re4-small">{{ t('paletteNoEntries') }}</div>
         </template>
       </section>
     </div>
@@ -635,7 +664,10 @@ const clampSlider = (e: Re4PaletteEntry, v?: number) => Math.max(sliderMin(e), M
 .re4-pal-mat input { margin: 0; flex: none; }
 .re4-pal-name { border: 0; background: none; color: inherit; padding: 0; cursor: pointer; display: inline-flex; gap: 6px; align-items: baseline; min-width: 0; flex: 1; text-align: left; overflow-wrap: anywhere; }
 .re4-pal-mat .re4-tag { border: 0; cursor: pointer; flex: none; }
-.re4-pal-area { display: grid; gap: 8px; padding: 8px 12px 10px; border-top: 1px solid var(--avm-line); }
+.re4-pal-params { display: grid; grid-template-columns: minmax(0, 1fr) min(18em, 65%); align-items: center; gap: 8px; padding: 8px 12px 10px; border-top: 1px solid var(--avm-line); }
+.re4-pal-search { grid-area: 1 / 2; }
+.re4-pal-section, .re4-pal-section + .re4-pal-areahead { grid-column: 1 / -1; }
+.re4-pal-section + .re4-pal-areahead { margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--avm-line); }
 .re4-pal-areahead { font-size: 11px; letter-spacing: .1em; color: var(--avm-muted); }
 .re4-pal-areahint { letter-spacing: 0; margin-left: 8px; }
 .re4-pal-section { display: grid; gap: 4px; }
@@ -650,9 +682,11 @@ const clampSlider = (e: Re4PaletteEntry, v?: number) => Math.max(sliderMin(e), M
 @media (max-width: 560px) { .re4-pal-gbody { padding-left: 10px; } }
 .re4-pal-sub { font-size: 11px; letter-spacing: .08em; color: var(--avm-muted); margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--avm-line); }
 .re4-pal-glabel { font-weight: 600; display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
-.re4-pal-row { display: grid; grid-template-columns: minmax(7em, 12em) minmax(0, 1fr); gap: 4px 12px; align-items: center; min-height: 30px; }
+.re4-pal-row { display: grid; grid-template-columns: clamp(12em, 30%, 16em) minmax(0, 1fr); gap: 4px 12px; align-items: center; min-height: 30px; }
 @media (max-width: 560px) { .re4-pal-row { grid-template-columns: minmax(0, 1fr); } }
-.re4-pal-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.re4-pal-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 8px; overflow-wrap: anywhere; }
+.re4-pal-label { display: inline-flex; align-items: center; gap: 5px; min-width: 4em; }
+.re4-pal-original { user-select: text; }
 .re4-pal-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .re4-pal-color { display: inline-flex; width: min(14em, 100%); }
 .re4-pal-color .el-color-picker { width: 100%; height: 24px; }

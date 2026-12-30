@@ -37,10 +37,10 @@ const paletteProfile: Re4PaletteProfile = {
     { id: 'main2nd', tier: 'basic', section: 'color', label: { zh: '第二层' }, params: [{ param: 'LIL_Main2ndColor', kind: 'color', channels: 'rgb', label: { zh: '颜色' } },
       { param: 'LIL_Main2ndColor', component: 'w', kind: 'float', min: 0, max: 1, label: { zh: '强度' }, note: { zh: '0 = 关闭这一层' } }] },
     { id: 'shadow', tier: 'basic', section: 'light', label: { zh: '阴影' }, note: { zh: '卡通阴影' }, params: [
-      { param: 'LIL_ShadowColor', kind: 'color', channels: 'rgb', label: { zh: '一影颜色' } },
-      { param: 'LIL_ShadowParam', component: 'x', kind: 'float', min: 0, max: 1, label: { zh: '一影边界' }, note: { zh: '越大阴影越多' } },
-      { param: 'LIL_ShadowParam', component: 'y', kind: 'float', min: 0, max: 1, label: { zh: '一影模糊' } },
-      { param: 'LIL_ShadowParam2', component: 'z', kind: 'float', min: 0, max: 1, tier: 'more', label: { zh: '阴影混入主色' } }] },
+      { param: 'LIL_ShadowColor', kind: 'color', channels: 'rgb', label: { zh: '一影颜色', en: '1st shadow colour' } },
+      { param: 'LIL_ShadowParam', component: 'x', kind: 'float', min: 0, max: 1, label: { zh: '一影边界', en: '1st border' }, note: { zh: '越大阴影越多' } },
+      { param: 'LIL_ShadowParam', component: 'y', kind: 'float', min: 0, max: 1, label: { zh: '一影模糊', en: '1st blur' } },
+      { param: 'LIL_ShadowParam2', component: 'z', kind: 'float', min: 0, max: 1, tier: 'more', label: { zh: '阴影混入主色', en: 'Shadow main strength' } }] },
     { id: 'rim', tier: 'more', section: 'system', label: { zh: '边缘光' }, params: [
       { param: 'LIL_RimColor', kind: 'color', channels: 'rgb', label: { zh: '颜色' } },
       { param: 'LIL_RimParam2', component: 'x', kind: 'enum', enum: 'blend', label: { zh: '混合模式' } },
