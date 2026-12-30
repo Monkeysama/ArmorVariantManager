@@ -3862,6 +3862,8 @@ function Main.start(ctx)
                 on_error = function(msg) note_error("height_fix", msg) end,
             })
         end)
+    -- 模块在加载期就读入:REFramework 在回调里找不到没载入过的模块,而首次安装时开关要等读到配置才打开
+    if profile.name == "RE4" then pcall(require, "ArmorVariantManager_Core.Games.RE4.HeightFix") end
         if not ok_hf then note_error("height_fix", err_hf) end
     end
 
