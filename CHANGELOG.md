@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### 安装要求
+
+- 需要 2026 年 5 月以后的 [REFramework nightly](https://github.com/praydog/REFramework-nightly/releases)。
+
 ### 生化危机 4 重制版
 
 - 修复条件切换要显示的部件已被游戏或其他模组提前打开时，部件直接出现、不播放溶解的问题，例如脱战时穿回外套。

@@ -28,7 +28,7 @@ panel.
 > one. A restore point is written first and old named saves become presets. After migrating, the REF
 > panel covers daily switching, condition-state toggles and presets; full editing is on the REFF page.
 
-1. Install REFramework for RE4 (`dinput8.dll` in the game folder).
+1. Install [REFramework nightly](https://github.com/praydog/REFramework-nightly/releases) from May 2026 or later for RE4 (`dinput8.dll` in the game folder).
 2. Unzip the universal package **into the game's root folder**, so the files land as:
 
 ```

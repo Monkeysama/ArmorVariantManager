@@ -9,7 +9,7 @@
 
 ## 安装
 
-1. 为当前游戏安装 [REFramework](https://github.com/praydog/REFramework)。
+1. 为当前游戏安装 [REFramework](https://github.com/praydog/REFramework)。生化危机和鬼武者需要 2026 年 5 月以后的 [REFramework nightly](https://github.com/praydog/REFramework-nightly/releases)。
 2. 按上表下载对应游戏的 ZIP 安装包，解压到游戏根目录。
 
 ## 使用方式（MOD用户）
