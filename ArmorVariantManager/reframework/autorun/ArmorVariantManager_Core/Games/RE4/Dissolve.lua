@@ -75,7 +75,7 @@ function Dissolve.use(settings)
         preset = type(settings.preset) == "string" and settings.preset or nil }
 end
 
--- 毛丝由 ShellFurMesh 单独画,网格的材质参数影响不到它们;毛长是它的 ShellFurParam 的 ShellHeight(按材质名对应,没列出的调不了)
+-- 毛丝由 ShellFurMesh 单独画,没有溶解参数的模板只能调毛长;毛长是它的 ShellFurParam 的 ShellHeight(按材质名对应,没列出的调不了)
 local FUR_MARK, FUR_SPAN = "Fur_HeightCurve", 0.2
 local function fur_shell(mesh, name)
     return try(function()

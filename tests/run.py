@@ -18,6 +18,7 @@ DEFAULT_TESTS = (
     "tests/re4_hit_record.lua",
     "tests/re4_dissolve.lua",
     "tests/re4_dissolve_fur.lua",
+    "tests/re4_fur_shell.lua",
     "tests/re4_effect_providers.lua",
     "tests/re4_dissolve_styles.lua",
     "tests/re4_dissolve_shapes.lua",

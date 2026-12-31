@@ -525,6 +525,7 @@ function Palette.read_value(mesh, j, var, param)
     return v and { v.x, v.y, v.z, v.w } or nil
 end
 
+-- Palette.on_touch(mesh, j) 可选:写完一个参数后调用(毛丝要跟着重装,见 FurShell)
 local function write_value(mesh, j, var, value)
     revision = revision + 1
     if var.t == Palette.TYPE_FLOAT then
@@ -533,6 +534,7 @@ local function write_value(mesh, j, var, value)
     else
         mesh:call("setMaterialFloat4", j, var.k, Vector4f.new(value[1], value[2], value[3], value[4]))
     end
+    if Palette.on_touch then Palette.on_touch(mesh, j) end
 end
 
 -- 每个目标一份状态:{ [mesh 键] = { vars = { [j] = 参数表 }, orig = { ["j|参数"] = 原值 }, touched = { ["j|参数"] = { 分量集合 | true } } } }

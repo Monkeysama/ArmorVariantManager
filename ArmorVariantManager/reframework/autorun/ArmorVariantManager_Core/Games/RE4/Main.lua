@@ -1077,6 +1077,9 @@ function Main.start(ctx)
     if profile.name == "RE4" then
         Main.textures = require("ArmorVariantManager_Core.Games.RE4.TextureOverrides").new(Utils, note_error)
         _G.AVM_RE4_Textures = Main.textures.api
+        Main.fur_shell = require("ArmorVariantManager_Core.Games.RE4.FurShell")
+        Main.fur_shell.identity = Utils.get_material_identity
+        Palette.on_touch, Main.textures.on_touch = Main.fur_shell.touch, Main.fur_shell.touch
     end
     -- 调色方案:palette_sig[target.id] = 上次写入时生效的方案组合(名字串);组合变了就重写调色
     local palette_sig = {}
@@ -2198,7 +2201,10 @@ function Main.start(ctx)
             for _, target in ipairs(targets) do
                 for _, slot in ipairs(Utils.slots(target.source)) do
                     local mesh = Utils.get_mesh(target.source, slot)
-                    if mesh then seen[mesh:get_address()] = Utils.get_mesh_resource_path(mesh) or "" end
+                    if mesh then
+                        seen[mesh:get_address()] = Utils.get_mesh_resource_path(mesh) or ""
+                        if Main.fur_shell then pcall(Main.fur_shell.follow, mesh) end
+                    end
                 end
             end
             local ok_v, err_v = pcall(Utils.Viscon.refresh, seen)
@@ -2219,6 +2225,10 @@ function Main.start(ctx)
             end
         end
         if Main.textures then Main.textures.finish(targets, last_mesh_identity) end
+        if Main.fur_shell then
+            local ok_f, err_f = pcall(Main.fur_shell.update)
+            if not ok_f then note_error("fur_shell", err_f) end
+        end
         if profile.name == "RE4" and Main.nf and not preview_active then
             Dissolve.preview.sync_lights(targets, global_config, Main.effects, Registry)
         end
@@ -4105,6 +4115,7 @@ function Main.start(ctx)
             forget_palette = function(mesh)
                 local key = tostring(mesh)
                 for _, state in pairs(palette_state) do state[key] = nil end
+                if Main.fur_shell then Main.fur_shell.forget(mesh) end
                 mdf2_cache = {}
                 Main.forget_material_caches()
             end,
