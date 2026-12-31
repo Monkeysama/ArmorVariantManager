@@ -118,6 +118,11 @@ function ImGuiV3.draw(d)
             local names = {}
             for _, e in ipairs(view.better) do names[#names + 1] = d.preset_label(e) end
             colored(string.format(T("v3_better"), table.concat(names, ", ")), GREEN)
+            for _, e in ipairs(view.better) do
+                local label = #names == 1 and T("v3_replace") or string.format(T("v3_replace_with"), d.preset_label(e))
+                if imgui.button(label .. "###v3_replace_" .. e.id) then d.apply_preset(d.kind_id, e.id) end
+                imgui.same_line()
+            end
             if imgui.button(T("v3_dismiss") .. "###v3_dismiss") then d.dismiss_preset_hint(d.kind_id, d.source) end
         elseif view.blanked then
             colored(T("v3_auto_blanked"), GREEN)

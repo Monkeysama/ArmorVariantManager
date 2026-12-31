@@ -123,7 +123,7 @@ end
 
 function Page.draw(ctx, x, y, w)
     local snap, t, st = ctx.snap, ctx.t, ctx.state
-    local cy = y
+    local cy = y + U.better_notice(ctx, x, y, w)
 
     -- 游戏状态(只读):HP + 当前成立的条件
     local clicked, hh = W.header(t("gameState"), x, cy, w, st.status_open, hp_summary(snap, t))

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import Re4Scale from './Re4Scale.vue';
 import Re4Num from './Re4Num.vue';
+import Re4PresetNotice from './Re4PresetNotice.vue';
 import { computed, reactive, shallowRef } from 'vue';
 import { ElSwitch } from '@reff/ui';
 import type { Re4Translate } from './i18n';
@@ -122,6 +123,7 @@ const cycleKey = (layer: string) => cycleOf(props.snapshot, layerTarget(layer))?
 
 <template>
   <div class="re4-main">
+    <Re4PresetNotice :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
     <section class="re4-panel re4-panel-body">
       <div class="re4-qrow" :class="{ locked: base.locked }">
         <span class="re4-qname">{{ base.label }}<span v-if="cycleKey('base') !== undefined" class="re4-qkey" :title="t('hotkeyCycleHint')">Alt+{{ cycleKey('base') }} {{ t('hotkeyCycle') }}</span></span>

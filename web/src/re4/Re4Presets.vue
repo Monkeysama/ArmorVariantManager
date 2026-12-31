@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, shallowRef } from 'vue';
 import { ElButton, ElInput } from '@reff/ui';
+import Re4PresetNotice from './Re4PresetNotice.vue';
 import type { Re4Translate } from './i18n';
 import type { Re4Fit, Re4Perform, Re4PresetEntry, Re4Snapshot } from './types';
 
@@ -62,10 +63,7 @@ const time = (s: number) => s > 0 ? new Date(s * 1000).toLocaleString() : '';
       <span>{{ t('autoHint', p.auto) }}</span>
       <ElButton size="small" :disabled="busy" @click="perform({ kind: 'preset-dismiss', ...c() })">{{ t('gotIt') }}</ElButton>
     </div>
-    <div v-else-if="showBetter" class="re4-banner info" role="status">
-      <span>{{ t('betterHint', p.better.length, p.better.map(b => '「' + b.name + '」').join('')) }}</span>
-      <ElButton size="small" :disabled="busy" @click="perform({ kind: 'preset-dismiss', ...c() })">{{ t('notNow') }}</ElButton>
-    </div>
+    <Re4PresetNotice v-else-if="showBetter" :snapshot="snapshot" :busy="busy" :perform="perform" :t="t" />
     <div v-else-if="p.blanked" class="re4-banner info" role="status">
       <span>{{ t('blankedHint') }}</span>
       <ElButton size="small" :disabled="busy" @click="perform({ kind: 'preset-dismiss', ...c() })">{{ t('gotIt') }}</ElButton>

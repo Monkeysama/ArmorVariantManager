@@ -391,6 +391,17 @@ do      -- 溶解页的下拉框:选项与别处重叠,点遍时不一定轮到,
     assert_clean("other effects")
 end
 
+do      -- 预设的确认删除:按位置点遍时可能和点过的位置重合,直接确认
+    local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
+    local confirm = W.confirm
+    W.confirm = function(...) local _, h = confirm(...); return "yes", h end
+    p._ctx.goto_page("presets")
+    p._ui.page_state.presets.deleting, p._ui.page_state.presets.cat_closed = "p1", {}
+    frame(p)
+    W.confirm = confirm
+    assert_clean("delete preset")
+end
+
 -- 操作覆盖:点遍以后,主要的编辑操作都应该发出去过
 local seen = {}
 for _, a in ipairs(ctrl.actions) do seen[a.kind] = true end
@@ -894,3 +905,38 @@ do
     D.text_mid, D.text, W.tbutton, W.move_buttons = real_mid, real_text, real_t, real_move
 end
 print("PASS: RE4 panel state group page folds child groups under their parent")
+
+-- 有完全适用的预设时的提醒:快速切换页和预设页都有「替换」和「不用了」
+do
+    local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
+    local t = require("ArmorVariantManager_Core.Games.RE4.Panel.Text").translator("zh")
+    local real, press, seen = W.button, nil, nil
+    W.button = function(label, ...) seen[label] = true; local _, w = real(label, ...); return label == press, w end
+    for _, page in ipairs({ "PageQuick", "PagePresets" }) do
+        local Page = require("ArmorVariantManager_Core.Games.RE4.Panel." .. page)
+        local sent = {}
+        local ctx = { t = t, state = {}, snap = fixture("leon", 3), goto_page = function() end,
+            act = function(a) sent[#sent + 1] = a; return true end }
+        local p = ctx.snap.presets
+        p.current, p.dismissed, p.auto, p.blanked = "partial", false, nil, nil
+        p.better = { { id = "p2", name = "模组" } }
+        local function paint(label)
+            I.tick = I.tick + 1; I.mx, I.my, I.clicked, I.down, I.active = -1, -1, false, false, nil
+            seen, press = {}, label
+            Page.draw(ctx, 10, 10, 900)
+        end
+        paint("替换")
+        assert(#sent == 1 and sent[1].kind == "preset-apply" and sent[1].id == "p2", page .. ": replace loads the preset")
+        paint("不用了")
+        assert(#sent == 2 and sent[2].kind == "preset-dismiss", page)
+        p.better[2] = { id = "p3", name = "夜行" }
+        paint("替换为「夜行」")
+        assert(#sent == 3 and sent[3].id == "p3" and seen["替换为「模组」"] and not seen["替换"], page .. ": one button per preset")
+        p.dismissed = true; paint()
+        assert(not seen["不用了"], page .. ": hidden after dismissing")
+        p.dismissed, p.current = false, "full"; paint()
+        assert(not seen["不用了"], page .. ": hidden when the config fits")
+    end
+    W.button = real
+end
+print("PASS: RE4 panel offers to replace the config on the quick switch and preset pages")

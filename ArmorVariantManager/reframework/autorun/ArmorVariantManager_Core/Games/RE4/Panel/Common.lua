@@ -159,4 +159,33 @@ function M.contains(list, value)
     return false
 end
 
+-- 有完全适用的预设时的提醒,快速切换页和预设页共用。返回占用的高度,没有提醒时是 0。
+-- 直接替换不再二次确认:加载前当前配置会存入自动保存
+function M.better_notice(ctx, x, y, w)
+    local T, D, W = require("ArmorVariantManager_Core.Games.RE4.Panel.Theme"), require("ArmorVariantManager_Core.Games.RE4.Panel.Draw"), require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
+    local p, t = ctx.snap.presets, ctx.t
+    if not p or p.auto or p.dismissed or p.current == "full" or #p.better == 0 then return 0 end
+    local names = {}
+    for _, b in ipairs(p.better) do names[#names + 1] = "「" .. b.name .. "」" end
+    local lines = D.wrap(W.small(), t("betterHint", #p.better, table.concat(names)), w - 24)
+    local function buttons(F, draw)
+        for _, b in ipairs(p.better) do
+            local label = #p.better == 1 and t("replace") or t("replaceWith", b.name)
+            if not draw then F:place(W.button_w(label, { font = W.small() }), 26)
+            elseif F:button(label, { kind = "primary", tip = t("replaceHint") }) then ctx.act({ kind = "preset-apply", id = b.id }) end
+        end
+        if not draw then F:place(W.button_w(t("notNow"), { font = W.small() }), 26)
+        elseif F:button(t("notNow")) then ctx.act({ kind = "preset-dismiss" }) end
+    end
+    -- 先排一遍量出高度,底框要画在按钮下面
+    local by = y + 9 + #lines * 18 + 6
+    local measure = W.flow(x + 12, by, w - 24, 8, 26)
+    buttons(measure, false)
+    local h = by - y + measure:height() + 10
+    W.panel_box(x, y, w, h, T.c.signal)
+    for i, l in ipairs(lines) do D.text(l, x + 12, y + 9 + (i - 1) * 18, T.c.text, W.small()) end
+    buttons(W.flow(x + 12, by, w - 24, 8, 26), true)
+    return h + 10
+end
+
 return M

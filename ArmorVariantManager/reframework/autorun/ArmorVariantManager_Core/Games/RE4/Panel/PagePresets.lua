@@ -3,6 +3,7 @@
 local T = require("ArmorVariantManager_Core.Games.RE4.Panel.Theme")
 local D = require("ArmorVariantManager_Core.Games.RE4.Panel.Draw")
 local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
+local U = require("ArmorVariantManager_Core.Games.RE4.Panel.Common")
 
 local C = T.c
 local Page = {}
@@ -21,17 +22,16 @@ function Page.draw(ctx, x, y, w)
     st.drafts = st.drafts or {}
     local cy = y
 
-    -- 自动加载的说明 / 更合适的预设提醒
-    local better = p.current ~= "full" and #p.better > 0 and not p.dismissed
-    if p.auto or better or p.blanked then
-        local names = {}
-        for _, b in ipairs(p.better) do names[#names + 1] = "「" .. b.name .. "」" end
-        local text = p.auto and t("autoHint", p.auto) or better and t("betterHint", #p.better, table.concat(names)) or t("blankedHint")
+    -- 更合适的预设提醒 / 自动加载或换成空白配置的说明
+    local nh = U.better_notice(ctx, x, cy, w)
+    cy = cy + nh
+    if nh == 0 and (p.auto or p.blanked) then
+        local text = p.auto and t("autoHint", p.auto) or t("blankedHint")
         local lines = D.wrap(W.small(), text, w - 130)
         local bh = math.max(40, #lines * 18 + 16)
         W.panel_box(x, cy, w, bh, C.signal)
         for i, l in ipairs(lines) do D.text(l, x + 12, cy + 9 + (i - 1) * 18, C.text, W.small()) end
-        if W.button(t((p.auto or not better) and "gotIt" or "notNow"), x + w - 100, cy + (bh - 26) / 2, 88, 26, { font = W.small() }) then
+        if W.button(t("gotIt"), x + w - 100, cy + (bh - 26) / 2, 88, 26, { font = W.small() }) then
             ctx.act({ kind = "preset-dismiss" })
         end
         cy = cy + bh + 10
