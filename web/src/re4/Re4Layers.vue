@@ -6,7 +6,7 @@ import { computed, reactive, ref, shallowRef } from 'vue';
 import { ElButton, ElInput, ElOption, ElSelect, ElSwitch } from '@reff/ui';
 import type { Re4Translate } from './i18n';
 import type { Re4Perform, Re4SksRefs, Re4Snapshot, Re4Values } from './types';
-import { baseLabel, keyOf, labelOf, shortSlot, splitKey, stateLabel, usersOf } from './util';
+import { baseLabel, dissolveLabel, keyOf, labelOf, schemeLabel, shortSlot, splitKey, stateLabel, usersOf } from './util';
 import { usePointerReorder } from './reorder';
 
 // 整套造型 / 状态组的编辑页（两个页签共用）。可折叠的栏默认收起。
@@ -337,9 +337,9 @@ function nameTitle(card: Card, key: string) {
                 <span v-if="opt.height !== undefined" class="re4-tag" :title="t('heightHint')">{{ t('heightTag', cmText(opt.height)) }}</span>
                 <span v-if="itemKey(card, opt.name) !== undefined" class="re4-tag" :title="t('hotkeyHint')">Alt+{{ itemKey(card, opt.name) }}</span>
                 <span v-if="opt.palette" class="re4-tag" :class="{ 're4-res broken': schemeMissing(opt.palette) }"
-                  :title="schemeMissing(opt.palette) ? t('paletteRefBroken') : t('paletteRef')">🎨 {{ opt.palette }}</span>
+                  :title="schemeMissing(opt.palette) ? t('paletteRefBroken') : t('paletteRef')">🎨 {{ schemeLabel(snapshot, opt.palette) }}</span>
                 <span v-if="opt.dissolve" class="re4-tag" :class="{ 're4-res broken': dissolveMissing(opt.dissolve) }"
-                  :title="dissolveMissing(opt.dissolve) ? t('dissolveRefBroken') : t('dissolveRef')">✦ {{ opt.dissolve }}</span>
+                  :title="dissolveMissing(opt.dissolve) ? t('dissolveRefBroken') : t('dissolveRef')">✦ {{ dissolveLabel(snapshot, opt.dissolve) }}</span>
                 <span v-if="opt.sks && Object.keys(opt.sks).length" class="re4-tag" :title="t('sksHint')">{{ t('sksTag', sksText(opt.sks)) }}</span>
               </span>
               <span class="re4-oact">
@@ -376,7 +376,7 @@ function nameTitle(card: Card, key: string) {
                   <ElSelect :model-value="opt.palette ?? ''" :empty-values="[null, undefined]" size="small" style="width:11em" :disabled="busy" :aria-label="t('paletteRef')"
                     @change="v => setPalette(card, opt.name, String(v))">
                     <ElOption value="" :label="t('paletteRefNone')" />
-                    <ElOption v-for="n in schemeNames" :key="n" :value="n" :label="n" />
+                    <ElOption v-for="n in schemeNames" :key="n" :value="n" :label="schemeLabel(snapshot, n)" />
                     <ElOption v-if="schemeMissing(opt.palette)" :value="opt.palette!" :label="t('paletteRefBroken') + '：' + opt.palette" disabled />
                   </ElSelect></label>
                 <!-- 溶解预设:切到这个预设 / 选项时的溶解用它(在溶解页新建和编辑预设) -->
@@ -384,7 +384,7 @@ function nameTitle(card: Card, key: string) {
                   <ElSelect :model-value="opt.dissolve ?? ''" :empty-values="[null, undefined]" size="small" style="width:11em" :disabled="busy" :aria-label="t('dissolveRef')"
                     @change="v => setDissolve(card, opt.name, String(v))">
                     <ElOption value="" :label="t('dissolveRefNone')" />
-                    <ElOption v-for="n in dissolveNames" :key="n" :value="n" :label="n" />
+                    <ElOption v-for="n in dissolveNames" :key="n" :value="n" :label="dissolveLabel(snapshot, n)" />
                     <ElOption v-if="dissolveMissing(opt.dissolve)" :value="opt.dissolve!" :label="t('dissolveRefBroken') + '：' + opt.dissolve" disabled />
                   </ElSelect></label>
                 </span>

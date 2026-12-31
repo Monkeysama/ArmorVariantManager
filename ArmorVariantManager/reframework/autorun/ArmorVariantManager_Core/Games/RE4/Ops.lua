@@ -434,11 +434,17 @@ function Ops.set_armor_mirror(config, on)
 end
 
 -- 材质备注:角色级,不属于任何预设。空字符串 = 删除备注。只影响显示,不需要重写。
-function Ops.set_note(config, slot, material, text)
+-- 改的是界面上看到的那条(同改名):界面是英文、这个材质有英文备注时只改英文备注
+function Ops.set_note(config, slot, material, text, lang)
     if type(slot) ~= "string" or type(material) ~= "string" then return false end
     config.material_notes = config.material_notes or {}
     config.material_notes[slot] = config.material_notes[slot] or {}
     text = type(text) == "string" and text or ""
+    local en = type(config.material_notes_en) == "table" and config.material_notes_en[slot]
+    if lang == "en" and type(en) == "table" and en[material] then
+        en[material] = (text ~= "") and text or nil
+        return true, false
+    end
     config.material_notes[slot][material] = (text ~= "") and text or nil
     return true, false
 end

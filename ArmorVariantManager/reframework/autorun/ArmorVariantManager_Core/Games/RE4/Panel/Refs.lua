@@ -35,7 +35,8 @@ local function describe(snap, h, t)
     local item = item_of(h) or ""
     if item == "" then item = h.kind == "palette" and t("paletteAlways") or t("none")
     elseif h.kind == "base" then item = U.base_label(snap, item)
-    elseif h.kind == "group" then item = U.option_label(snap, h.group, item) end
+    elseif h.kind == "group" then item = U.option_label(snap, h.group, item)
+    else item = U.scheme_label(snap, item) end
     return where .. " · " .. item
 end
 local function digit_label(snap, d, self, t)
@@ -81,7 +82,7 @@ function R.hotkey(ctx, F, id, target, label)
 end
 
 -- ---------------------------------------------------------------- 引用下拉
--- names:可选的名字;current:当前引用(nil / "" = 不引用);none_label:「—」之类;broken_label:引用的名字不存在时
+-- names:可选的名字(names.labels = { [名字] = 显示名 },可省);current:当前引用(nil / "" = 不引用);none_label:「—」之类;broken_label:引用的名字不存在时
 -- 的说明。on_pick(name)("" = 取消引用)。返回 nothing
 function R.ref_select(ctx, F, id, label, names, current, none_label, broken_label, on_pick, opt)
     opt = opt or {}
@@ -89,7 +90,7 @@ function R.ref_select(ctx, F, id, label, names, current, none_label, broken_labe
     F:text(label, disabled and C.faint or C.muted)
     local labels, values, index = { none_label }, { "" }, 1
     for _, n in ipairs(names) do
-        labels[#labels + 1] = n; values[#values + 1] = n
+        labels[#labels + 1] = names.labels and names.labels[n] or n; values[#values + 1] = n
         if n == current then index = #labels end
     end
     if current and current ~= "" and index == 1 then
@@ -104,16 +105,15 @@ function R.ref_select(ctx, F, id, label, names, current, none_label, broken_labe
     if changed and picked ~= index and values[picked] ~= nil then on_pick(values[picked]) end
 end
 
-function R.scheme_names(snap)
-    local out = {}
-    for _, s in ipairs((snap.palettes and snap.palettes.list) or {}) do out[#out + 1] = s.name end
+local function names_of(list)
+    local out = { labels = {} }
+    for _, s in ipairs(list or {}) do out[#out + 1] = s.name; out.labels[s.name] = U.label(s) end
     return out
 end
+function R.scheme_names(snap) return names_of(snap.palettes and snap.palettes.list) end
 function R.dissolve_names(snap)
-    local out = {}
     local p = snap.settings and snap.settings.dissolvePresets
-    for _, s in ipairs((p and p.list) or {}) do out[#out + 1] = s.name end
-    return out
+    return names_of(p and p.list)
 end
 
 -- ---------------------------------------------------------------- SKS 键组折叠栏(同网页 Re4Layers 的「形态键（SKS）」)

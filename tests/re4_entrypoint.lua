@@ -1290,6 +1290,33 @@ do
     assert(not files[GLOBAL_PATH].dissolve_presets.items.Mine)
 end
 
+-- 调色方案、溶解预设、材质备注的英文名:快照带显示名;英文界面改名只改英文名,引用不动
+do
+    local own = {version = 3, base = {presets = {A = {body = {materials = {Skin = true}}}}, active = "A", dissolves = {A = "晶"}, palettes = {A = "夜"}},
+        palettes = {["夜"] = {}}, palette_names_en = {["夜"] = "Night"}, material_notes = {body = {Skin = "皮肤"}}, material_notes_en = {body = {Skin = "Skin tone"}},
+        dissolve_presets = {order = {"晶"}, items = {["晶"] = {shape = "hex", name_en = "Shards"}}}}
+    files, meshes, handlers, tick = run({player = true, config = own, reff = true, dissolve = "fx", global = {language = "en"}})
+    tick()
+    local a, snap = handlers["monkeysama.avm.action"], handlers["monkeysama.avm.snapshot"]
+    local function find(list, name) for _, x in ipairs(list) do if x.name == name then return x end end end
+    local function note(s) return find(s.slots[1].materials, "Skin").note end
+    local s = snap()
+    assert(find(s.palettes.list, "夜").label == "Night" and find(s.settings.dissolvePresets.list, "晶").label == "Shards" and note(s) == "Skin tone")
+    s = a({kind = "dissolve-preset-rename", preset = "晶", name = "Crystal"})
+    assert(find(s.settings.dissolvePresets.list, "晶").label == "Crystal" and files[CONFIG_PATH].base.dissolves.A == "晶")
+    s = a({kind = "palette-scheme-rename", character = "Leon", scheme = "夜", name = "Dusk"})
+    assert(find(s.palettes.list, "夜").label == "Dusk" and files[CONFIG_PATH].base.palettes.A == "夜")
+    s = a({kind = "note", character = "Leon", slot = "body", material = "Skin", text = "Skin"})
+    assert(note(s) == "Skin" and files[CONFIG_PATH].material_notes.body.Skin == "皮肤")
+    s = a({kind = "setting", id = "language", value = "zh"})
+    assert(find(s.palettes.list, "夜").label == nil and find(s.settings.dissolvePresets.list, "晶").label == nil and note(s) == "皮肤")
+    a({kind = "dissolve-preset-rename", preset = "晶", name = "晶体"})
+    assert(files[CONFIG_PATH].base.dissolves.A == "晶体" and files[GLOBAL_PATH].dissolve_presets.items["晶体"].name_en == "Crystal")
+    s = a({kind = "preset-blank", character = "Leon", capture = false})
+    assert(files[CONFIG_PATH].material_notes_en.body.Skin == "Skin", "a blank config keeps both notes")
+end
+print("PASS: RE4 palette schemes, dissolve presets and material notes have English display names")
+
 -- 条件切换时材质已经被别处打开:上次要求隐藏的,出现仍要从完全溶解开始
 do
     local function option(on) return {body = {materials = {Jacket = on}}} end

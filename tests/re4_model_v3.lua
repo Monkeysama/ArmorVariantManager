@@ -435,6 +435,26 @@ do
     assert(M3.option_label_of(cfg, "头发", "长", "en") == "Long" and M3.option_label_of(cfg, "没这组", "长", "en") == "长")
     assert(M3.state_label(cfg.conditions.states[1], "en") == "Hurt" and M3.state_label(cfg.conditions.states[2], "en") == "无英文")
     -- 英文名表全空时不留字段
+    -- 调色方案和材质备注
+    local pal = M3.normalize({version = 3, palettes = {["夜间"] = {}, ["白天"] = {}}, palette_order = {"夜间", "白天"}, palette_active = "夜间",
+        palette_names_en = {["夜间"] = "Night", ["没有"] = "x"},
+        material_notes = {body = {Coat = "外套", Tie = "领带"}}, material_notes_en = {body = {Coat = "Coat", Tie = ""}, head = {Lens = "Lens"}, hair = {}}})
+    assert(pal.palette_names_en["夜间"] == "Night" and pal.palette_names_en["没有"] == nil)
+    assert(M3.palette_label(pal, "夜间", "en") == "Night" and M3.palette_label(pal, "夜间", "zh") == "夜间" and M3.palette_label(pal, "白天", "en") == "白天")
+    assert(OpsV3.rename_palette(pal, "夜间", "Dusk", "en") and pal.palettes["夜间"] and pal.palette_names_en["夜间"] == "Dusk" and pal.palette_active == "夜间")
+    assert(OpsV3.rename_palette(pal, "夜间", "晚上", "zh") and pal.palette_names_en["晚上"] == "Dusk" and pal.palette_names_en["夜间"] == nil and pal.palette_active == "晚上")
+    assert(OpsV3.rename_palette(pal, "白天", "Day", "en") and pal.palettes.Day, "no English name: the name itself changes")
+    assert(OpsV3.delete_palette(pal, "晚上") and pal.palette_names_en["晚上"] == nil)
+    assert(pal.material_notes_en.body.Tie == nil and pal.material_notes_en.hair == nil)
+    assert(M3.note_of(pal, "body", "Coat", "en") == "Coat" and M3.note_of(pal, "body", "Coat", "zh") == "外套")
+    assert(M3.note_of(pal, "body", "Tie", "en") == "领带" and M3.note_of(pal, "head", "Lens", "zh") == nil and M3.note_of(pal, "armor", "x", "en") == nil)
+    assert(Ops.set_note(pal, "body", "Coat", "Jacket", "en") and pal.material_notes_en.body.Coat == "Jacket" and pal.material_notes.body.Coat == "外套")
+    assert(Ops.set_note(pal, "body", "Coat", "大衣", "zh") and pal.material_notes.body.Coat == "大衣" and pal.material_notes_en.body.Coat == "Jacket")
+    assert(Ops.set_note(pal, "body", "Coat", "", "en") and M3.note_of(pal, "body", "Coat", "en") == "大衣")
+    assert(Ops.set_note(pal, "body", "Tie", "Tie", "en") and pal.material_notes.body.Tie == "Tie")
+    local plain = M3.normalize({version = 3, palettes = {A = {}}, palette_names_en = {}, material_notes_en = {body = {}}})
+    assert(plain.palette_names_en == nil and plain.material_notes_en == nil)
+
     local bare = M3.normalize({version = 3, base = {presets = {A = {}}, order = {"A"}, names_en = {}}})
     assert(bare.base.names_en == nil)
 

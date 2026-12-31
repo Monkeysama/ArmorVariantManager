@@ -320,7 +320,7 @@ function Page.draw(ctx, x, y, w)
         local items = { { t("paletteAlways"), "" } }
         for _, s in ipairs((type(pl.list) == "table" and pl.list) or {}) do
             local eff = selected ~= s.name and referenced[s.name] or nil
-            items[#items + 1] = { s.name, s.name, eff = eff, tip = eff and t("paletteSchemeRefOn") or nil }
+            items[#items + 1] = { U.label(s), s.name, eff = eff, tip = eff and t("paletteSchemeRefOn") or nil }
         end
         local picked, sh = W.segments(x + name_w, cy + 4, w - name_w, items, selected, { disabled = nf_off })
         if picked ~= nil and picked ~= selected then ctx.act({ kind = "palette-scheme-select", scheme = picked }) end

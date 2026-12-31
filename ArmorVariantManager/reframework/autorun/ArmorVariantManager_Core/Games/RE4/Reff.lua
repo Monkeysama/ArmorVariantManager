@@ -295,7 +295,6 @@ function Reff.new(deps)
         for _, k in ipairs(palette_sel) do sel[k] = true end
         local first_key = palette_sel[1]
         local common_mmtr, all_shapes = nil, profile.name == "RE4"
-        local notes = config.material_notes or {}
         out.replacing = MdfReplace.busy()
         -- 护甲同步身体外观时护甲的调色照抄身体(按材质名),护甲的材质不列出来
         for _, slot in ipairs(deps.visible_slots(source, config.armor_mirrors_body == true)) do
@@ -324,7 +323,7 @@ function Reff.new(deps)
                         -- 通用兜底、能否替换 mdf 只有右栏用,只给选中的材质带
                         local chosen = sel[key] == true
                         out.materials[#out.materials + 1] = { key = key, slot = slot, material = c.name,
-                            note = (notes[slot] or {})[c.name], main = c.main and c.main.id or nil, addons = c.addons,
+                            note = M3.note_of(config, slot, c.name, language()), main = c.main and c.main.id or nil, addons = c.addons,
                             missing = chosen and c.missing or nil, generic = chosen and c.generic or nil, overridden = n,
                             ineffective = chosen and (key == first_key and c.ineffective or comps_only(c.ineffective)) or nil,
                             replace = chosen and replace or nil }
@@ -411,7 +410,6 @@ function Reff.new(deps)
 
         -- 当前模型各槛位的材质(编辑、作用域、最终材质都按这个列)
         snapshot.slots, snapshot.look = {}, {}
-        local notes = config.material_notes or {}
         local scope = Effects.scope(deps.global_config, "dissolve", cur.group.gid)
         local shapes = { total = 0, supported = 0, forward = 0, fx = 0 }
         if profile.name == "RE4" and not palette_open and snapshot.settings.effects then snapshot.settings.effects.shapes = shapes end
@@ -434,7 +432,7 @@ function Reff.new(deps)
                         if shape == "forward" then shapes.forward = shapes.forward + 1 end
                     end
                     row.materials[#row.materials + 1] = { name = m, part = not kind and Motion.part(m) or nil,
-                        shapeTest = shape, note = (notes[slot] or {})[m], kind = kind }
+                        shapeTest = shape, note = M3.note_of(config, slot, m, language()), kind = kind }
                     local data = resolved[slot]
                     snapshot.look[#snapshot.look + 1] = { slot = slot, material = m, kind = kind,
                         on = not (data and data.materials[m] == false) }
@@ -522,7 +520,7 @@ function Reff.new(deps)
         for _, n in ipairs(config.palette_order or {}) do
             local mats = 0
             for _, ms in pairs(schemes[n] or {}) do for _ in pairs(ms) do mats = mats + 1 end end
-            snapshot.palettes.list[#snapshot.palettes.list + 1] = { name = n, used = used[n] or 0, materials = mats }
+            snapshot.palettes.list[#snapshot.palettes.list + 1] = { name = n, label = label_if(n, M3.palette_label(config, n, language())), used = used[n] or 0, materials = mats }
         end
 
         -- 快捷键(Alt + 数字):全部绑定,按数字排;网页据此在各处显示 / 判断互斥
@@ -611,7 +609,7 @@ function Reff.new(deps)
                 uiDissolveTime = tonumber(g.ui_dissolve_time) or 1.0,
                 -- 「溶解」页的溶解预设库(全局,见 DissolveStyles):{ default, list = { name, shape, edge }, shapes }
                 dissolvePresets = profile.name ~= "Onimusha" and DissolveStyles.presets_view(type(g.dissolve_presets) == "table" and g.dissolve_presets
-                    or DissolveStyles.clean_presets({}, nil)) or nil,
+                    or DissolveStyles.clean_presets({}, nil), language()) or nil,
                 previewDistance = tonumber(g.portrait_distance) or 3.0, previewHeight = tonumber(g.portrait_height) or 0.0 },
             -- 别的 mod 注册的溶解效果提供者(EffectProviders.lua);没有就是空表,杂项页不显示这一行
             effectProviders = Dissolve.get_effect_providers(),
@@ -671,7 +669,7 @@ function Reff.new(deps)
         ["group-multi"] = function(p, cfg) return OpsV3.set_group_multi(cfg, str(p.group), p.on == true) end,
         auto = function(p, cfg) return OpsV3.set_auto(cfg, p.enabled == true) end,
         ["armor-mirror"] = function(p, cfg) return Ops.set_armor_mirror(cfg, p.enabled == true) end,
-        note = function(p, cfg) return Ops.set_note(cfg, p.slot, p.material, p.text) end,
+        note = function(p, cfg) return Ops.set_note(cfg, p.slot, p.material, p.text, language()) end,
         -- 定位只是临时预览,不改配置
         locate = function(p, _, cur)
             if type(p.slot) ~= "string" or type(p.material) ~= "string" then return false end
@@ -811,7 +809,7 @@ function Reff.new(deps)
         ["palette-scheme-new"] = function(p, cfg) return OpsV3.new_palette(cfg, str(p.name), str(p.from)) end,
         -- 选中:选中的方案一直生效,调色页也编辑它;scheme = "" 只用常驻调色
         ["palette-scheme-select"] = function(p, cfg) return OpsV3.set_palette_active(cfg, str(p.scheme) or "") end,
-        ["palette-scheme-rename"] = function(p, cfg) return OpsV3.rename_palette(cfg, str(p.scheme), str(p.name)) end,
+        ["palette-scheme-rename"] = function(p, cfg) return OpsV3.rename_palette(cfg, str(p.scheme), str(p.name), language()) end,
         ["palette-scheme-delete"] = function(p, cfg, cur)
             if not palette_table(cfg, str(p.scheme)) or str(p.scheme) == "" then return false end
             deps.snapshot_before_destructive(cur.kind_id)
@@ -1090,12 +1088,15 @@ function Reff.new(deps)
             return controller.snapshot()
         end
         -- 溶解预设库(全局,不需要当前角色)
+        local renamed    -- 改的是名字本身(不是英文显示名),引用要跟着改
         local dissolve_ops = {
             ["dissolve-preset-new"] = function(lib) return DissolveStyles.preset_new(lib, p.name, type(p.from) == "string" and p.from or nil,
                 type(p.kit) == "string" and p.kit or nil) end,
             ["dissolve-preset-rename"] = function(lib)
-                if not DissolveStyles.preset_rename(lib, p.preset, p.name) then return false end
-                if deps.rename_dissolve then deps.rename_dissolve(p.preset, p.name) end
+                local ok, key = DissolveStyles.preset_rename(lib, p.preset, p.name, language())
+                if not ok then return false end
+                renamed = key
+                if key and deps.rename_dissolve then deps.rename_dissolve(p.preset, p.name) end
                 return true
             end,
             ["dissolve-preset-delete"] = function(lib) return DissolveStyles.preset_delete(lib, p.preset) end,
@@ -1127,12 +1128,12 @@ function Reff.new(deps)
             end
             dissolve_unsaved = nil
             if profile.name == "RE4" then
-                Effects.update_lights(g, p.preset, p.kind == "dissolve-preset-rename" and p.name or nil)
+                Effects.update_lights(g, p.preset, renamed and p.name or nil)
                 if Dissolve.preview and p.preset then Dissolve.preview.stop_lights(p.preset) end
             end
             deps.save_global_settings()
             if Dissolve.preview then
-                if p.kind == "dissolve-preset-delete" or p.kind == "dissolve-preset-rename" then Dissolve.preview.stop()
+                if p.kind == "dissolve-preset-delete" or renamed then Dissolve.preview.stop()
                 else Dissolve.preview.refresh() end
             end
             return controller.snapshot()

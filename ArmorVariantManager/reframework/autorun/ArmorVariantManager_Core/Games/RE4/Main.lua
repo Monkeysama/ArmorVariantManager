@@ -1359,7 +1359,7 @@ function Main.start(ctx)
     -- 清空造型内容、保留设定的配置,见 new_blank_config
     function Main.blank_of(cfg)
         local new = ModelV3.new_config()
-        new.material_notes = deep_copy(cfg.material_notes)
+        new.material_notes, new.material_notes_en = deep_copy(cfg.material_notes), deep_copy(cfg.material_notes_en)
         new.armor_mirrors_body = cfg.armor_mirrors_body
         new.height_override = deep_copy(cfg.height_override)
         return new
@@ -2556,9 +2556,8 @@ function Main.start(ctx)
     -- 备注是**角色级**的(存在 config.material_notes 里),不属于任何预设 —— 认清一次,处处受益。
     -- 没备注就 fallback 到原始材质名。
     local function display_mat_name(config, slot, mat_name)
-        local notes = config.material_notes and config.material_notes[slot]
-        local note = notes and notes[mat_name]
-        if note and note ~= "" then return note .. " (" .. mat_name .. ")" end
+        local note = ModelV3.note_of(config, slot, mat_name, global_config.language)
+        if note then return note .. " (" .. mat_name .. ")" end
         return mat_name
     end
 
@@ -3739,10 +3738,10 @@ function Main.start(ctx)
                             start_preview(target.id, slot, mat_name)
                         end
                         imgui.same_line()
-                        local cur = config.material_notes[slot][mat_name] or ""
+                        local cur = ModelV3.note_of(config, slot, mat_name, global_config.language) or ""
                         ui_w()
                         local ch, nv = imgui.input_text(mat_name .. "###noteinput_" .. slot .. mat_index, cur)
-                        if ch then commit(kind_id, Ops.set_note(config, slot, mat_name, nv)) end
+                        if ch then commit(kind_id, Ops.set_note(config, slot, mat_name, nv, global_config.language)) end
                     end
                     ui_tree_pop()
                 end
@@ -3932,9 +3931,10 @@ function Main.start(ctx)
                 else
                     commit(ctx.kind_id, OpsV3.set_palette_active(cfg, target))
                 end
-                -- 显示名(双语):调色方案没有英文名
+                -- 显示名(双语)
                 local label = b.kind == "base" and ModelV3.base_label(cfg, target, lang())
-                    or b.kind == "group" and ModelV3.option_label_of(cfg, b.group, target, lang()) or target
+                    or b.kind == "group" and ModelV3.option_label_of(cfg, b.group, target, lang())
+                    or ModelV3.palette_label(cfg, target, lang())
                 if on_label then label = label .. (zh() and "：" or ": ") .. on_label end
                 if target == "" then
                     label = b.kind == "palette" and (zh() and "初始" or "Original") or (zh() and "（无）" or "(none)")

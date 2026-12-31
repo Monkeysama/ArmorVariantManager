@@ -140,6 +140,9 @@ end
 --   整套造型 base.names_en = { [预设名] = 英文名 }
 --   状态组   groups[i].name_en = 英文名,选项 groups[i].names_en = { [选项名] = 英文名 }
 --   条件状态 states[i].name_en = 英文名
+--   调色方案 palette_names_en = { [方案名] = 英文名 }
+--   材质备注 material_notes_en = { [slot] = { [材质] = 英文备注 } }(备注不是名字,没有原备注也能单独有英文的)
+-- 溶解预设在全局库里,英文名是 items[名].name_en(见 DissolveStyles)
 -- 英文名只是显示用,可以重名,也不参与引用。
 local function en_of(v) return (type(v) == "string" and v ~= "") and v or nil end
 local function pick(name, en, lang) return (lang == "en" and en_of(en)) or name end
@@ -153,6 +156,17 @@ function M.option_label(g, name, lang)
     return pick(name, is_tbl(map) and map[name], lang)
 end
 function M.state_label(st, lang) return is_tbl(st) and pick(st.name, st.name_en, lang) or "" end
+function M.palette_label(cfg, name, lang)
+    local map = is_tbl(cfg) and cfg.palette_names_en
+    return pick(name, is_tbl(map) and map[name], lang)
+end
+local function note_in(map, slot, material)
+    local row = is_tbl(map) and map[slot]
+    return is_tbl(row) and en_of(row[material]) or nil
+end
+function M.note_of(cfg, slot, material, lang)
+    return lang == "en" and note_in(cfg.material_notes_en, slot, material) or note_in(cfg.material_notes, slot, material)
+end
 -- 按名字找的版本(引用处只有名字):找不到的组照样返回名字本身
 function M.group_label_of(cfg, name, lang)
     local g = M.find_group(cfg, name)
@@ -682,6 +696,13 @@ function M.normalize(cfg)
         cfg.height_override = nil
     end
     if not is_tbl(cfg.material_notes) then cfg.material_notes = {} end
+    local notes_en = {}
+    for slot, row in pairs(is_tbl(cfg.material_notes_en) and cfg.material_notes_en or {}) do
+        local out = {}
+        for m, v in pairs(is_tbl(row) and row or {}) do out[m] = en_of(v) end
+        if next(out) then notes_en[slot] = out end
+    end
+    cfg.material_notes_en = next(notes_en) and notes_en or nil
     if cfg.armor_mirrors_body ~= false then cfg.armor_mirrors_body = true end
     -- 调色方案:空方案也保留(刚建好还没调的)
     local schemes = {}
@@ -732,6 +753,7 @@ function M.normalize(cfg)
         cfg.palettes, cfg.palette_order = nil, nil
     end
     if type(cfg.palette_active) ~= "string" or not schemes[cfg.palette_active] then cfg.palette_active = nil end
+    cfg.palette_names_en = clean_names_en(cfg.palette_names_en, schemes)
     -- 快捷键要在整套造型、状态组、调色方案都清洗完之后
     M.clean_hotkey_table(cfg)
     if type(cfg.source_preset) ~= "string" then cfg.source_preset = nil end
@@ -760,7 +782,7 @@ function M.migrate_from_v2(v2, axis_priority, base_label)
     local out = {
         version = M.VERSION,
         base = { presets = b.presets, order = b.order, active = b.active },
-        material_notes = v2.material_notes,
+        material_notes = v2.material_notes, material_notes_en = v2.material_notes_en,
         armor_mirrors_body = v2.armor_mirrors_body,
     }
     local report = {}

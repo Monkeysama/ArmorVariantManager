@@ -287,7 +287,7 @@ export function installRe4Fixture() {
   let language: 'zh' | 'en' = 'zh';
   // 英文显示名(Lua 是 base.names_en / groups[i].name_en / names_en / states[i].name_en;夹具从简按名字查,
   // 只设一部分,没设的照样显示中文名)。英文界面且有英文名时快照才带 label
-  const EN: Record<string, string> = { '原版': 'Original', '面部': 'Face', '干净': 'Clean', '血迹重': 'Bloody', '濒死': 'Near death', '外套': 'Jacket', '破损': 'Torn' };
+  const EN: Record<string, string> = { '原版': 'Original', '面部': 'Face', '干净': 'Clean', '血迹重': 'Bloody', '濒死': 'Near death', '外套': 'Jacket', '破损': 'Torn', '晶片': 'Shards', '默认': 'Default', '蓝光六边形': 'Blue hexagon', '夹克': 'Jacket', '夜间': 'Night' };
   const lab = (name: string) => language === 'en' && EN[name] ? EN[name] : undefined;
   let reffLanguage = '';
   function snapshot(): Re4Snapshot {
@@ -318,7 +318,7 @@ export function installRe4Fixture() {
         dirty:!!hitSelected && JSON.stringify(hitPresets.get(hitSelected)) !== JSON.stringify({size,strength,recovery,fields:rows}) });
     }
     base.settings.dissolvePresets = { default: disDefault, recolor: disRecolor, recolorTint: disRecolorTint, surprise: disSurprise, surpriseBack: disRolls.length > 0, kits: Object.entries(KITS).map(([id, zh]) => ({ id, label: { 'zh-CN': zh, 'en-US': id } })),
-      list: disList.map(p => ({ name: p.name, fx: { ...(p.fx ?? newLook()) }, motion: { ...(p.motion ?? newMotion()) }, scan: { ...(p.scan ?? newScan()) }, shape: p.shape, edge: p.edge.map(e => ({ ...e, value: Array.isArray(e.value) ? [...e.value] : e.value })) })),
+      list: disList.map(p => ({ name: p.name, label: lab(p.name), fx: { ...(p.fx ?? newLook()) }, motion: { ...(p.motion ?? newMotion()) }, scan: { ...(p.scan ?? newScan()) }, shape: p.shape, edge: p.edge.map(e => ({ ...e, value: Array.isArray(e.value) ? [...e.value] : e.value })) })),
       shapes: SHAPES.map(id => ({ id, label: { 'zh-CN': SHAPE_LABELS[id], 'en-US': id } })) };
     notice = undefined;
     if (params.has('re4-empty')) return base;
@@ -368,7 +368,7 @@ export function installRe4Fixture() {
         depths: [0,1,2,3,4,5,6,5,6,5,6,2,7,7] },
       status: { hp: Number(live.hp_ratio), flags: defs.filter(d => d.kind === 'bool' && live[d.id] === true).map(d => d.label) },
       conditions: defs.map(d => ({ ...d, value: live[d.id] as number | boolean })), auto: config.auto, armorMirror: config.armorMirror,
-      slots: Object.entries(catalog).map(([id, mats]) => ({ id, label: labels[id], mirrored: false, materials: mats.map(name => ({ name, note: config.notes[`${id}/${name}`] })) })),
+      slots: Object.entries(catalog).map(([id, mats]) => ({ id, label: labels[id], mirrored: false, materials: mats.map(name => ({ name, note: lab(config.notes[`${id}/${name}`] ?? '') ?? config.notes[`${id}/${name}`] })) })),
       look: allKeys.map(k => { const [slot, material] = k.split('/'); return { slot, material, on: look[k] !== false }; }),
       base: { active: config.base.active, effective: effBase, fromState: r.claims.base?.i,
         presets: config.base.order.map(name => ({ name, label: lab(name), values: config.base.presets[name], match: { status: 'ok', skipped: [] }, height: heights['base|' + name], palette: palRefs['base|' + name], dissolve: disRefs['base|' + name] })) },
@@ -380,7 +380,7 @@ export function installRe4Fixture() {
       states, locating, ...(solo ? { solo: true } : {}), height, heightSource, heightOverride: { ...heightOverride },
       palette: paletteOpen ? paletteSnapshot() : undefined,
       hotkeys: Object.values(hotkeys).sort((x, y) => x.digit - y.digit).map(h => ({ ...h, skip: [...h.skip] })),
-      palettes: { list: schemeOrder.map(name => ({ name, used: used(name), materials: Object.keys(schemeOv[name]).length })), active: activePal, selected: editing },
+      palettes: { list: schemeOrder.map(name => ({ name, label: lab(name), used: used(name), materials: Object.keys(schemeOv[name]).length })), active: activePal, selected: editing },
       presets: { current: config.source === 'p0002' ? 'partial' : 'full', dismissed,
         dirty: !source || JSON.stringify({ ...config, source: undefined }) !== JSON.stringify({ ...(source.config ?? initial()), source: undefined }),
         source: source ? { id: source.id, name: source.name, own: source.source === 'user' } : undefined,

@@ -49,7 +49,7 @@ export interface Re4DissolveLook {
   ahead: number; ahead_light: number; ahead_cells: number; ahead_dark: number;
   behind: number; behind_light: number; behind_grid: number; behind_flicker: number; rim: number; groups: number;
 }
-export interface Re4DissolvePreset { fx?: Re4DissolveLook; motion?: Re4DissolveMotion; name: string; scan?: Re4DissolveScan; shape: string; edge: Re4DissolveEdge[] }
+export interface Re4DissolvePreset { fx?: Re4DissolveLook; motion?: Re4DissolveMotion; name: string; label?: string; scan?: Re4DissolveScan; shape: string; edge: Re4DissolveEdge[] }
 // surprise = 「来点好玩的」用的那个预设,surpriseBack = 能退回上一次
 export interface Re4DissolvePresets { surprise?: string; surpriseBack?: boolean; recolor?: string; recolorTint?: boolean; kits?: { id: string; label: Re4EffectLabel }[]; default: string; list: Re4DissolvePreset[]; shapes: { id: string; label: Re4EffectLabel }[] }
 // 「溶解」页的光边覆盖一项(Lua DissolveStyles.EDGE):on = 是否覆盖模组自己的值;颜色的 value 是 [r, g, b](线性 0~1)
@@ -159,7 +159,7 @@ export interface Re4Palette {
   scheme: string;        // 选中的方案（选中就生效，调色页也编辑它）："" = 初始（mdf2 原值，只读）；overrides / overridden 都按它
 }
 // 调色方案（子预设）：used = 被引用几次，materials = 改了几个材质
-export interface Re4PaletteScheme { name: string; used: number; materials: number }
+export interface Re4PaletteScheme { name: string; label?: string; used: number; materials: number }
 // active：这一帧生效的方案（从下到上叠加：选中的 → 被引用的；常驻垫在最下面，不在列表里）
 // selected：选中的方案（"" = 初始），和调色页打开时 palette.scheme 相同
 export interface Re4PaletteSchemes { list: Re4PaletteScheme[]; active: string[]; selected: string }

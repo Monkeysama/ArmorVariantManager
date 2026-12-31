@@ -444,8 +444,8 @@ function Page.draw(ctx, x, y, w)
                 local u = users(card, opt.name)
                 if #u > 0 then OF:text(t("usedBy", U.names(u)), C.signal) end
                 if opt.height ~= nil then OF:tag(t("heightTag", cm_text(opt.height))) end
-                if opt.palette then OF:tag("◆ " .. opt.palette) end
-                if opt.dissolve then OF:tag("✦ " .. opt.dissolve) end
+                if opt.palette then OF:tag("◆ " .. U.scheme_label(snap, opt.palette)) end
+                if opt.dissolve then OF:tag("✦ " .. U.dissolve_label(snap, opt.dissolve)) end
                 -- 单项快捷键放在选项行上(同「（无）」);所在结构有轮换键时是「参与轮换」
                 R.hotkey(ctx, OF, oid, card.is_base and { kind = "base", option = opt.name }
                     or { kind = "group", group = card.name, option = opt.name })

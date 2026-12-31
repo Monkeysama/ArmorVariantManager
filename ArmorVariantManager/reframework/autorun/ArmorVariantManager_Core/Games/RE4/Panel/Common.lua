@@ -42,6 +42,15 @@ function M.option_label(snap, group, name)
     for _, o in ipairs(g and g.options or {}) do if o.name == name then return M.label(o) end end
     return name
 end
+local function label_in(list, name)
+    for _, x in ipairs(type(list) == "table" and list or {}) do if x.name == name then return M.label(x) end end
+    return name
+end
+function M.scheme_label(snap, name) return label_in(snap.palettes and snap.palettes.list, name) end
+function M.dissolve_label(snap, name)
+    local p = snap.settings and snap.settings.dissolvePresets
+    return label_in(p and p.list, name)
+end
 -- 第 i 个条件状态的显示名;states 省略时取 snap.states
 function M.state_label(states, i) return states[i or 0] and M.label(states[i]) or nil end
 

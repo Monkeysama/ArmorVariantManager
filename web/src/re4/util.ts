@@ -10,12 +10,17 @@ export const keyOf = (slot: string, material: string) => `${slot}/${material}`;
 export const shortSlot = (label: string) => label.replace(/\s*[(（][^()（）]*[)）]\s*$/, '') || label;
 
 // 显示名（双语）：名字是引用键，发动作一律用 name；显示用 label（快照里只在和名字不同时才有，见 Reff.lua 的 label_if）。
-// 对应 Lua 独立面板 Panel/Common.lua 的 label / base_label / group_label / option_label / state_label
+// 对应 Lua 独立面板 Panel/Common.lua 的 label / base_label / group_label / option_label / scheme_label / dissolve_label / state_label
 export const labelOf = (x?: { name: string; label?: string }) => x ? x.label ?? x.name : '';
 export const baseLabel = (s: Re4Snapshot, name: string) => labelOf(s.base?.presets.find(p => p.name === name)) || name;
 export const groupLabel = (s: Re4Snapshot, name: string) => labelOf(s.groups?.find(g => g.name === name)) || name;
 export const optionLabel = (s: Re4Snapshot, group: string, name: string) =>
   labelOf(s.groups?.find(g => g.name === group)?.options.find(o => o.name === name)) || name;
+export const schemeLabel = (s: Re4Snapshot, name: string) => labelOf(s.palettes?.list.find(x => x.name === name)) || name;
+export const dissolveLabel = (s: Re4Snapshot, name: string) => {
+  const list = s.settings.dissolvePresets?.list;   // Lua 空表可能编码成 {}
+  return labelOf(Array.isArray(list) ? list.find(x => x.name === name) : undefined) || name;
+};
 // 第 index 个（从 1 数）条件状态的显示名
 export const stateLabel = (states: Re4State[], index?: number) => index ? labelOf(states[index - 1]) : '';
 

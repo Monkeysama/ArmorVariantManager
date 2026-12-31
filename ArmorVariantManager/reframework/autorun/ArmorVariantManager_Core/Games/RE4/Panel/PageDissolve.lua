@@ -4,6 +4,7 @@
 local T = require("ArmorVariantManager_Core.Games.RE4.Panel.Theme")
 local D = require("ArmorVariantManager_Core.Games.RE4.Panel.Draw")
 local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
+local U = require("ArmorVariantManager_Core.Games.RE4.Panel.Common")
 
 local C = T.c
 local Page = {}
@@ -545,7 +546,7 @@ local function preset_tiles(ctx, st, lib, list, uses, x, y, w)
         local text = usage()
         local bw = math.min(w, 128)
         local bx, by = f:place(bw, 56)
-        if W.button("", bx, by, bw, 56, { pressed = p.name == st.dis_edit, tip = p.name .. " · " .. usage(true) }) then
+        if W.button("", bx, by, bw, 56, { pressed = p.name == st.dis_edit, tip = U.label(p) .. " · " .. usage(true) }) then
             st.dis_edit, st.dis_naming = p.name, nil
         end
         local a, b = C.faint, nil
@@ -555,7 +556,7 @@ local function preset_tiles(ctx, st, lib, list, uses, x, y, w)
         if p.fx and p.fx.on and type(p.fx.color2) == "table" then b = argb(p.fx.color2) end
         D.rect(bx + 8, by + 6, bw - 16, 6, a)
         if b then D.rect(bx + 8 + math.floor((bw - 16) * 2 / 3), by + 6, bw - 16 - math.floor((bw - 16) * 2 / 3), 6, b) end
-        D.text_mid(p.name, bx + 8, by + 13, 22, C.text, W.body(), bw - 16)
+        D.text_mid(U.label(p), bx + 8, by + 13, 22, C.text, W.body(), bw - 16)
         D.text_mid(text, bx + 8, by + 33, 18, C.muted, W.small(), bw - 16)
     end
     return y + f:height() + 8
@@ -756,7 +757,7 @@ function Page.draw(ctx, x, y, w)
         local ex = label_row(t("dissolveDefault"))
         local vals, labels, di = { "random" }, { t("dissolveDefaultRandom") }, 1
         for _, p in ipairs(list) do
-            vals[#vals + 1] = p.name; labels[#labels + 1] = p.name
+            vals[#vals + 1] = p.name; labels[#labels + 1] = U.label(p)
             if p.name == lib.default then di = #vals end
         end
         if lib.default ~= "random" and di == 1 then di = nil end
@@ -777,7 +778,7 @@ function Page.draw(ctx, x, y, w)
         local rx, vals, labels, ri = label_row(t("recolorLabel")), { "" }, { t("recolorFade") }, 1
         for _, p in ipairs(list) do
             if p.fx and p.fx.on then
-                vals[#vals + 1] = p.name; labels[#labels + 1] = p.name
+                vals[#vals + 1] = p.name; labels[#labels + 1] = U.label(p)
                 if p.name == lib.recolor then ri = #vals end
             end
         end
@@ -793,14 +794,14 @@ function Page.draw(ctx, x, y, w)
     if lib and snap.configVersion == 3 then
         local rx = label_row(t("disRefs"))
         for _, u in ipairs(uses) do
-            hint_after(rx, u.preset .. ": " .. table.concat(u.parts, t("disUseSep")))
+            hint_after(rx, U.dissolve_label(snap, u.preset) .. ": " .. table.concat(u.parts, t("disUseSep")))
         end
         if #uses == 0 then hint_after(rx, t("disRefsNone")) end
     end
     local light = (s.effects or {}).light
     if light and light ~= "" and snap.character and snap.character ~= "" then
         local f = W.flow(x, cy, w, 8, 26)
-        f:text(t("scanActive", light), C.text)
+        f:text(t("scanActive", U.dissolve_label(snap, light)), C.text)
         if f:button(t("scanStop")) then Page.leave(ctx, st); ctx.act({ kind = "dissolve-light", preset = "" }) end
         cy = cy + f:height() + 8
     end
@@ -827,7 +828,7 @@ function Page.draw(ctx, x, y, w)
             if f:button(t("rename")) then st.dis_naming = { mode = "rename" } end
             if f:button(t("delete"), { kind = "danger" }) then
                 local name = current.name
-                ctx.confirm(t("dissolvePresetDelete"), t("dissolvePresetDeleteBody", name), function()
+                ctx.confirm(t("dissolvePresetDelete"), t("dissolvePresetDeleteBody", U.label(current)), function()
                     ctx.act({ kind = "dissolve-preset-delete", preset = name })
                 end)
             end
@@ -838,7 +839,7 @@ function Page.draw(ctx, x, y, w)
         if st.dis_naming then
             local mode = st.dis_naming.mode
             local nx = label_row(mode == "rename" and t("dissolvePresetRename") or t("dissolvePresetNew"))
-            W.commit_box(st.drafts, "dis_name_" .. mode, nx, cy + 2, 200, 24, mode == "rename" and (current and current.name or "") or "",
+            W.commit_box(st.drafts, "dis_name_" .. mode, nx, cy + 2, 200, 24, mode == "rename" and U.label(current) or "",
                 t("dissolvePresetName"), function(raw)
                     local name = raw:gsub("^%s+", ""):gsub("%s+$", "")
                     if name == "" then return end
@@ -848,7 +849,10 @@ function Page.draw(ctx, x, y, w)
                     else
                         ok = ctx.act({ kind = "dissolve-preset-new", name = name, from = not st.dis_kit and current and current.name or nil, kit = st.dis_kit })
                     end
-                    if ok then st.dis_edit = name; st.dis_naming = nil end
+                    -- 英文界面里改的可能只是英文名,这时名字(引用键)没变
+                    local made = ctx.snap.settings.dissolvePresets
+                    for _, p in ipairs(ok and made and made.list or {}) do if p.name == name then st.dis_edit = name end end
+                    if ok then st.dis_naming = nil end
                 end)
             local cc = W.button(t("cancel"), nx + 210, cy + 1, nil, 26, { font = W.small() })
             if cc then st.dis_naming = nil end
@@ -856,7 +860,7 @@ function Page.draw(ctx, x, y, w)
             if mode == "new" and snap.game == "RE4" then
                 -- 新建时从哪里来:复制正在编辑的预设,或一套现成样式
                 local kf = W.flow(x, cy, w, 6, 26)
-                if current and kf:button(t("dissolveFromCurrent", current.name), { pressed = not st.dis_kit }) then st.dis_kit = nil end
+                if current and kf:button(t("dissolveFromCurrent", U.label(current)), { pressed = not st.dis_kit }) then st.dis_kit = nil end
                 for _, k in ipairs(type(lib.kits) == "table" and lib.kits or {}) do
                     if kf:button(t("lookKit", pick(k.label) or k.id), { pressed = st.dis_kit == k.id }) then st.dis_kit = k.id end
                 end
@@ -867,7 +871,7 @@ function Page.draw(ctx, x, y, w)
         cy = manual_preview(ctx, st, x, cy, w, current, keys)
 
         if current then
-            W.h2(t("dissolveAdjust", current.name), x, cy)
+            W.h2(t("dissolveAdjust", U.label(current)), x, cy)
             cy = cy + 28
             if snap.game == "RE4" then
                 local f = W.flow(x, cy, w, 6, 26)

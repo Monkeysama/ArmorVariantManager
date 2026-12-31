@@ -4,7 +4,7 @@ import { computed, reactive, shallowRef } from 'vue';
 import { ElButton, ElOption, ElSelect, ElSwitch } from '@reff/ui';
 import type { Re4Key, Re4Translate } from './i18n';
 import type { Re4Category, Re4ConditionDef, Re4ConditionInput, Re4Op, Re4Perform, Re4Snapshot, Re4State, Re4StateCondition } from './types';
-import { baseLabel, conditionSentence, currentValueText, kindText, labelOf, optionLabel, resultText, targetSentence } from './util';
+import { baseLabel, conditionSentence, currentValueText, dissolveLabel, kindText, labelOf, optionLabel, resultText, schemeLabel, targetSentence } from './util';
 import { usePointerReorder } from './reorder';
 
 // 条件状态页。从上往下是优先级(拖 ⠿ 调整;拖动用 pointer 事件,见 reorder.ts)。
@@ -202,7 +202,7 @@ const { from: dragFrom, drop: dropAt, start: startDrag } = usePointerReorder('.r
               @change="v => perform({ kind: 'state-palette', ...c(), index: k + 1, scheme: String(v ?? '') })">
               <ElOption value="" :label="t('paletteRefNone')" />
               <ElOption v-if="st.palette && !schemeNames.includes(st.palette)" :value="st.palette" :label="st.palette + ' · ' + t('moved')" />
-              <ElOption v-for="name in schemeNames" :key="name" :value="name" :label="name" />
+              <ElOption v-for="name in schemeNames" :key="name" :value="name" :label="schemeLabel(snapshot, name)" />
             </ElSelect>
             <span v-if="st.palette" class="re4-res" :class="st.paletteResult?.kind">{{ resultText(st.paletteResult, states, t) }}</span>
             <span v-if="st.palette && st.hp" class="re4-muted re4-small">{{ t('paletteByHp') }}</span>
@@ -214,7 +214,7 @@ const { from: dragFrom, drop: dropAt, start: startDrag } = usePointerReorder('.r
               @change="v => perform({ kind: 'state-dissolve', ...c(), index: k + 1, preset: String(v ?? '') })">
               <ElOption value="" :label="t('dissolveRefNone')" />
               <ElOption v-if="st.dissolve && !dissolveNames.includes(st.dissolve)" :value="st.dissolve" :label="t('dissolveRefBroken') + '：' + st.dissolve" />
-              <ElOption v-for="name in dissolveNames" :key="name" :value="name" :label="name" />
+              <ElOption v-for="name in dissolveNames" :key="name" :value="name" :label="dissolveLabel(snapshot, name)" />
             </ElSelect>
           </div>
           <!-- 武器显示:命中时隐藏武器;和状态组一样按优先级独占 -->

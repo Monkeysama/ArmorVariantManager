@@ -175,7 +175,7 @@ web/src/re4/               REFF 页面;web/tests/re4-*.{ts,mjs} 为夹具与单�
   还原到初始时优先用 mdf2 文件里的值(`Mdf2.file_value`,经 `Palette.apply_mesh` 的 original 回调),读不到
   (pak 里的原版材质、原生插件太旧)才用第一次写入前从网格读到的值 —— Reset Scripts 不还原材质,网格上可能留着上次写的值。
   旧配置里的 `cfg.palette`(常驻)在 normalize 时迁移成「常驻」方案并选中;已选了别的方案时补进选中的方案,外观不变。
-  删除方案保留引用、显示失效;改名走 `OpsV3.rename_palette` 连带改引用。「替换 mdf」烘焙的是选中方案在这个槽位的值
+  删除方案保留引用、显示失效;改名走 `OpsV3.rename_palette` 连带改引用。英文显示名在 `cfg.palette_names_en`。「替换 mdf」烘焙的是选中方案在这个槽位的值
   (烘焙后从方案里清掉,成为新的初始),选着初始时不给这个按钮。
   护甲同步身体外观打开时,护甲的调色照抄身体(`ModelV3.mirror_palette`,按材质名),调色页不列护甲材质;
   护甲自己调过的值留在配置里,关掉同步后恢复。方案存在配置里,预设库按整份配置保存,所以方案跟着预设走。

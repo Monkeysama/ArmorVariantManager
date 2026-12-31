@@ -186,7 +186,7 @@ local function draw_targets(ctx, k, st, x, y, w)
         D.text_mid(label, x, cy, ROW, nf_off and C.faint or C.muted, W.small(), sel_w)
         local l, v = { none_label }, { "" }
         local found = false
-        for _, n in ipairs(names) do l[#l + 1] = n; v[#v + 1] = n; if n == current then found = true end end
+        for _, n in ipairs(names) do l[#l + 1] = names.labels and names.labels[n] or n; v[#v + 1] = n; if n == current then found = true end end
         if current and current ~= "" and not found then l[#l + 1] = broken_label .. "：" .. current; v[#v + 1] = current end
         select_values(id, bx, cy + 1, sel_w, l, v, current or "", { disabled = nf_off }, on_pick)
         if current and result then

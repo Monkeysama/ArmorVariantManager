@@ -67,6 +67,23 @@ assert(Styles.preset_default(lib, "金光") and lib.default == "金光")
 assert(Styles.preset_rename(lib, "金光", "金") and lib.default == "金", "rename follows the default")
 assert(Styles.preset_delete(lib, "金") and lib.default == Styles.DEFAULT_PRESET, "deleting the default falls back to the first")
 assert(Styles.preset_default(lib, "random") and not Styles.preset_default(lib, "没有"))
+-- 英文显示名:只用来显示,英文界面里改名改的是它,引用键不动;以前补进来的库后来带了英文名就补上
+do
+    local en = Styles.clean_presets({order = {"晶片", "灰烬"}, items = {["晶片"] = {name_en = "Shards"}, ["灰烬"] = {name_en = ""}}, default = "晶片"})
+    local v = Styles.presets_view(en, "en").list
+    assert(v[1].name == "晶片" and v[1].label == "Shards" and v[2].label == nil and Styles.presets_view(en, "zh").list[1].label == nil)
+    local ok, key = Styles.preset_rename(en, "晶片", "Crystal", "en")
+    assert(ok and key == false and en.items["晶片"].name_en == "Crystal" and en.default == "晶片")
+    ok, key = Styles.preset_rename(en, "晶片", "碎晶", "zh")
+    assert(ok and key and en.items["碎晶"].name_en == "Crystal" and en.default == "碎晶")
+    assert(Styles.preset_rename(en, "灰烬", "Ember", "en") and en.items.Ember, "no English name: the name itself changes")
+    assert(Styles.preset_new(en, "copy", "碎晶") and en.items.copy.name_en == nil)
+    local mine, seen = Styles.clean_presets({items = {["晶片"] = {}, ["自己的"] = {}}}), {["晶片"] = true, ["删了"] = true}
+    local own = {items = {["晶片"] = {shape = "hex", name_en = "Shards"}, ["删了"] = {name_en = "Gone"}}}
+    assert(Styles.adopt_presets(mine, seen, own) and mine.items["晶片"].name_en == "Shards" and mine.items["晶片"].shape == "original" and not mine.items["删了"])
+    assert(not Styles.adopt_presets(mine, seen, own), "nothing left to fill in")
+end
+
 local view = Styles.presets_view(lib)
 assert(view.default == "random" and #view.list == 2 and view.list[2].name == "蓝光" and #view.list[2].edge == #Styles.EDGE and #view.shapes == #Styles.LIST)
 

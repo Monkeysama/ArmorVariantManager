@@ -134,6 +134,7 @@ Styles.edge_params = edge_params
 -- ============================================================ 溶解预设(全局库,「溶解」页)
 -- 预设保存扫描方式、形状、光边和动态预览参数。动态预览不改变正式过渡的时长。
 -- 库存在全局设置 dissolve_presets = { order = { 名字... }, items = { [名字] = { shape, edge, scan, motion } }, default = 名字 | "random" | nil }。
+-- 名字是引用键;可选的英文显示名是 items[名字].name_en,英文界面有它时显示它(同 ModelV3 的双语显示名)。
 -- 条件状态 / 整套造型预设 / 状态组选项按名字引用(角色配置里),一次溶解用哪个见 Main 的 choose_transition;
 -- 引用的预设不存在就退回 default。
 Styles.DEFAULT_PRESET = "默认"
@@ -143,6 +144,7 @@ for _, s in ipairs(Styles.LIST) do SHAPE_IDS[s.id] = true end
 function Styles.valid_preset_name(n)
     return type(n) == "string" and n:match("%S") ~= nil and #n <= 48 and not n:find("%c") and n ~= "random"
 end
+local function clean_en(v) return Styles.valid_preset_name(v) and v or nil end
 local function clean_shape(v) return (v == "random" or SHAPE_IDS[v]) and v or "original" end
 
 -- 新版 v2 同一组向量按模式复用。旧预设不覆盖材质自己的模式。
@@ -323,7 +325,7 @@ function Styles.clean_presets(t, legacy)
             local it = items[n]
             if seen[n] or not Styles.valid_preset_name(n) or type(it) ~= "table" then return end
             seen[n] = true
-            out.items[n] = { shape = clean_shape(it.shape), scan = clean_scan(it.scan), motion = Motion.clean(it.motion), edge = Styles.clean_edge(it.edge), fx = clean_fx(it.fx) }
+            out.items[n] = { name_en = clean_en(it.name_en), shape = clean_shape(it.shape), scan = clean_scan(it.scan), motion = Motion.clean(it.motion), edge = Styles.clean_edge(it.edge), fx = clean_fx(it.fx) }
             out.order[#out.order + 1] = n
         end
         for _, n in ipairs(type(t.order) == "table" and t.order or {}) do add(n) end
@@ -355,6 +357,9 @@ function Styles.adopt_presets(lib, seen, own)
     own = Styles.clean_presets(own)
     local changed = false
     for _, n in ipairs(own.order) do
+        -- 以前补进来时还没有英文名的,后来的版本带了就补上
+        local have = seen[n] and lib.items[n]
+        if have and not have.name_en and own.items[n].name_en then have.name_en, changed = own.items[n].name_en, true end
         if not seen[n] then
             seen[n], changed = true, true
             if not lib.items[n] then
@@ -379,14 +384,21 @@ function Styles.preset_new(lib, name, from, kit_id)
     return true
 end
 
-function Styles.preset_rename(lib, old, new)
-    if not lib.items[old] or not Styles.valid_preset_name(new) or lib.items[new] then return false end
+-- 改的是界面上看到的那个名字:英文界面且有英文名时只改英文名,引用不动。第二个返回值 = 名字本身变了没有
+function Styles.preset_rename(lib, old, new, lang)
+    local it = lib.items[old]
+    if it and lang == "en" and it.name_en then
+        if not Styles.valid_preset_name(new) or it.name_en == new then return false end
+        it.name_en = new
+        return true, false
+    end
+    if not it or not Styles.valid_preset_name(new) or lib.items[new] then return false end
     lib.items[new], lib.items[old] = lib.items[old], nil
     for i, n in ipairs(lib.order) do if n == old then lib.order[i] = new end end
     if lib.default == old then lib.default = new end
     if lib.recolor == old then lib.recolor = new end
     if lib.surprise == old then lib.surprise = nil end    -- 改了名就是留下来的普通预设
-    return true
+    return true, true
 end
 
 -- 删除后引用保留,解算时退回默认
@@ -456,12 +468,12 @@ function Styles.preset_default(lib, name)
     return true
 end
 
--- 给界面:{ default, recolor, list = { { name, shape, fx, edge = edge_list } }, shapes = { { id, label } }, kits 同 shapes }
-function Styles.presets_view(lib)
+-- 给界面(label 只在和名字不同时才有):{ default, recolor, list = { { name, label, shape, fx, edge = edge_list } }, shapes = { { id, label } }, kits 同 shapes }
+function Styles.presets_view(lib, lang)
     local list = {}
     for _, n in ipairs(lib.order) do
         local it = lib.items[n]
-        list[#list + 1] = { name = n, shape = it.shape, scan = clean_scan(it.scan), motion = Motion.clean(it.motion), edge = Styles.edge_list(it.edge), fx = clean_fx(it.fx) }
+        list[#list + 1] = { name = n, label = lang == "en" and it.name_en ~= n and it.name_en or nil, shape = it.shape, scan = clean_scan(it.scan), motion = Motion.clean(it.motion), edge = Styles.edge_list(it.edge), fx = clean_fx(it.fx) }
     end
     local shapes = {}
     for _, s in ipairs(Styles.LIST) do shapes[#shapes + 1] = { id = s.id, label = s.label } end

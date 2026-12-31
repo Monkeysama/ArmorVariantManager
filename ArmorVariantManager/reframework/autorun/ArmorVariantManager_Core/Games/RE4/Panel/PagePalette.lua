@@ -119,6 +119,7 @@ function Page.draw(ctx, x, y, w)
         local pl = snap.palettes or {}
         local list = type(pl.list) == "table" and pl.list or {}
         local scheme = type(pl.selected) == "string" and pl.selected or ""
+        local shown = U.scheme_label(snap, scheme)
         local active = {}
         for _, n in ipairs(type(pl.active) == "table" and pl.active or {}) do active[n] = true end
         local SF = W.flow(x, cy, w, 10, T.m.row_h)
@@ -127,7 +128,7 @@ function Page.draw(ctx, x, y, w)
         SF = W.flow(x, cy, w, 10, T.m.row_h)
         local labels, values, index = { t("paletteAlways") }, { "" }, 1
         for _, s in ipairs(list) do
-            labels[#labels + 1] = s.name .. (active[s.name] and ("  · " .. t("paletteSchemeOn")) or "")
+            labels[#labels + 1] = U.label(s) .. (active[s.name] and ("  · " .. t("paletteSchemeOn")) or "")
             values[#values + 1] = s.name
             if s.name == scheme then index = #labels end
         end
@@ -142,7 +143,7 @@ function Page.draw(ctx, x, y, w)
             st.scheme_edit = { mode = "new", name = "", copy = scheme ~= "" }; st.scheme_delete = nil
         end
         if scheme ~= "" then
-            if SF:button(t("rename")) then st.scheme_edit = { mode = "rename", name = scheme }; st.scheme_delete = nil end
+            if SF:button(t("rename")) then st.scheme_edit = { mode = "rename", name = shown }; st.scheme_delete = nil end
             if SF:button(t("delete"), { kind = "danger" }) then st.scheme_delete = scheme; st.scheme_edit = nil end
         end
         R.hotkey(ctx, SF, "pal|" .. scheme, { kind = "palette", scheme = scheme })
@@ -156,9 +157,9 @@ function Page.draw(ctx, x, y, w)
             W.text_box("pal-scheme-name", nx, ny + 1, 200, 24, ed.name, t("paletteSchemeName"), function(v) ed.name = v end)
             local name = (ed.name or ""):gsub("^%s+", ""):gsub("%s+$", "")
             local taken = false
-            for _, s in ipairs(list) do if s.name == name and not (ed.mode == "rename" and name == scheme) then taken = true end end
+            for _, s in ipairs(list) do if (s.name == name or U.label(s) == name) and not (ed.mode == "rename" and s.name == scheme) then taken = true end end
             if ed.mode == "new" and scheme ~= "" then
-                local c2, v2 = EF:checkbox(t("paletteFromCurrent", scheme), ed.copy == true)
+                local c2, v2 = EF:checkbox(t("paletteFromCurrent", shown), ed.copy == true)
                 if c2 then ed.copy = v2 end
             end
             if taken then EF:text(t("paletteSchemeTaken"), C.error) end
@@ -175,7 +176,7 @@ function Page.draw(ctx, x, y, w)
         if st.scheme_delete and st.scheme_delete == scheme then
             local used = 0
             for _, s in ipairs(list) do if s.name == scheme then used = tonumber(s.used) or 0 end end
-            local r, h = W.confirm(x + 16, cy, w - 20, t("paletteSchemeDeleteBody", scheme, used), t("confirmDelete"), t("cancel"), "danger", C.error)
+            local r, h = W.confirm(x + 16, cy, w - 20, t("paletteSchemeDeleteBody", shown, used), t("confirmDelete"), t("cancel"), "danger", C.error)
             if r then st.scheme_delete = nil end
             if r == "yes" then
                 st.local_vals = {}

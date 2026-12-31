@@ -3,6 +3,7 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, react
 import { ElButton, ElColorPicker, ElDialog, ElInput, ElOption, ElSelect, ElSlider, ElSwitch, ElTooltip } from '@reff/ui';
 import Re4Num from './Re4Num.vue';
 import Re4HotkeyPick from './Re4HotkeyPick.vue';
+import { labelOf } from './util';
 import type { Re4Translate } from './i18n';
 import type {
   Re4Comp, Re4Palette, Re4PaletteEntry, Re4PaletteGroup, Re4PaletteMaterial, Re4PaletteOption, Re4PaletteOverride,
@@ -431,10 +432,11 @@ async function pickScheme(name: string) {
 }
 // 新建 / 改名共用一个对话框。from:'none' 空白(= 初始)/ 'current' 复制选中的方案
 const dialog = reactive({ open: false, mode: 'new' as 'new' | 'rename', name: '', from: 'none' as 'none' | 'current' });
-const nameTaken = computed(() => schemes.value.some(x => x.name === dialog.name.trim()) && !(dialog.mode === 'rename' && dialog.name.trim() === scheme.value));
+const shown = computed(() => labelOf(current.value) || scheme.value);
+const nameTaken = computed(() => schemes.value.some(x => [x.name, labelOf(x)].includes(dialog.name.trim()) && !(dialog.mode === 'rename' && x.name === scheme.value)));
 const dialogOk = computed(() => !!dialog.name.trim() && dialog.name.trim().length <= 64 && !nameTaken.value);
 function openNew() { Object.assign(dialog, { open: true, mode: 'new', name: '', from: scheme.value ? 'current' : 'none' }); }
-function openRename() { Object.assign(dialog, { open: true, mode: 'rename', name: scheme.value, from: 'none' }); }
+function openRename() { Object.assign(dialog, { open: true, mode: 'rename', name: shown.value, from: 'none' }); }
 async function submitDialog() {
   if (!dialogOk.value) return;
   const name = dialog.name.trim();
@@ -478,8 +480,8 @@ const clampSlider = (e: Re4PaletteEntry, v?: number) => Math.max(sliderMin(e), M
       <div class="re4-panel-body re4-row">
         <ElSelect :model-value="scheme" :empty-values="[null, undefined]" size="small" style="width:16em" :aria-label="t('paletteScheme')" @change="v => pickScheme(String(v))">
           <ElOption value="" :label="t('paletteAlways')" />
-          <ElOption v-for="s in schemes" :key="s.name" :value="s.name" :label="s.name">
-            <span>{{ s.name }}</span>
+          <ElOption v-for="s in schemes" :key="s.name" :value="s.name" :label="labelOf(s)">
+            <span>{{ labelOf(s) }}</span>
             <span v-if="activeSchemes.includes(s.name)" class="re4-tag on re4-pal-opttag">{{ t('paletteSchemeOn') }}</span>
           </ElOption>
         </ElSelect>
@@ -498,7 +500,7 @@ const clampSlider = (e: Re4PaletteEntry, v?: number) => Math.max(sliderMin(e), M
           <span v-if="nameTaken" class="re4-small re4-bad-text">{{ t('paletteSchemeTaken') }}</span>
           <template v-if="dialog.mode === 'new'">
             <label class="re4-small"><input v-model="dialog.from" type="radio" value="none"> {{ t('paletteFromNone') }}</label>
-            <label v-if="scheme" class="re4-small"><input v-model="dialog.from" type="radio" value="current"> {{ t('paletteFromCurrent', scheme) }}</label>
+            <label v-if="scheme" class="re4-small"><input v-model="dialog.from" type="radio" value="current"> {{ t('paletteFromCurrent', shown) }}</label>
           </template>
         </div>
         <template #footer>
@@ -507,7 +509,7 @@ const clampSlider = (e: Re4PaletteEntry, v?: number) => Math.max(sliderMin(e), M
         </template>
       </ElDialog>
       <ElDialog v-model="confirmDelete" :title="t('paletteSchemeDelete')" width="420px" append-to-body>
-        <p class="re4-small">{{ t('paletteSchemeDeleteBody', scheme, current?.used ?? 0) }}</p>
+        <p class="re4-small">{{ t('paletteSchemeDeleteBody', shown, current?.used ?? 0) }}</p>
         <template #footer>
           <ElButton size="small" @click="confirmDelete = false">{{ t('cancel') }}</ElButton>
           <ElButton size="small" type="danger" :disabled="busy" @click="doDelete">{{ t('delete') }}</ElButton>

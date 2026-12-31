@@ -5,6 +5,7 @@ import Re4DissolveThumb from './Re4DissolveThumb.vue';
 import Re4EffectRange from './Re4EffectRange.vue';
 import Re4Num from './Re4Num.vue';
 import { dissolveUses } from './dissolveUse';
+import { dissolveLabel, labelOf } from './util';
 import { computed, reactive, shallowRef, watch, ref, onBeforeUnmount, onDeactivated, onMounted } from 'vue';
 import { ElButton, ElColorPicker, ElDialog, ElInput, ElOption, ElSelect, ElSwitch } from '@reff/ui';
 import type { Re4Key, Re4Translate } from './i18n';
@@ -88,10 +89,11 @@ async function surprise(back = false) {
 }
 // 新建 / 改名共用一个对话框(同调色页)
 const dialog = reactive({ open: false, mode: 'new' as 'new' | 'rename', name: '', from: 'none' });   // from = none / current / kit:<现成样式>
-const nameTaken = computed(() => presets.value.some(p => p.name === dialog.name.trim()) && !(dialog.mode === 'rename' && dialog.name.trim() === editing.value));
+const shown = computed(() => dissolveLabel(props.snapshot, editing.value));
+const nameTaken = computed(() => presets.value.some(p => [p.name, labelOf(p)].includes(dialog.name.trim()) && !(dialog.mode === 'rename' && p.name === editing.value)));
 const dialogOk = computed(() => !!dialog.name.trim() && dialog.name.trim().length <= 48 && dialog.name.trim() !== 'random' && !nameTaken.value);
 function openNew() { Object.assign(dialog, { open: true, mode: 'new', name: '', from: editing.value ? 'current' : 'none' }); }
-function openRename() { Object.assign(dialog, { open: true, mode: 'rename', name: editing.value, from: 'none' }); }
+function openRename() { Object.assign(dialog, { open: true, mode: 'rename', name: shown.value, from: 'none' }); }
 async function submitDialog() {
   if (!dialogOk.value) return;
   const name = dialog.name.trim();
@@ -99,7 +101,9 @@ async function submitDialog() {
     ? await props.perform({ kind: 'dissolve-preset-rename', preset: editing.value, name })
     : await props.perform({ kind: 'dissolve-preset-new', name, from: dialog.from === 'current' && editing.value ? editing.value : undefined,
         kit: dialog.from.startsWith('kit:') ? dialog.from.slice(4) : undefined });
-  if (ok) { dialog.open = false; editing.value = name; }
+  if (!ok) return;
+  dialog.open = false;
+  if (presets.value.some(p => p.name === name)) editing.value = name;   // 英文界面里改的可能只是英文名,名字(引用键)没变
 }
 const confirmDelete = shallowRef(false);
 async function doDelete() {
@@ -358,7 +362,7 @@ onBeforeUnmount(() => {
           <ElSelect :model-value="lib.default" :empty-values="[null, undefined]" :disabled="busy" size="small" style="width: 14em"
             :aria-label="t('dissolveDefault')" @change="v => perform({ kind: 'dissolve-default', preset: String(v) })">
             <ElOption value="random" :label="t('dissolveDefaultRandom')" />
-            <ElOption v-for="p in presets" :key="p.name" :value="p.name" :label="p.name" />
+            <ElOption v-for="p in presets" :key="p.name" :value="p.name" :label="labelOf(p)" />
           </ElSelect>
           <span class="re4-muted re4-small">{{ t('dissolveDefaultHint') }}</span>
         </div>
@@ -380,7 +384,7 @@ onBeforeUnmount(() => {
             <ElSelect :model-value="lib.recolor ?? ''" :empty-values="[null, undefined]" :disabled="busy" size="small" style="width: 14em"
               :aria-label="t('recolorLabel')" @change="v => perform({ kind: 'dissolve-recolor', preset: String(v) })">
               <ElOption value="" :label="t('recolorFade')" />
-              <ElOption v-for="p in lookPresets" :key="p.name" :value="p.name" :label="p.name" />
+              <ElOption v-for="p in lookPresets" :key="p.name" :value="p.name" :label="labelOf(p)" />
             </ElSelect>
             <ElSwitch v-if="lib.recolor" :model-value="lib.recolorTint !== false" :disabled="busy" size="small" :active-text="t('recolorTint')"
               @change="v => perform({ kind: 'dissolve-recolor-tint', on: v === true })" />
@@ -391,13 +395,13 @@ onBeforeUnmount(() => {
       <div v-if="lib && snapshot.configVersion === 3" class="field">
         <span>{{ t('disRefs') }}</span>
         <dl v-if="uses.length" class="uses">
-          <template v-for="u in uses" :key="u.preset"><dt>{{ u.preset }}</dt><dd>{{ u.parts.join(t('disUseSep')) }}</dd></template>
+          <template v-for="u in uses" :key="u.preset"><dt>{{ dissolveLabel(snapshot, u.preset) }}</dt><dd>{{ u.parts.join(t('disUseSep')) }}</dd></template>
         </dl>
         <div v-else class="re4-row"><span class="re4-muted re4-small">{{ t('disRefsNone') }}</span></div>
       </div>
       <div v-if="effects?.light" class="field">
         <span>{{ t('disLight') }}</span>
-        <div class="re4-row"><span>{{ effects.light }}</span>
+        <div class="re4-row"><span>{{ dissolveLabel(snapshot, effects.light) }}</span>
           <ElButton size="small" :disabled="busy" @click="setLight('')">{{ t('scanStop') }}</ElButton></div>
       </div>
       <div v-if="hasRange" class="field">
@@ -409,10 +413,10 @@ onBeforeUnmount(() => {
     <section v-if="lib" class="re4-panel re4-panel-body dis">
       <div class="re4-panel-title">{{ t('dissolvePresets') }}</div>
       <div class="tiles" role="group" :aria-label="t('dissolvePresets')">
-        <button v-for="p in presets" :key="p.name" type="button" class="tile" :aria-pressed="p.name === editing" :title="p.name + ' · ' + usage(p.name, true)" @click="editing = p.name"
+        <button v-for="p in presets" :key="p.name" type="button" class="tile" :aria-pressed="p.name === editing" :title="labelOf(p) + ' · ' + usage(p.name, true)" @click="editing = p.name"
           @pointerenter="hovered = p.name" @pointerleave="hovered = ''" @focus="hovered = p.name" @blur="hovered = ''">
           <Re4DissolveThumb :preset="p" :active="hovered === p.name || (rolling && p.name === editing)" />
-          <b>{{ p.name }}</b><small>{{ usage(p.name) }}</small>
+          <b>{{ labelOf(p) }}</b><small>{{ usage(p.name) }}</small>
         </button>
         <button type="button" class="tile new" :disabled="busy" @click="openNew">+ {{ t('dissolvePresetNew') }}</button>
       </div>
@@ -438,7 +442,7 @@ onBeforeUnmount(() => {
           <span v-if="nameTaken" class="re4-small re4-bad-text">{{ t('dissolvePresetTaken') }}</span>
           <template v-if="dialog.mode === 'new'">
             <label class="re4-small"><input v-model="dialog.from" type="radio" value="none"> {{ t('dissolveFromNone') }}</label>
-            <label v-if="editing" class="re4-small"><input v-model="dialog.from" type="radio" value="current"> {{ t('dissolveFromCurrent', editing) }}</label>
+            <label v-if="editing" class="re4-small"><input v-model="dialog.from" type="radio" value="current"> {{ t('dissolveFromCurrent', shown) }}</label>
             <template v-if="re4">
               <label v-for="k in kits" :key="k.id" class="re4-small"><input v-model="dialog.from" type="radio" :value="'kit:' + k.id"> {{ t('lookKit', pick(k.label) ?? k.id) }}</label>
             </template>
@@ -450,7 +454,7 @@ onBeforeUnmount(() => {
         </template>
       </ElDialog>
       <ElDialog v-model="confirmDelete" :title="t('dissolvePresetDelete')" width="420px" append-to-body>
-        <p class="re4-small">{{ t('dissolvePresetDeleteBody', editing) }}</p>
+        <p class="re4-small">{{ t('dissolvePresetDeleteBody', shown) }}</p>
         <template #footer>
           <ElButton size="small" @click="confirmDelete = false">{{ t('cancel') }}</ElButton>
           <ElButton size="small" type="danger" :disabled="busy" @click="doDelete">{{ t('delete') }}</ElButton>
@@ -460,7 +464,7 @@ onBeforeUnmount(() => {
 
     <section v-if="current" class="re4-panel re4-panel-body dis">
       <div class="adjust-head">
-        <div class="re4-panel-title">{{ t('dissolveAdjust', current.name) }}</div>
+        <div class="re4-panel-title">{{ t('dissolveAdjust', shown) }}</div>
         <template v-if="re4">
           <template v-if="lib && current.name === lib.surprise">
             <ElButton size="small" :disabled="busy || !lib.surpriseBack" @click="surprise(true)">{{ t('surpriseBack') }}</ElButton>

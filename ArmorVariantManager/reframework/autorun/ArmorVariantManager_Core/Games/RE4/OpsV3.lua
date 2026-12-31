@@ -567,11 +567,16 @@ function OpsV3.set_palette_active(cfg, name)
 end
 
 -- 改名连带改掉所有引用
-function OpsV3.rename_palette(cfg, old, new)
-    local schemes = cfg.palettes
+function OpsV3.rename_palette(cfg, old, new, lang)
+    local schemes, names_en = cfg.palettes, cfg.palette_names_en
+    if type(schemes) == "table" and schemes[old] then
+        local r = rename_en(names_en, old, new, lang)
+        if r ~= nil then return r, false end
+    end
     if type(schemes) ~= "table" or not schemes[old] or not M3.valid_palette_name(new) or schemes[new] then return false end
     schemes[new], schemes[old] = schemes[old], nil
     if cfg.palette_glow then cfg.palette_glow[new], cfg.palette_glow[old] = cfg.palette_glow[old], nil end
+    if names_en then names_en[new], names_en[old] = names_en[old], nil end
     if cfg.palette_active == old then cfg.palette_active = new end
     for i, n in ipairs(cfg.palette_order or {}) do if n == old then cfg.palette_order[i] = new end end
     local function fix(refs)
@@ -590,6 +595,7 @@ function OpsV3.delete_palette(cfg, name)
     if type(schemes) ~= "table" or not schemes[name] then return false end
     schemes[name] = nil
     if cfg.palette_glow then cfg.palette_glow[name] = nil end
+    if cfg.palette_names_en then cfg.palette_names_en[name] = nil end
     if cfg.palette_active == name then cfg.palette_active = nil end
     for i, n in ipairs(cfg.palette_order or {}) do
         if n == name then table.remove(cfg.palette_order, i); break end

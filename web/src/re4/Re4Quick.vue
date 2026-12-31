@@ -103,7 +103,7 @@ const heightFrom = computed(() => {
 });
 // 调色方案:点一下就选中(选中就生效,同调色页顶部的选择框);"" = 初始。不锁定 —— 调色是叠加的,条件引用的方案
 // 盖在选中的上面。被引用、这一帧正在叠加生效的方案用绿框标出(同上面「被条件接管」的样式)
-const schemes = computed(() => (props.snapshot.palettes?.list ?? []).map(x => x.name));
+const schemes = computed(() => (props.snapshot.palettes?.list ?? []).map(x => ({ name: x.name, label: labelOf(x) })));
 const selectedScheme = computed(() => props.snapshot.palettes?.selected ?? '');
 const activeSchemes = computed(() => ({ referenced: new Set(props.snapshot.palettes?.active ?? []) }));
 const pickScheme = (scheme: string) => props.perform({ kind: 'palette-scheme-select', ...c(), scheme });
@@ -203,10 +203,10 @@ const cycleKey = (layer: string) => cycleOf(props.snapshot, layerTarget(layer))?
         <span class="re4-qname">{{ t('paletteScheme') }}</span>
         <span class="re4-seg" role="group" :aria-label="t('paletteScheme')">
           <button :disabled="busy" :aria-pressed="selectedScheme === ''" @click="selectedScheme !== '' && pickScheme('')">{{ t('paletteAlways') }}</button>
-          <button v-for="name in schemes" :key="name" :disabled="busy" :aria-pressed="selectedScheme === name"
+          <button v-for="{ name, label } in schemes" :key="name" :disabled="busy" :aria-pressed="selectedScheme === name"
             :class="{ eff: selectedScheme !== name && activeSchemes.referenced.has(name) }"
             :title="selectedScheme !== name && activeSchemes.referenced.has(name) ? t('paletteSchemeRefOn') : ''"
-            @click="selectedScheme !== name && pickScheme(name)">{{ name }}</button>
+            @click="selectedScheme !== name && pickScheme(name)">{{ label }}</button>
         </span>
       </div>
     </section>
