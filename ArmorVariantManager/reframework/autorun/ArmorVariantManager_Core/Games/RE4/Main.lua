@@ -904,8 +904,9 @@ function Main.start(ctx)
     -- 一个槛位的材质开关,经过溶解(Dissolve.lua):带 Dissolve_Rate 的材质按过渡溶解,其余照旧瞬间开关。
     --   owner_of(slot, mat) -> 决定这个材质的层键;trans[层键] = 这一层当前的过渡设置(nil = 瞬间)
     --   drive[mat] = { on = 终点外观里的开关, p = 进度 }:血量驱动中、两种外观里开关不同的材质
+    --   last = 这个槛位上次要求的开关;换了选择时才传
     -- 只处理传进来的材质名,没提到的材质保持原状(同 Utils.apply_preset_to_slot)。
-    local function apply_slot(mesh, slot, slot_data, owner_of, trans, drive, scope, mirror)
+    local function apply_slot(mesh, slot, slot_data, owner_of, trans, drive, scope, mirror, last)
         local ok, lay = pcall(Utils.visibility_layout, mesh)
         if not ok or not lay or lay.count <= 0 then return end
         for i = 0, lay.count - 1 do
@@ -931,7 +932,9 @@ function Main.start(ctx)
                             end
                         elseif d then
                             pcall(Dissolve.drive_material, mesh, i, d.on, d.p, cur)
-                        elseif cur ~= want or Dissolve.is_animating(mesh, i) then
+                        elseif cur ~= want or (want and last and last[name] == false) or Dissolve.is_animating(mesh, i) then
+                            -- 上次要求隐藏、现在要显示,材质却已经被别处打开:按隐藏算,否则会跳过出现的溶解
+                            if want and last and last[name] == false and not Dissolve.is_animating(mesh, i) then cur = false end
                             local key = owner_of and owner_of(slot, name)
                             Dissolve.use(trans and key and trans[key] or nil)
                             pcall(Dissolve.set_material, mesh, i, want, cur)
@@ -979,7 +982,7 @@ function Main.start(ctx)
         return other ~= nil and mats[other] ~= nil and mats[other][name] == true
     end
 
-    local function apply_resolved(source, resolved, active_preview, owner_of, trans, drive_map, mirror, scope)
+    local function apply_resolved(source, resolved, active_preview, owner_of, trans, drive_map, mirror, scope, last)
         if not resolved then return end
         if not active_preview then
             -- 溶解效果提供者按这个角色开事务(见 EffectProviders.lua 的 scope)
@@ -988,7 +991,8 @@ function Main.start(ctx)
                 local slot_data = resolved[slot]
                 if slot_data then
                     local mesh = Utils.get_mesh(source, slot)
-                    if mesh then apply_slot(mesh, slot, slot_data, owner_of, trans, drive_map and drive_map[slot], scope, mirror) end
+                    local was = last and last[slot]
+                    if mesh then apply_slot(mesh, slot, slot_data, owner_of, trans, drive_map and drive_map[slot], scope, mirror, was and was.materials) end
                 end
             end
             Dissolve.effect_scope(nil)
@@ -1875,7 +1879,9 @@ function Main.start(ctx)
             end
             Dissolve.fur_ranges = config.fur_ranges
             apply_resolved(source, resolved, use_preview, owner_of, trans, drive_map, config.armor_mirrors_body == true,
-                Main.effects.scope(global_config, "dissolve", kind_id))
+                Main.effects.scope(global_config, "dissolve", kind_id), trans and changed and ds.applied or nil)
+            -- resolved 只读,每次重算都是新表,留引用即可。血量驱动时它只是起点外观,和实际显示的不同,不能当作上次的开关
+            if drive_map then ds.applied = nil elseif not use_preview then ds.applied = resolved end
             -- 记住这次谁写了哪个材质;没写到的沿用旧的,好让"放手"那一帧还找得到是哪一层
             for slot, mats in pairs(owner) do
                 prev_owner[slot] = prev_owner[slot] or {}

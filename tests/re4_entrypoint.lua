@@ -167,7 +167,7 @@ local function run(scenario)
     })
     local hit_point = managed({get_HitPointRatio = 1.0, get_CurrentHitPoint = 100, get_DefaultHitPoint = 100})
     local context = managed({
-        get_KindID = KIND_LEON, get_BodyUpdater = body_updater, get_HitPoint = hit_point,
+        get_KindID = KIND_LEON, get_IsBattle = function() return scenario.battle == true end, get_BodyUpdater = body_updater, get_HitPoint = hit_point,
         getHitPointVital = 0,
     })
     local character_manager = managed({getPlayerContextRef = context})
@@ -1254,6 +1254,44 @@ do
     tick()
     assert(not files[GLOBAL_PATH].dissolve_presets.items.Mine)
 end
+
+-- 条件切换时材质已经被别处打开:上次要求隐藏的,出现仍要从完全溶解开始
+do
+    local function option(on) return {body = {materials = {Jacket = on}}} end
+    local config = {version = 3, armor_mirrors_body = false, material_notes = {},
+        base = {presets = {Default = {body = {materials = {Skin = true, Jacket = true}}}}, order = {"Default"}, active = "Default"},
+        groups = {{name = "Coat", options = {On = option(true), Off = option(false)}, order = {"On", "Off"}, active = "Off"}},
+        conditions = {auto = true, states = {{name = "Out", enabled = true, logic = "AND",
+            conditions = {{type = "is_battle", value = false}}, targets = {{group = "Coat", option = "On"}}, fade_in = 2, fade_out = 2}}}}
+    local real_clock, now = os.clock, 1000
+    os.clock = function() return now end
+    -- early = 脱战前多少帧材质被打开;"none" = 没人动它
+    for _, early in ipairs({"none", 0, 3, 25}) do
+        local scenario = {player = true, config = config, dissolve = true, battle = true}
+        local _, m, _, t = run(scenario)
+        local function step(n) for _ = 1, n do now = now + 1 / 60; t() end end
+        step(200)
+        assert(m.body.state().Jacket == false, "hidden in battle")
+        if early ~= "none" then m.body:call("setMaterialsEnable", 1, true); step(early) end
+        scenario.battle = false
+        step(1)
+        assert(m.body.state().Jacket and m.body.rate("Jacket") > 0.9, "leaving battle starts fully dissolved, opened early: " .. early)
+        assert(m.body.rate("Skin") == 0, "a material that stays visible does not dissolve")
+        step(60)
+        local r = m.body.rate("Jacket")
+        assert(r > 0.4 and r < 0.6, "halfway after one second: " .. r)
+        step(70)
+        assert(m.body.state().Jacket and m.body.rate("Jacket") == 0, "fully shown at the end")
+        scenario.battle = true
+        step(30)
+        r = m.body.rate("Jacket")
+        assert(m.body.state().Jacket and r > 0.1 and r < 0.4, "entering battle dissolves out: " .. r)
+        step(120)
+        assert(m.body.state().Jacket == false, "hidden again")
+    end
+    os.clock = real_clock
+end
+print("PASS: RE4 condition switch dissolves a material in even when something else already enabled it")
 
 -- 溶解换色走完整条路:面板选预设 → 切调色方案 → 主循环里扫过去 → 写进原参数并复位
 do
