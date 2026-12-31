@@ -1,9 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeRe4 as normalizeSnapshot } from '../src/re4/snapshot.ts';
+import { dissolveUses } from '../src/re4/dissolveUse.ts';
 import { isRe4Snapshot } from '../src/types.ts';
 
 const settings = { weaponHideStorage: false, uiDissolveEnabled: true, uiDissolveTime: 1 };
+
+test('groups the places that use each dissolve preset', () => {
+  const t = (key, ...a) => key === 'disUseSep' ? ', ' : key + (a.length ? '[' + a.join('|') + ']' : '');
+  const uses = dissolveUses({
+    base: { presets: [{ name: 'A', dissolve: 'scan' }, { name: 'B' }] },
+    groups: [{ name: 'G', options: [{ name: 'a', dissolve: 'cell' }, { name: 'b', dissolve: 'hex' }, { name: 'c', label: 'C', dissolve: 'cell' }] },
+      { name: 'H', options: [{ name: 'a', dissolve: 'cell' }, { name: 'b', dissolve: 'cell' }] }],
+    states: [{ name: 's', dissolve: 'gone' }] }, ['cell', 'hex', 'scan'], t);
+  assert.deepEqual(uses.map(u => [u.preset, u.count, u.parts, u.only]), [
+    ['cell', 4, ['disUseSome[G|a, C]', 'disUseAll[H]'], 'H · a'], ['hex', 1, ['disUseSome[G|b]'], 'G · b'],
+    ['scan', 1, ['disUseSome[tabBase|A]'], 'tabBase · A'], ['gone', 1, ['disUseSome[tabStates|s]'], 'tabStates · s']]);
+  assert.deepEqual(dissolveUses({ base: { presets: {} }, groups: {}, states: {} }, [], t), []);
+});
 
 test('normalizes an empty RE4 scale editor', () => {
   for (const empty of [null, {}]) {

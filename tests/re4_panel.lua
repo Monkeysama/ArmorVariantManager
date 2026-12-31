@@ -843,3 +843,18 @@ for k in pairs(Text.zh) do assert(Text.en[k], "missing en text " .. k) end
 for k in pairs(Text.en) do assert(Text.zh[k], "missing zh text " .. k) end
 assert(Text.translator("zh")("coveredBy", "甲") == "被「甲」覆盖")
 print("PASS: RE4 panel texts have matching zh / en keys")
+
+-- 单独指定的溶解预设:按预设归拢,整组都用时只写「全部」,顺序同预设库
+do
+    local uses, by = require("ArmorVariantManager_Core.Games.RE4.Panel.PageDissolve").preset_uses({
+        base = { presets = { { name = "默认", dissolve = "扫描" }, { name = "B" } } },
+        groups = { { name = "整套", options = { { name = "完整", dissolve = "晶片" }, { name = "轻装", dissolve = "蜂窝" }, { name = "x", label = "脱外套", dissolve = "晶片" } } },
+            { name = "单件", options = { { name = "领带", dissolve = "晶片" }, { name = "尾巴", dissolve = "晶片" } } } },
+        states = { { name = "脱战", dissolve = "已删" } },
+    }, { { name = "晶片" }, { name = "蜂窝" }, { name = "扫描" } }, Text.translator("zh"))
+    local rows = {}
+    for i, u in ipairs(uses) do rows[i] = u.preset .. "=" .. u.count .. ":" .. table.concat(u.parts, "、") end
+    assert(table.concat(rows, "|") == "晶片=4:整套（完整、脱外套）、单件（全部）|蜂窝=1:整套（轻装）|扫描=1:整套造型（默认）|已删=1:条件状态（脱战）", table.concat(rows, "|"))
+    assert(by["蜂窝"].only == "整套 · 轻装" and by["没有"] == nil)
+end
+print("PASS: RE4 panel groups the places that use each dissolve preset")

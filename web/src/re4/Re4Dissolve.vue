@@ -4,6 +4,7 @@ import Re4DamageOverrides from './Re4DamageOverrides.vue';
 import Re4DissolveThumb from './Re4DissolveThumb.vue';
 import Re4EffectRange from './Re4EffectRange.vue';
 import Re4Num from './Re4Num.vue';
+import { dissolveUses } from './dissolveUse';
 import { computed, reactive, shallowRef, watch, ref, onBeforeUnmount, onDeactivated, onMounted } from 'vue';
 import { ElButton, ElColorPicker, ElDialog, ElInput, ElOption, ElSelect, ElSwitch } from '@reff/ui';
 import type { Re4Key, Re4Translate } from './i18n';
@@ -187,17 +188,14 @@ const to255 = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
 const hex = (v: unknown) => Array.isArray(v) && v.length >= 3 ? '#' + v.slice(0, 3).map(x => to255(Number(x)).toString(16).padStart(2, '0')).join('') : '#ffffff';
 // 预设卡片：指着的那张播放样例，以及用在哪里
 const hovered = shallowRef('');
-const refs = computed<[string, string][]>(() => {
-  const { base, groups, states } = props.snapshot, out: [string, string][] = [];
-  const add = (where: string, name?: string) => { if (name) out.push([where, name]); };
-  const list = <T,>(v: T[] | undefined): T[] => Array.isArray(v) ? v : [];   // Lua 空表可能编码成 {}
-  for (const p of list(base?.presets)) add(p.label ?? p.name, p.dissolve);
-  for (const g of list(groups)) for (const o of list(g.options)) add((g.label ?? g.name) + ' · ' + (o.label ?? o.name), o.dissolve);
-  for (const st of list(states)) add(st.label ?? st.name, st.dissolve);
-  return out;
-});
-const usage = (name: string) => [lib.value?.default === name && props.t('dissolveDefault'), lib.value?.recolor === name && props.t('recolorLabel'),
-  ...refs.value.filter(r => r[1] === name).map(r => r[0]), effects.value?.light === name && props.t('disLight')].filter(Boolean).join('、') || props.t('disUnused');
+const uses = computed(() => dissolveUses(props.snapshot, presets.value.map(p => p.name), props.t));
+// 卡片上只写概要（用了一处写名字，多处写数量），完整的在悬停提示和「单独指定」里
+const usage = (name: string, full = false) => {
+  const use = uses.value.find(u => u.preset === name);
+  const own = !use ? [] : full ? use.parts : [use.count === 1 ? use.only : props.t('disUseCount', use.count)];
+  return [lib.value?.default === name && props.t('dissolveDefault'), lib.value?.recolor === name && props.t('recolorLabel'),
+    ...own, effects.value?.light === name && props.t('disLight')].filter(Boolean).join(props.t('disUseSep')) || props.t('disUnused');
+};
 const shownColor = reactive(new Map<string, string>());
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 function parseColor(value: string | null): number[] | null {
@@ -392,10 +390,10 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="lib && snapshot.configVersion === 3" class="field">
         <span>{{ t('disRefs') }}</span>
-        <div class="re4-row">
-          <span v-for="[where, name] in refs" :key="where">{{ where }} → {{ name }}</span>
-          <span v-if="!refs.length" class="re4-muted re4-small">{{ t('disRefsNone') }}</span>
-        </div>
+        <dl v-if="uses.length" class="uses">
+          <template v-for="u in uses" :key="u.preset"><dt>{{ u.preset }}</dt><dd>{{ u.parts.join(t('disUseSep')) }}</dd></template>
+        </dl>
+        <div v-else class="re4-row"><span class="re4-muted re4-small">{{ t('disRefsNone') }}</span></div>
       </div>
       <div v-if="effects?.light" class="field">
         <span>{{ t('disLight') }}</span>
@@ -411,7 +409,7 @@ onBeforeUnmount(() => {
     <section v-if="lib" class="re4-panel re4-panel-body dis">
       <div class="re4-panel-title">{{ t('dissolvePresets') }}</div>
       <div class="tiles" role="group" :aria-label="t('dissolvePresets')">
-        <button v-for="p in presets" :key="p.name" type="button" class="tile" :aria-pressed="p.name === editing" @click="editing = p.name"
+        <button v-for="p in presets" :key="p.name" type="button" class="tile" :aria-pressed="p.name === editing" :title="p.name + ' · ' + usage(p.name, true)" @click="editing = p.name"
           @pointerenter="hovered = p.name" @pointerleave="hovered = ''" @focus="hovered = p.name" @blur="hovered = ''">
           <Re4DissolveThumb :preset="p" :active="hovered === p.name || (rolling && p.name === editing)" />
           <b>{{ p.name }}</b><small>{{ usage(p.name) }}</small>
@@ -687,11 +685,14 @@ onBeforeUnmount(() => {
 .group { border-top: 1px solid var(--el-border-color); padding-top: 10px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 8px; }
 .tile { display: grid; gap: 2px; align-content: start; padding: 7px 8px; text-align: left; font: inherit; color: inherit; background: transparent; border: 1px solid var(--el-border-color); border-radius: 8px; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
-.tile small { color: var(--avm-muted); }
+.tile small { color: var(--avm-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uses { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; padding-top: 3px; }
+.uses dt { max-width: 14em; overflow-wrap: anywhere; }
+.uses dd { margin: 0; color: var(--avm-muted); }
 .tile:hover { border-color: var(--el-color-primary); }
 .tile[aria-pressed=true] { border-color: var(--el-color-primary); box-shadow: inset 0 0 0 1px var(--el-color-primary); }
 .tile.new { align-content: center; text-align: center; border-style: dashed; }
 .adjust-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .adjust-head .re4-panel-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-@media (max-width: 560px) { .field { grid-template-columns: minmax(0, 1fr); } .field > span:empty { display: none; } }
+@media (max-width: 560px) { .uses { grid-template-columns: minmax(0, 1fr); } .field { grid-template-columns: minmax(0, 1fr); } .field > span:empty { display: none; } }
 </style>

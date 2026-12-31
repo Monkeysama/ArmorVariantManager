@@ -486,17 +486,40 @@ local function look_settings(ctx, current, x, y, w, main)
     return y + 10
 end
 
--- 单独指定了溶解预设的地方:{ 名字, 预设 }
-local function preset_refs(snap)
-    local out = {}
-    local function add(where, name) if name and name ~= "" then out[#out + 1] = { where, name } end end
-    for _, p in ipairs(snap.base and snap.base.presets or {}) do add(p.label or p.name, p.dissolve) end
-    for _, g in ipairs(snap.groups or {}) do
-        for _, o in ipairs(g.options or {}) do add((g.label or g.name) .. " · " .. (o.label or o.name), o.dissolve) end
+-- 单独指定了溶解预设的地方,按预设归拢:{ { preset, count, parts, only }, ... };同一组的选项合成一条,
+-- 整组都用它时只写「全部」。和网页的 dissolveUse.ts 一致
+local function preset_uses(snap, list, t)
+    local out, by_name = {}, {}
+    local function add(title, items)
+        local names, seen = {}, {}
+        for _, o in ipairs(items or {}) do
+            local name = o.dissolve
+            if name and name ~= "" then
+                if not names[name] then names[name] = {}; seen[#seen + 1] = name end
+                table.insert(names[name], o.label or o.name)
+            end
+        end
+        for _, name in ipairs(seen) do
+            local n, use = names[name], by_name[name]
+            if not use then
+                use = { preset = name, count = 0, parts = {}, rank = #list + #out + 1 }
+                by_name[name], out[#out + 1] = use, use
+            end
+            use.count = use.count + #n
+            use.only = title .. " · " .. n[1]
+            use.parts[#use.parts + 1] = #n > 1 and #n == #items and t("disUseAll", title)
+                or t("disUseSome", title, table.concat(n, t("disUseSep")))
+        end
     end
-    for _, s in ipairs(snap.states or {}) do add(s.label or s.name, s.dissolve) end
-    return out
+    add(t("tabBase"), snap.base and snap.base.presets)
+    for _, g in ipairs(snap.groups or {}) do add(g.label or g.name, g.options) end
+    add(t("tabStates"), snap.states)
+    -- 按预设库的顺序;引用的预设已不在库里时排在最后
+    for i, p in ipairs(list) do if by_name[p.name] then by_name[p.name].rank = i end end
+    table.sort(out, function(a, b) return a.rank < b.rank end)
+    return out, by_name
 end
+Page.preset_uses = preset_uses
 
 local function argb(c)
     local function b(v) return math.floor(math.max(0, math.min(1, tonumber(v) or 0)) * 255 + 0.5) end
@@ -504,20 +527,25 @@ local function argb(c)
 end
 
 -- 预设卡片:颜色、名字、用在哪里
-local function preset_tiles(ctx, st, lib, list, refs, x, y, w)
+local function preset_tiles(ctx, st, lib, list, uses, x, y, w)
     local t = ctx.t
     local f = W.flow(x, y, w, 8, 56)
     local light = (ctx.snap.settings.effects or {}).light
     for _, p in ipairs(list) do
-        local use = {}
-        if lib.default == p.name then use[#use + 1] = t("dissolveDefault") end
-        if lib.recolor == p.name then use[#use + 1] = t("recolorLabel") end
-        for _, r in ipairs(refs) do if r[2] == p.name then use[#use + 1] = r[1] end end
-        if light == p.name then use[#use + 1] = t("disLight") end
-        local text = #use > 0 and table.concat(use, "、") or t("disUnused")
+        -- 卡片上只写概要(用了一处写名字,多处写数量),完整的在悬停提示和「单独指定」里
+        local function usage(full)
+            local out, use = {}, uses[p.name]
+            if lib.default == p.name then out[#out + 1] = t("dissolveDefault") end
+            if lib.recolor == p.name then out[#out + 1] = t("recolorLabel") end
+            if use and full then for _, part in ipairs(use.parts) do out[#out + 1] = part end
+            elseif use then out[#out + 1] = use.count == 1 and use.only or t("disUseCount", use.count) end
+            if light == p.name then out[#out + 1] = t("disLight") end
+            return #out > 0 and table.concat(out, t("disUseSep")) or t("disUnused")
+        end
+        local text = usage()
         local bw = math.min(w, 128)
         local bx, by = f:place(bw, 56)
-        if W.button("", bx, by, bw, 56, { pressed = p.name == st.dis_edit, tip = p.name .. " · " .. text }) then
+        if W.button("", bx, by, bw, 56, { pressed = p.name == st.dis_edit, tip = p.name .. " · " .. usage(true) }) then
             st.dis_edit, st.dis_naming = p.name, nil
         end
         local a, b = C.faint, nil
@@ -719,7 +747,7 @@ function Page.draw(ctx, x, y, w)
     end
     local lib = type(s.dissolvePresets) == "table" and s.dissolvePresets or nil
     local list = lib and type(lib.list) == "table" and lib.list or {}
-    local refs = preset_refs(snap)
+    local uses, uses_of = preset_uses(snap, list, t)
 
     -- 使用时机
     W.h2(t("dissolveTransition"), x, cy)
@@ -763,10 +791,11 @@ function Page.draw(ctx, x, y, w)
         cy = cy + W.note(t("recolorHint"), x, cy, w) + 8
     end
     if lib and snap.configVersion == 3 then
-        local rows = {}
-        for _, r in ipairs(refs) do rows[#rows + 1] = r[1] .. " → " .. r[2] end
         local rx = label_row(t("disRefs"))
-        hint_after(rx, #rows > 0 and table.concat(rows, "    ") or t("disRefsNone"))
+        for _, u in ipairs(uses) do
+            hint_after(rx, u.preset .. ": " .. table.concat(u.parts, t("disUseSep")))
+        end
+        if #uses == 0 then hint_after(rx, t("disRefsNone")) end
     end
     local light = (s.effects or {}).light
     if light and light ~= "" and snap.character and snap.character ~= "" then
@@ -790,7 +819,7 @@ function Page.draw(ctx, x, y, w)
         W.h2(t("dissolvePresets"), x, cy)
         cy = cy + 28
         if #list == 0 then cy = cy + W.note(t("dissolveNone"), x, cy, w) + 6 end
-        cy = preset_tiles(ctx, st, lib, list, refs, x, cy, w)
+        cy = preset_tiles(ctx, st, lib, list, uses_of, x, cy, w)
         for _, p in ipairs(list) do if p.name == st.dis_edit then current = p end end
         local f = W.flow(x, cy, w, 6, 26)
         if f:button(t("dissolvePresetNew")) then st.dis_naming, st.dis_kit = { mode = "new" }, nil end

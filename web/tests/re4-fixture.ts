@@ -225,6 +225,7 @@ export function installRe4Fixture() {
   let disDefault = '默认', disRecolor = '', disRecolorTint = true;
   // 溶解预设引用:'base|预设' / 'g:组|选项' → 预设名
   const disRefs: Record<string, string> = { 'base|原版': '蓝光六边形' };
+  if (params.has('re4-parts')) for (const g of config.groups) for (const o of g.order) disRefs[`g:${g.name}|${o}`] = g.multi ? '蓝光六边形' : '默认';
   const disPreset = (name: string) => disList.find(p => p.name === name) ?? fail('溶解预设不存在');
   let nextId = 4;
   const presets: Preset[] = [
