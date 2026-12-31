@@ -1115,6 +1115,7 @@ function Main.start(ctx)
     -- 自己加载的 resource 和 holder 都存进 style_textures 一直持有(实测不持有会闪退)
     local style_textures = {}
     local dissolve_styles = DissolveStyles.new({
+        on_texture = function(mesh, j) if Main.fur_shell then Main.fur_shell.touch(mesh, j, true) end end,
         load_texture = function(path)
             local res = sdk.create_resource("via.render.TextureResource", path)
             if not res then return nil end

@@ -100,7 +100,7 @@ local function mesh(master)
         if method == "get_MaterialNum" then return 1
         elseif method == "getMaterialName" then return "Coat"
         elseif method == "getMaterialVariableNum" then return #VARS
-        elseif method == "getMaterialVariableName" then return VARS[a + 1]
+        elseif method == "getMaterialVariableName" then return self.names and not self.names[VARS[a + 1]] and "-" or VARS[a + 1]
         elseif method == "getMaterialVariableType" then return FLOAT[VARS[a + 1]] and 1 or 4
         elseif method == "getMaterialFloat" then return self.v[VARS[a + 1]]
         elseif method == "getMaterialFloat4" then local t = self.v[VARS[a + 1]]; return { x = t.x, y = t.y, z = t.z, w = t.w }
@@ -116,7 +116,8 @@ local function mesh(master)
     end
     return m
 end
-local styles = Styles.new({ load_texture = tex, presets = function() return lib end,
+local touched = {}
+local styles = Styles.new({ on_texture = function(m) touched[m] = (touched[m] or 0) + 1 end, load_texture = tex, presets = function() return lib end,
     masters = function(m) return { Coat = m.master } end, resource = function(m) return m.master end,
     position = function() return { x = 0, y = 1, z = 0 } end, vec4 = Vector4f.new })
 Dissolve.styles, Dissolve.resource = styles, function(m) return m.master end
@@ -172,6 +173,31 @@ Dissolve.drive_material(hp, 0, true, 0.25, true)
 assert(hp.v.Dissolve_Flag.y == 1); near(hp.v.Dissolve_Rate.x, 0.25)
 Dissolve.drive_material(hp, 0, true, 1, true); run(0.05)
 assert(hp.v.Dissolve_Rate.x == 0 and hp.v.Dissolve_Flag.y == 0); lib.default = "旧"
+
+-- 毛丝模板:参数少一些,同一个预设照样用;换过贴图、还原贴图后各通知一次
+local FUR = "MasterMaterial/RE4_lilToon2_Fur_DissolveFX.mmtr"
+local function fur()
+    local m = mesh(FUR); m.names = { Fur_HeightCurve = true }
+    for _, n in ipairs({ "Dissolve_Rate", "Dissolve_Flag", "Dissolve_Edge", "Dissolve_EdgeColor", "Dissolve_Misc", "Dissolve_Limb", "DissolveFX_Switch",
+        "DissolveFX_Color2", "DissolveFX_Ahead", "DissolveFX_Behind", "Look2_BaseColor", "BaseColor", "LIL_ShadowColor" }) do m.names[n] = true end
+    return m
+end
+assert(Styles.shape_kind(FUR) == "opaque" and Styles.has_fx(FUR) and not Styles.has_fx("x/RE4_lilToon2_Fur.mmtr"))
+local strands, cloth = fur(), mesh()
+switch(strands, false, "shards"); switch(cloth, false, "shards"); run(0.5)
+for _, n in ipairs({ "Dissolve_Rate", "Dissolve_Flag", "Dissolve_Limb", "Dissolve_Misc", "Dissolve_Edge", "Dissolve_EdgeColor", "DissolveFX_Ahead", "DissolveFX_Behind" }) do
+    for _, c in ipairs({ "x", "y", "z", "w" }) do near(strands.v[n][c], cloth.v[n][c], "strands follow the clothes " .. n) end
+end
+assert(touched[strands] == 1 and strands.on); run(1)
+assert(not strands.on and touched[strands] == 2 and strands.v.Dissolve_Rate.x == 0 and strands.tex[2].path == "a/noise.tex")
+do
+    local m = fur()
+    Styles.preset_shape(lib, "绯", "shards")
+    assert(Dissolve.recolor_begin(m, 0, "绯", { Look2_BaseColor = { 1, 0.4, 0.5, 1 }, Look2_ShadowColor = { 0, 0, 0, 1 } }, { 1, 0, 0 }))
+    assert(m.v.DissolveFX_Switch.y == 1 and m.v.Look2_BaseColor.y == 0.4 and m.v.Look2_ShadowColor.w == 0, "only what the template has")
+    Dissolve.recolor_end(m, 0)
+    assert(m.v.DissolveFX_Switch.y == 0 and m.v.Look2_BaseColor.x == 0)
+end
 
 -- ============================================================ 溶解换色。loop 与 Main 的每帧顺序相同
 local pending, committed = nil, 0

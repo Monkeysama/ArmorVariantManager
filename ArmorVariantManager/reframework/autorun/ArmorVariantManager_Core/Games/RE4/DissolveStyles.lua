@@ -170,12 +170,14 @@ local SHAPE_MASTERS = {
     ["re4_liltoon2_transparentdepth_dissolve_shapetest.mmtr"] = "forward",
     ["re4_liltoon2_dissolvefx.mmtr"] = "opaque",
     ["re4_liltoon2_transparentdepth_dissolvefx.mmtr"] = "forward",
+    ["re4_liltoon2_fur_dissolvefx.mmtr"] = "opaque",
 }
 function Styles.shape_kind(path) return SHAPE_MASTERS[basename(path)] end
 -- 带双色前沿、溶解换色的模板(DissolveFX_* 与 Look2_* 参数)
 local FX_MASTERS = {
     ["re4_liltoon2_dissolvefx.mmtr"] = true,
     ["re4_liltoon2_transparentdepth_dissolvefx.mmtr"] = true,
+    ["re4_liltoon2_fur_dissolvefx.mmtr"] = true,     -- 毛丝:参数同名,没有命中波纹、边缘光和叠加层的新颜色
 }
 function Styles.has_fx(path) return FX_MASTERS[basename(path)] == true end
 
@@ -500,6 +502,7 @@ end
 --   presets() -> 全局预设库            (clean_presets 的表)
 --   position(source, mesh) -> 角色根节点的世界位置
 --   masters(mesh) -> 材质名到 MMTR 路径的映射，object_pose(mesh) -> 对象世界位置和旋转
+--   on_texture(mesh, j)                 (可选,换过或还原过贴图之后调:毛丝要重新认一次材质)
 --   random(n) -> 1..n                   (可选,测试注入)
 --   vec4(x, y, z, w) -> 写入用的向量    (游戏里是 Vector4f.new)
 -- }
@@ -524,6 +527,11 @@ function Styles.new(opt)
     local function master(mesh, j)
         local paths = opt.masters and opt.masters(mesh)
         return paths and paths[mesh:call("getMaterialName", j)]
+    end
+
+    local function set_texture(mesh, j, slot, h)
+        try(function() mesh:call("setMaterialTexture", j, slot, h) end)
+        if opt.on_texture then try(function() opt.on_texture(mesh, j) end) end
     end
 
     local function mat_key(mesh, j)
@@ -613,7 +621,7 @@ function Styles.new(opt)
         if row.resource and row.resource ~= opt.resource(row.mesh) and not relocate(row) then return end
         if row.slot and row.orig_path then
             local h = holder(row.orig_path)
-            if h then try(function() row.mesh:call("setMaterialTexture", row.j, row.slot, h) end) end
+            if h then set_texture(row.mesh, row.j, row.slot, h) end
         end
         if row.look_slot then
             local h = holder(row.look_path)
@@ -949,7 +957,7 @@ function Styles.new(opt)
                     row.orig_path = path_of(try(function() return mesh:call("getMaterialTexture", j, slot) end))
                     if row.orig_path then
                         row.slot = slot
-                        try(function() mesh:call("setMaterialTexture", j, slot, h) end)
+                        set_texture(mesh, j, slot, h)
                     end
                 end
             end
