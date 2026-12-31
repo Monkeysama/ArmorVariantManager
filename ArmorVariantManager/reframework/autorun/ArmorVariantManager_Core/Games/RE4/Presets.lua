@@ -19,7 +19,8 @@
 --
 -- 匹配:预设的"指纹"是它记录的材质名(整套造型快照 + 状态组选项写到的材质),按槛位和当前模型比:
 --   full    当前模型每个有材质的槛位,材质名集合都和指纹完全相同
---   partial 至少一个槛位的重合度(交集 / 并集)达到 SLOT_MATCH_THRESHOLD
+--   partial 身体的重合度(交集 / 并集)达到 SLOT_MATCH_THRESHOLD。同一个人物的不同服装常共用脸和头发,
+--           只有这些对得上不算。指纹或当前模型没有身体材质时,任意一个槛位达到即可
 --   none    其他
 -- 指纹里有、当前模型上没有的槛位(比如没穿护甲)不参与判断。
 -- 护甲跟随身体(armor_mirrors_body)时配置里通常没有护甲的材质,护甲按身体的指纹比。
@@ -123,6 +124,7 @@ function Presets.match(cfg, live_sets)
     end
     if not any_slot then return "none", ratios end
     if all_equal then return "full", ratios end
+    if fp.body and ratios.body then any_ok = ratios.body >= Presets.SLOT_MATCH_THRESHOLD end
     return any_ok and "partial" or "none", ratios
 end
 

@@ -39,6 +39,18 @@ do
     assert(Presets.match(cfg, live({}, {})) == "none", "no live slots")
 end
 
+-- 同一个人物的不同服装共用脸和少数身体材质:看身体的重合度,脸相同不算
+do
+    local cfg = cfg_with({skin = true, coat = true, belt = true}, {h = true})
+    local m, ratios = Presets.match(cfg, live({"skin", "x", "y"}, {"h"}))
+    assert(m == "none" and ratios.head == 1 and ratios.body == 0.2, "a shared head does not make a preset fit")
+    assert(Presets.match(cfg, live({"skin", "x"}, {"h"})) == "partial", "a body at the threshold fits partly")
+    assert(Presets.match(cfg, live({"skin", "x", "y"}, {"h"}, {"skin", "coat", "belt"})) == "none", "armor does not replace the body")
+    assert(Presets.match(cfg, live({}, {"h"})) == "full", "no body on the model: the other slots decide")
+    local head_only = {version = 3, base = {presets = {A = {head = {materials = {h = true}}}}}, groups = {}}
+    assert(Presets.match(head_only, live({"x"}, {"h"})) == "partial", "a preset without body materials is judged by what it records")
+end
+
 -- 护甲跟随身体:配置里没有护甲的材质,护甲按身体的指纹比
 do
     local cfg = cfg_with({a = true, b = false}, {h = true})
@@ -61,6 +73,7 @@ do
     assert(pick(fits) == nil and pick(cfg_with({a = true}, {q = true})) == nil, "a config that fits, even partly, stays")
     assert(pick({version = 3, base = {presets = {}}, groups = {}}) == nil, "a blank config stays")
     assert(pick(foreign, live({}, {"h"})) == nil, "no body materials yet")
+    assert(pick(cfg_with({x = true, y = true}, {h = true})) == "mod", "changing outfits on the same head still loads the preset")
     list[#list + 1] = entry("ada", fits, "Ada")
     assert(pick(foreign) == "mod", "presets of other characters do not count")
     list[#list + 1] = entry("backup", fits)
