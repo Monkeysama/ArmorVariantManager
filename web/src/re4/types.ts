@@ -118,6 +118,8 @@ export interface Re4Presets {
   dirty?: boolean;
   /** 自动加载过的预设名,点「知道了」后没有 */
   auto?: string;
+  /** 当前配置不适用,自动换成过空白配置,点「知道了」后没有 */
+  blanked?: boolean;
   list: Re4PresetEntry[]; better: { id: string; name: string }[]; autosaves: { name: string; time: number }[];
 }
 // palette-exported:exact = 取自 mod 的 mdf2;否则 reason 写明为什么读不到、只用了运行时数据

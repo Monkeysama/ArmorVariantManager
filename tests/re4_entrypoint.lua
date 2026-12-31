@@ -952,9 +952,44 @@ do
 
     f = run({player = true, config = foreign, reff = true, files = {[PRESETS .. "_index.json"] = index,
         [PRESETS .. "mod_a.json"] = preset("新衣服", fits), [PRESETS .. "mod_b.json"] = preset("备用", fits)}})
-    assert(f[CONFIG_PATH].source_preset == nil and f[AUTOSAVE] == nil, "two fitting presets: the config is left alone")
+    local function blank(c) return c.source_preset == nil and next(c.base.presets) == nil and #c.groups == 0 end
+    assert(blank(f[CONFIG_PATH]) and f[CONFIG_PATH].auto_blank == true, "two fitting presets: blank, the choice is the user's")
+    S.equal(f[AUTOSAVE].entries[1].config.base.presets.A.body.materials, {cloth1 = true})
+
+    -- 没有适用的预设:换成空白,旧配置藏掉的材质恢复显示;空白没有「不适用」,也不算有改动未保存
+    local hides = v3({cloth1 = true}, {Face = false}, {horn = true})
+    local none = {[PRESETS .. "_index.json"] = {ids = {"mod_b"}}, [PRESETS .. "mod_b.json"] = preset("别的", hides)}
+    f, m, h, step = run({player = true, config = hides, reff = true, files = none})
+    assert(blank(f[CONFIG_PATH]))
+    S.equal(m.head.state(), {Face = true}, "nothing of the old config stays on the model")
+    a, s = h["monkeysama.avm.action"], h["monkeysama.avm.snapshot"]()
+    assert(s.presets.blanked == true and s.presets.current == nil and s.presets.dirty == false and #s.presets.autosaves == 1)
+    assert(a({kind = "preset-dismiss", character = "Leon"}).presets.blanked == nil)
+    a({kind = "autosave-restore", character = "Leon", index = 1})
+    for _ = 1, 80 do step() end
+    assert(f[CONFIG_PATH].base.presets.A.body.materials.cloth1 == true, "the user's own choice is not replaced by a blank config")
+
+    -- 和来源预设一样的配置只记预设 id,不占自动保存
+    local clean = S.copy(hides); clean.source_preset = "mod_b"
+    f = run({player = true, config = clean, reff = true, files = none})
+    assert(blank(f[CONFIG_PATH]) and f[CONFIG_PATH].auto_blank == "mod_b" and f[AUTOSAVE] == nil)
+
+    -- 换回原来的模型(存盘后重新启动):恢复;动过的空白配置不碰
+    local back = v3({}, {}, {}); back.base = {active = "", order = {}, presets = {}}
+    back.auto_blank = "mod_a"
+    local lib_a = {[PRESETS .. "_index.json"] = {ids = {"mod_a", "mod_c"}}, [PRESETS .. "mod_a.json"] = preset("新衣服", fits), [PRESETS .. "mod_c.json"] = preset("备用", fits)}
+    f, m = run({player = true, config = back, reff = true, files = lib_a})
+    assert(f[CONFIG_PATH].source_preset == "mod_a" and f[CONFIG_PATH].auto_blank == nil and f[AUTOSAVE] == nil)
+    S.equal(m.body.state(), {Skin = true, Jacket = false})
+    back.auto_blank = true
+    f = run({player = true, config = back, reff = true, files = {[AUTOSAVE] = {entries = {{name = "x", time = 1, config = foreign}, {name = "y", time = 1, config = fits}}}}})
+    assert(f[CONFIG_PATH].base.presets.A.body.materials.Jacket == false and #f[AUTOSAVE].entries == 1)
+    local edited = S.copy(back)
+    edited.groups = {{name = "G", options = {["1"] = {}}, order = {"1"}, active = ""}}
+    f = run({player = true, config = edited, reff = true, files = lib_a})
+    assert(f[CONFIG_PATH].source_preset == nil and #f[CONFIG_PATH].groups == 1, "an edited blank config belongs to the user")
 end
-print("PASS: RE4 loads the only fitting preset once when the current config does not fit the model")
+print("PASS: RE4 replaces a config that does not fit the model with the only fitting preset or a blank config, and restores it with its model")
 
 -- 穿着护甲 + armor 照抄 body:定位 body 的材质时 armor 上同名材质一起显示(游戏把 body 换成了 armor);
 -- 关掉照抄时 armor 和其它槛位一样整个隐藏

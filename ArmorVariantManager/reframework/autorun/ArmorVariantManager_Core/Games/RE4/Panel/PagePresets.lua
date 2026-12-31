@@ -23,15 +23,15 @@ function Page.draw(ctx, x, y, w)
 
     -- 自动加载的说明 / 更合适的预设提醒
     local better = p.current ~= "full" and #p.better > 0 and not p.dismissed
-    if p.auto or better then
+    if p.auto or better or p.blanked then
         local names = {}
         for _, b in ipairs(p.better) do names[#names + 1] = "「" .. b.name .. "」" end
-        local text = p.auto and t("autoHint", p.auto) or t("betterHint", #p.better, table.concat(names))
+        local text = p.auto and t("autoHint", p.auto) or better and t("betterHint", #p.better, table.concat(names)) or t("blankedHint")
         local lines = D.wrap(W.small(), text, w - 130)
         local bh = math.max(40, #lines * 18 + 16)
         W.panel_box(x, cy, w, bh, C.signal)
         for i, l in ipairs(lines) do D.text(l, x + 12, cy + 9 + (i - 1) * 18, C.text, W.small()) end
-        if W.button(t(p.auto and "gotIt" or "notNow"), x + w - 100, cy + (bh - 26) / 2, 88, 26, { font = W.small() }) then
+        if W.button(t((p.auto or not better) and "gotIt" or "notNow"), x + w - 100, cy + (bh - 26) / 2, 88, 26, { font = W.small() }) then
             ctx.act({ kind = "preset-dismiss" })
         end
         cy = cy + bh + 10

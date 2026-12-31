@@ -1283,7 +1283,7 @@ function Main.start(ctx)
 
     -- ============================================================
     -- 预设库(v3),见 Presets.lua。当前配置是唯一生效的那份,预设只是套用的来源;
-    -- 套用 = 当前配置先进自动保存,再整份换成预设的内容。自动加载的条件见 Presets.auto_pick。
+    -- 套用 = 当前配置先进自动保存,再整份换成预设的内容。自动更换的条件见 Main.auto_load。
     -- ============================================================
     local preset_lib = Presets.library({
         preset_files = ctx.preset_files, perf = ctx.perf,
@@ -1297,6 +1297,8 @@ function Main.start(ctx)
     local preset_dismissed = {}
     -- 自动加载过的预设:[配置键] = 预设 id,面板据此提示;用户点「知道了」或自己换了配置后清掉
     Main.auto_loaded = {}
+    -- 自动换成过空白配置:[配置键] = true,同样只用来提示
+    Main.auto_blanked = {}
     local auto_watch = profile.name == "RE4" and Presets.auto_watch() or nil
 
     local function live_sets_of(source) return Presets.live_sets(Utils.all_enabled_preset(source)) end
@@ -1316,7 +1318,7 @@ function Main.start(ctx)
 
     -- 原地换内容:其他地方(解算缓存、面板)拿着的是同一个表
     local function replace_config(cfg, new)
-        for key, c in pairs(loaded_configs) do if c == cfg then Main.auto_loaded[key] = nil end end
+        for key, c in pairs(loaded_configs) do if c == cfg then Main.auto_loaded[key], Main.auto_blanked[key] = nil, nil end end
         for k in pairs(cfg) do cfg[k] = nil end
         for k, v in pairs(normalize_config(new)) do cfg[k] = v end
         Main.adopt_dissolves(cfg)
@@ -1330,20 +1332,42 @@ function Main.start(ctx)
         return out
     end
 
-    -- 当前配置和来源预设的内容是否相同。版本号和来源标记不算;空表和缺省视为相同(json 读回来空数组会变成缺省)
+    -- 当前配置和来源预设的内容是否相同。版本号和来源标记不算;空表(包括里面只有空表的)和缺省视为相同:
+    -- json 读回来空数组会变成缺省,模组作者写的预设也常缺空的部位
     local function same_content(a, b, top)
         if type(a) ~= "table" or type(b) ~= "table" then
-            if a == nil and type(b) == "table" then return next(b) == nil end
-            if b == nil and type(a) == "table" then return next(a) == nil end
-            return a == b
+            local t = a == nil and b or b == nil and a
+            if type(t) ~= "table" then return a == b end
+            for _, v in pairs(t) do if not same_content(nil, v) then return false end end
+            return true
         end
         for k, v in pairs(a) do
-            if not (top and (k == "source_preset" or k == "version")) and not same_content(v, b[k]) then return false end
+            if not (top and (k == "source_preset" or k == "version" or k == "auto_blank")) and not same_content(v, b[k]) then return false end
         end
         for k, v in pairs(b) do
-            if not (top and (k == "source_preset" or k == "version")) and a[k] == nil and not same_content(nil, v) then return false end
+            if not (top and (k == "source_preset" or k == "version" or k == "auto_blank")) and a[k] == nil and not same_content(nil, v) then return false end
         end
         return true
+    end
+
+    -- 有改动未保存:没有来源预设,或者内容和来源预设不同
+    function Main.config_dirty(cfg)
+        local src = cfg.source_preset and preset_lib.effective(cfg.source_preset)
+        return not src or not same_content(cfg, src.config, true)
+    end
+
+    -- 清空造型内容、保留设定的配置,见 new_blank_config
+    function Main.blank_of(cfg)
+        local new = ModelV3.new_config()
+        new.material_notes = deep_copy(cfg.material_notes)
+        new.armor_mirrors_body = cfg.armor_mirrors_body
+        new.height_override = deep_copy(cfg.height_override)
+        return new
+    end
+
+    -- 自动换上的空白配置,用户还没动过
+    function Main.untouched_blank(cfg)
+        return cfg.auto_blank ~= nil and same_content(cfg, normalize_config(Main.blank_of(cfg)), true)
     end
 
     local function preset_view(kind_id, source)
@@ -1359,10 +1383,12 @@ function Main.start(ctx)
         -- 来源是被覆盖过的 mod 预设时,按覆盖它的那份看(名字相同,内容是自己存的)
         local src = cfg and cfg.source_preset and preset_lib.effective(cfg.source_preset) or nil
         return {
-            current = current,
+            -- 空白配置没有适用不适用
+            current = current and next(Presets.fingerprint(cfg)) ~= nil and current or nil,
             source = src,
-            -- 有改动未保存:没有来源预设,或者内容和来源预设不同。加载别的预设前据此提醒
-            dirty = cfg ~= nil and (not src or not same_content(cfg, src.config, true)),
+            -- 加载别的预设前据此提醒
+            dirty = cfg ~= nil and Main.config_dirty(cfg) and not Main.untouched_blank(cfg),
+            blanked = Main.auto_blanked[key] == true,
             presets = ranked, better = better,
             dismissed = preset_dismissed[key] == live_signature(live),
             auto = Main.auto_loaded[key] and preset_lib.get(Main.auto_loaded[key]) or nil,
@@ -1371,6 +1397,7 @@ function Main.start(ctx)
     end
 
     local function dismiss_preset_hint(kind_id, source)
+        Main.auto_blanked[cfg_key(kind_id)] = nil
         if Main.auto_loaded[cfg_key(kind_id)] then Main.auto_loaded[cfg_key(kind_id)] = nil; return true end
         preset_dismissed[cfg_key(kind_id)] = live_signature(live_sets_of(source))
         return true
@@ -1380,7 +1407,9 @@ function Main.start(ctx)
         local key = cfg_key(kind_id)
         local cfg, e = loaded_configs[key], preset_lib.get(id)
         if not cfg or not e or not ModelV3.is_v3(cfg) then return false end
-        preset_lib.autosave_push(key, string.format(T("autosave_before_apply"), preset_lib.label(e)), cfg)
+        if not Main.untouched_blank(cfg) then
+            preset_lib.autosave_push(key, string.format(T("autosave_before_apply"), preset_lib.label(e)), cfg)
+        end
         local new = deep_copy(e.config)
         new.version = ModelV3.VERSION
         replace_config(cfg, new)
@@ -1389,14 +1418,53 @@ function Main.start(ctx)
         return true
     end
 
-    -- 玩家的模型稳定后查一次当前配置合不合适(条件见 Presets.auto_pick)。换了配置时返回 true
+    -- 自动换上的空白配置没动过、模型又换回来了:恢复被换下的那份
+    function Main.restore_displaced(key, kind_id, config, live)
+        if not Main.untouched_blank(config) then return false end
+        local e, k = Presets.displaced(preset_lib, config, live, key)
+        local new, id
+        if e then
+            new, id = deep_copy(e.config), config.auto_blank
+        elseif k then
+            new = deep_copy(preset_lib.autosave_take(key, k).config)
+        else
+            return false
+        end
+        new.version = ModelV3.VERSION
+        replace_config(config, new)
+        if id then config.source_preset = id end
+        commit(kind_id, true, true)
+        auto_watch.forget(key)
+        return true
+    end
+
+    -- 玩家的模型稳定后查一次当前配置合不合适。完全不适用的配置不继续用:恰好有一个完全适用的预设就加载它,
+    -- 否则换成空白配置,换回原来的模型时再恢复。换了配置时返回 true
     function Main.auto_load(target, kind_id, config, identity)
         if not auto_watch or not identity or not auto_watch.settled(target.id, identity) then return false end
         if not ModelV3.is_v3(config) then return false end
         local key, live = cfg_key(kind_id), live_sets_of(target.source)
+        if Main.restore_displaced(key, kind_id, config, live) then
+            log.info("[ArmorVariantManager] " .. key .. ": the model is back, restored its config")
+            return true
+        end
         if not auto_watch.first(key, live_signature(live)) then return false end
-        local e = Presets.auto_pick(preset_lib, config, live, key)
-        if not e or not apply_preset(kind_id, e.id) then return false end
+        local unfit = Presets.unfit(config, live)
+        if not unfit and not Main.untouched_blank(config) then return false end
+        local e = Presets.only_full(preset_lib, live, key)
+        if not e then
+            if not unfit then return false end
+            -- 和来源预设一样的配置不用进自动保存,记下预设就能恢复,免得来回换模型把自动保存挤满
+            local clean = not Main.config_dirty(config) and config.source_preset or nil
+            if not clean then preset_lib.autosave_push(key, T("autosave_before_auto_blank"), config) end
+            replace_config(config, Main.blank_of(config))
+            config.auto_blank = clean or true
+            commit(kind_id, true, true)
+            Main.auto_blanked[key] = true
+            log.info("[ArmorVariantManager] " .. key .. ": current config does not fit the model, switched to a blank config")
+            return true
+        end
+        if not apply_preset(kind_id, e.id) then return false end
         Main.auto_loaded[key] = e.id
         log.info("[ArmorVariantManager] " .. key .. ": current config does not fit the model, loaded preset " .. e.id)
         return true
@@ -1413,10 +1481,7 @@ function Main.start(ctx)
         if not cfg or not ModelV3.is_v3(cfg) then return false end
         local look = (capture and source) and Utils.capture_current_as_preset(source) or nil
         preset_lib.autosave_push(key, T("autosave_before_blank"), cfg)
-        local new = ModelV3.new_config()
-        new.material_notes = deep_copy(cfg.material_notes)
-        new.armor_mirrors_body = cfg.armor_mirrors_body
-        new.height_override = deep_copy(cfg.height_override)
+        local new = Main.blank_of(cfg)
         if look then Ops.new_preset(new.base, look) end
         replace_config(cfg, new)
         commit(kind_id, true, true)

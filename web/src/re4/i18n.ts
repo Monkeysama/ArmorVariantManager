@@ -82,7 +82,7 @@ const zh = {
   newBlank: '新建空白配置', confirmBlank: '确认新建', blankCapture: '同时抓取当前外观，作为整套造型',
   blankWarn: '会清空整套造型、状态组、条件状态、调色方案和快捷键，材质备注和设定保留。当前配置会先存入自动保存。',
   catMod: '模组自带', catUser: '自定义', noCustom: '还没有自定义预设', isSource: '当前预设', unusable: '不适用（{0}）', noUsable: '没有适用于当前模型的预设',
-  betterHint: '当前配置和现在的模型不完全适用。有 {0} 个完全适用的预设：{1}。要不要换由你决定。', notNow: '不用了', autoHint: '之前的配置和现在的模型完全不适用，已自动加载「{0}」。之前的配置存在下面的自动保存里。', gotIt: '知道了',
+  betterHint: '当前配置和现在的模型不完全适用。有 {0} 个完全适用的预设：{1}。要不要换由你决定。', notNow: '不用了', blankedHint: '之前的配置和现在的模型完全不适用，已换成空白配置。只要没改过这份空白配置，换回原来的模型时会自动恢复。', autoHint: '之前的配置和现在的模型完全不适用，已自动加载「{0}」。之前的配置存在下面的自动保存里。', gotIt: '知道了',
   autosaves: '自动保存（{0} / 5）', autosaveHint: '加载预设前，当前配置会自动存在这里，每个角色保留最近 5 份。', noAutosaves: '还没有自动保存',
   restore: '恢复', promote: '存为预设', restorePoints: '还原点', restoreBackup: '恢复到上次删除 / 覆写之前', restoreOnload: '恢复到本次载入配置时',
   // 杂项
@@ -379,7 +379,7 @@ const en: Record<keyof typeof zh, string> = {
   newBlank: 'New blank config', confirmBlank: 'Confirm', blankCapture: 'Also capture the current look as a full outfit',
   blankWarn: 'Clears full outfits, state groups, condition states, palette schemes and hotkeys; material notes and settings are kept. The current config is auto-saved first.',
   catMod: 'From mods', catUser: 'Custom', noCustom: 'No custom presets yet', isSource: 'current', unusable: 'Does not fit ({0})', noUsable: 'No preset fits the current model',
-  betterHint: 'The current config does not fully fit the model now. {0} preset(s) fit fully: {1}. Switching is up to you.', notNow: 'Not now', autoHint: 'The previous config did not fit this model at all, so "{0}" was loaded automatically. The previous config is in the auto-saves below.', gotIt: 'Got it',
+  betterHint: 'The current config does not fully fit the model now. {0} preset(s) fit fully: {1}. Switching is up to you.', notNow: 'Not now', blankedHint: 'The previous config did not fit this model at all, so a blank config is used instead. If you leave the blank config unchanged, the previous one comes back with its model.', autoHint: 'The previous config did not fit this model at all, so "{0}" was loaded automatically. The previous config is in the auto-saves below.', gotIt: 'Got it',
   autosaves: 'Auto-saves ({0} / 5)', autosaveHint: 'Before a preset is loaded the current config is kept here; the newest 5 per character are kept.', noAutosaves: 'No auto-saves yet',
   restore: 'Restore', promote: 'Save as preset', restorePoints: 'Restore points', restoreBackup: 'Restore to before the last delete / overwrite', restoreOnload: 'Restore to when this config was loaded',
   migrateTitle: 'Migrate old config', migrateLead: 'Convert the old config to the new format.', migrateButton: 'Migrate old config', detectedOld: 'Old config detected', alreadyNew: 'Already the new format',

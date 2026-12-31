@@ -66,6 +66,10 @@ const time = (s: number) => s > 0 ? new Date(s * 1000).toLocaleString() : '';
       <span>{{ t('betterHint', p.better.length, p.better.map(b => '「' + b.name + '」').join('')) }}</span>
       <ElButton size="small" :disabled="busy" @click="perform({ kind: 'preset-dismiss', ...c() })">{{ t('notNow') }}</ElButton>
     </div>
+    <div v-else-if="p.blanked" class="re4-banner info" role="status">
+      <span>{{ t('blankedHint') }}</span>
+      <ElButton size="small" :disabled="busy" @click="perform({ kind: 'preset-dismiss', ...c() })">{{ t('gotIt') }}</ElButton>
+    </div>
 
     <section class="re4-panel re4-panel-body">
       <div class="re4-panel-title">{{ t('current') }}</div>

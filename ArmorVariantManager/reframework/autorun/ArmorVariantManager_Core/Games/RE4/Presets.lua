@@ -2,8 +2,8 @@
 --
 -- 每个角色有一份"当前配置"(<角色名>.json),是唯一生效的那份;预设库是全局的一个目录,
 -- 一个预设一个文件,只是"套用"的来源。套用是复制:当前配置先进自动保存,再被预设的内容覆盖。
--- 模型变了时一般只提醒有没有更合适的预设,换不换由用户决定。唯一的例外见 Presets.auto_pick:
--- 当前配置完全不适用、又恰好只有一个完全适用的预设时自动加载。
+-- 模型变了时一般只提醒有没有更合适的预设,换不换由用户决定。例外见 Main.auto_load:
+-- 当前配置完全不适用时不再沿用:恰好只有一个完全适用的预设就加载它,否则换成空白配置(见 Presets.unfit)。
 --
 --   ArmorVariantManager/presets/<id>.json   = { version = 3, name, name_en?, source = "user"|"mod", character, updated, config }
 --   ArmorVariantManager/autosave/<角色名>.json = { entries = { { name, time, config }, ... } }   最近 5 份,新的在前
@@ -302,7 +302,7 @@ function Presets.library(io)
     function lib.save_new(name, cfg, character)
         if type(name) ~= "string" or name == "" or not is_tbl(cfg) then return nil end
         local config = Presets.deep_copy(cfg)
-        config.source_preset = nil
+        config.source_preset, config.auto_blank = nil, nil
         local e = { id = next_id(), name = name, source = "user", character = character,
             updated = io.now and io.now() or 0, config = config }
         cache[e.id] = e
@@ -325,7 +325,7 @@ function Presets.library(io)
             e = ov
         end
         e.config = Presets.deep_copy(cfg)
-        e.config.source_preset = nil
+        e.config.source_preset, e.config.auto_blank = nil, nil
         e.updated = io.now and io.now() or e.updated
         write(e)
         write_index()
@@ -417,12 +417,14 @@ function Presets.ranked(lib, live_sets)
     return out
 end
 
--- 该自动加载的预设;不该自动加载时返回 nil。
--- 条件:当前配置写了材质但完全不适用,这个角色恰好有一个完全适用的预设。同一个模型存了几份预设时
--- 分不清用户要哪份,只提醒。空白配置不算不适用:用户可能就是不想让 AVM 改外观。
-function Presets.auto_pick(lib, cfg, live_sets, character)
-    if not (live_sets.body and next(live_sets.body)) or next(Presets.fingerprint(cfg)) == nil then return nil end
-    if Presets.match(cfg, live_sets) ~= "none" then return nil end
+-- 当前配置写了材质但完全不适用。空白配置不算:用户可能就是不想让 AVM 改外观。身体的材质还没出来时不判断
+function Presets.unfit(cfg, live_sets)
+    if not (live_sets.body and next(live_sets.body)) or next(Presets.fingerprint(cfg)) == nil then return false end
+    return Presets.match(cfg, live_sets) == "none"
+end
+
+-- 这个角色唯一一个完全适用的预设。同一个模型存了几份预设时分不清用户要哪份,返回 nil,由界面提醒
+function Presets.only_full(lib, live_sets, character)
     local found
     for _, e in ipairs(lib.list()) do
         if (e.character == nil or e.character == character) and Presets.match(e.config, live_sets) == "full" then
@@ -431,6 +433,20 @@ function Presets.auto_pick(lib, cfg, live_sets, character)
         end
     end
     return found
+end
+
+-- 自动换上的空白配置(cfg.auto_blank)换回原来的模型时该恢复的内容:被换下的配置来自预设且没改过时,
+-- auto_blank 就是那个预设的 id;否则(true)它在自动保存里,取最近一份适用的。
+-- 返回 预设 | nil, 自动保存的序号 | nil
+function Presets.displaced(lib, cfg, live_sets, character)
+    if type(cfg.auto_blank) == "string" then
+        local e = lib.effective(cfg.auto_blank)
+        if e and Presets.match(e.config, live_sets) ~= "none" then return e end
+        return nil
+    end
+    for k, a in ipairs(lib.autosaves(character)) do
+        if Presets.match(a.config, live_sets) ~= "none" then return nil, k end
+    end
 end
 
 -- 什么时候查:网格连续 AUTO_SETTLE 帧没变(加载途中材质不全)才查一次,同一套材质每次启动只查一次。
@@ -454,6 +470,8 @@ function Presets.auto_watch()
         checked[key][signature] = true
         return true
     end
+    -- 自动恢复之后重新允许查:来回换模型时每次都要处理
+    function watch.forget(key) checked[key] = nil end
     return watch
 end
 

@@ -67,7 +67,7 @@ do
     local function entry(id, cfg, character) return { id = id, name = id, config = cfg, character = character } end
     local now = live({"a", "b"}, {"h"}, {"a", "b"})
     local fits, foreign = cfg_with({a = true, b = true}, {h = true}), cfg_with({x = true, y = true}, {z = true})
-    local function pick(cfg, sets) local e = Presets.auto_pick(lib, cfg, sets or now, "Leon"); return e and e.id end
+    local function pick(cfg, sets) sets = sets or now; local e = Presets.unfit(cfg, sets) and Presets.only_full(lib, sets, "Leon"); return e and e.id or nil end
     list = { entry("mod", fits, "Leon"), entry("other", foreign, "Leon"), entry("half", cfg_with({a = true}, {h = true}), "Leon") }
     assert(pick(foreign) == "mod", "the only full match replaces a config that does not fit at all")
     assert(pick(fits) == nil and pick(cfg_with({a = true}, {q = true})) == nil, "a config that fits, even partly, stays")
@@ -78,11 +78,24 @@ do
     assert(pick(foreign) == "mod", "presets of other characters do not count")
     list[#list + 1] = entry("backup", fits)
     assert(pick(foreign) == nil, "two full matches: only a hint")
+    assert(Presets.unfit(foreign, now) and not Presets.unfit(fits, now) and not Presets.unfit(foreign, live({}, {"h"})))
+
+    -- 换回原来的模型时恢复哪一份
+    local saves = {}
+    lib.autosaves = function() return saves end
+    lib.effective = function(id) for _, e in ipairs(list) do if e.id == id then return e end end end
+    local e = Presets.displaced(lib, {auto_blank = "mod"}, now, "Leon")
+    assert(e and e.id == "mod" and Presets.displaced(lib, {auto_blank = "other"}, now, "Leon") == nil)
+    saves = { {config = foreign}, {config = cfg_with({a = true}, {q = true})}, {config = fits} }
+    local none, k = Presets.displaced(lib, {auto_blank = true}, now, "Leon")
+    assert(none == nil and k == 2, "the newest auto-save that fits")
 
     local w, hits = Presets.auto_watch(), 0
     for i = 1, 200 do if w.settled("player:1", i < 10 and "loading" or "ready") then hits = hits + 1 end end
     assert(hits == 1, "checked once after the meshes stay the same")
     assert(w.first("Leon", "s") and not w.first("Leon", "s") and w.first("Leon", "t") and w.first("Ada", "s"))
+    w.forget("Leon")
+    assert(w.first("Leon", "s") and not w.first("Ada", "s"))
 end
 
 -- ============================================================ 预设文件
