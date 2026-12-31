@@ -11,12 +11,12 @@ export function usePointerReorder(itemSelector: string, onMove: (from: number, t
   let startY = 0, moved = false;
 
   const items = () => Array.from(document.querySelectorAll<HTMLElement>(itemSelector));
+  // 收起的条目不参与落点,下标仍按全部条目算
+  const shown = () => items().map((el, index) => ({ r: el.getBoundingClientRect(), index })).filter(x => x.r.height > 0);
   function locate(y: number) {
-    const list = items();
-    if (!list.length) return null;
-    for (const [i, el] of list.entries()) {
-      const r = el.getBoundingClientRect();
-      if (y < r.bottom || i === list.length - 1) return { index: i, after: y > r.top + r.height / 2 };
+    const list = shown();
+    for (const [n, { r, index }] of list.entries()) {
+      if (y < r.bottom || n === list.length - 1) return { index, after: y > r.top + r.height / 2 };
     }
     return null;
   }
@@ -38,10 +38,14 @@ export function usePointerReorder(itemSelector: string, onMove: (from: number, t
   function cancel() { stop(); }
   function onKey(e: KeyboardEvent) { if (e.key === 'Escape') stop(); }
   function onPointerUp() {
-    const f = from.value, d = drop.value, did = moved;
+    const f = from.value, d = drop.value, did = moved, all = items().length;
+    // 放在某条后面 = 放在下一个看得见的条目前面,跳过它收起的分件
+    const after = (index: number) => shown().find(x => x.index > index)?.index ?? all;
+    const next = d ? after(d.index) : 0, own = after(f);
     stop();
     if (!did || f < 0 || !d) return;
-    let to = d.index + (d.after ? 1 : 0);
+    let to = d.after ? next : d.index;
+    if (to >= f && to <= own) return;   // 看上去没换位置,不越过自己收起的分件
     if (to > f) to--;
     if (to !== f) void onMove(f, to);
   }

@@ -858,3 +858,39 @@ do
     assert(by["蜂窝"].only == "整套 · 轻装" and by["没有"] == nil)
 end
 print("PASS: RE4 panel groups the places that use each dissolve preset")
+
+-- 状态组页:折叠到别组的状态组默认收起,点「分件」展开;▲▼ 越过收起的分件
+do
+    local Layers = require("ArmorVariantManager_Core.Games.RE4.Panel.PageLayers")
+    local W = require("ArmorVariantManager_Core.Games.RE4.Panel.Widgets")
+    local D = require("ArmorVariantManager_Core.Games.RE4.Panel.Draw")
+    local t = require("ArmorVariantManager_Core.Games.RE4.Panel.Text").translator("zh")
+    local sent = {}
+    local ctx = { t = t, state = {}, mode = "groups", snap = fixture("leon", 3), act = function(a) sent[#sent + 1] = a; return true end }
+    local function group(name, under) return { name = name, active = "", under = under, options = { { name = "白", values = {} } } } end
+    ctx.snap.states = {}
+    ctx.snap.groups = { group("整套配色"), group("外套配色", "整套配色"), group("靴子配色", "整套配色"), group("隐藏单件"), group("孤儿", "不存在") }
+    local names, press, move
+    local real_mid, real_text, real_t, real_move = D.text_mid, D.text, W.tbutton, W.move_buttons
+    local function note(s) names[tostring(s)] = true end
+    D.text_mid = function(s, ...) note(s); return real_mid(s, ...) end
+    D.text = function(s, ...) note(s); return real_text(s, ...) end
+    W.tbutton = function(label, ...) note(label); local _, w = real_t(label, ...); return label == press, w end
+    local n
+    W.move_buttons = function() n = n + 1; return move and move[1] == n and move[2] or nil end
+    local function paint(p, m)
+        I.tick = I.tick + 1; I.mx, I.my, I.clicked, I.down, I.active = -1, -1, false, false, nil
+        names, press, move, n = {}, p, m, 0
+        Layers.draw(ctx, 10, 10, 1200)
+    end
+    paint()
+    assert(names["整套配色"] and names["隐藏单件"] and names["孤儿"] and not names["外套配色"], "child groups are folded by default")
+    paint(nil, { 1, 1 })
+    assert(sent[1].kind == "group-move" and sent[1].group == "整套配色" and sent[1].offset == 3, "moves past the next visible group")
+    paint(nil, { 2, -1 })
+    assert(sent[2].group == "隐藏单件" and sent[2].offset == -3, "moves above the parent and its folded parts")
+    paint("分件 2 +"); paint()
+    assert(names["外套配色"] and names["靴子配色"] and names["分件 2 -"], "unfolded")
+    D.text_mid, D.text, W.tbutton, W.move_buttons = real_mid, real_text, real_t, real_move
+end
+print("PASS: RE4 panel state group page folds child groups under their parent")

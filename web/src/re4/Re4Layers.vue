@@ -97,6 +97,16 @@ const cards = computed<Card[]>(() => {
 const parentsFor = (card: Card) => (props.snapshot.groups ?? []).some(g => g.under === card.name) ? []
   : (props.snapshot.groups ?? []).filter(g => g.name !== card.name && !g.under);
 
+// 折叠到另一组的状态组默认收起,点上级的「分件」展开。序号和叠加顺序不变
+const foldOpen = reactive(new Set<string>());
+const kidsOf = (card: Card) => card.isBase ? [] : cards.value.filter(k => k.under === card.name);
+const isKid = (card: Card) => !!card.under && cards.value.some(k => k.name === card.under);
+const hidden = (card: Card) => isKid(card) && !foldOpen.has(card.under!);
+function setUnder(card: Card, under: string) {
+  if (under) foldOpen.add(under);   // 刚选好的组不要立刻消失
+  return props.perform({ kind: 'group-under', ...c(), group: card.name, under });
+}
+
 // 整套造型只数当前模型上的材质;状态组数选项写了的材质
 const counts = (card: Card, values: Re4Values) => {
   let on = 0, off = 0;
@@ -218,6 +228,7 @@ async function renameGroup(card: Card, input: HTMLInputElement) {
   const ok = await props.perform({ kind: 'group-rename', ...c(), group: card.name, name });
   if (!ok) { input.value = shown; return; }
   if (card.label !== undefined) return;   // 改的是英文名,卡片的键不变
+  if (foldOpen.delete(card.name)) foldOpen.add(name);
   const from = card.id, to = 'g:' + name;
   for (const k of [...open]) {
     if (k === from) { open.delete(k); open.add(to); } else if (k.startsWith(from + '|')) { open.delete(k); open.add(to + k.slice(from.length)); }
@@ -254,8 +265,8 @@ function nameTitle(card: Card, key: string) {
     <label class="re4-row" :title="t('notesHint')">
       <ElSwitch v-model="notes" size="small" /><span>{{ t('notesMode') }}</span>
     </label>
-    <section v-for="(card, ci) in cards" :key="card.id" class="re4-panel"
-      :class="{ 're4-gcard': !card.isBase, dragging: !card.isBase && dragFrom === ci,
+    <section v-for="(card, ci) in cards" v-show="!hidden(card)" :key="card.id" class="re4-panel"
+      :class="{ 're4-gcard': !card.isBase, 're4-gkid': isKid(card), dragging: !card.isBase && dragFrom === ci,
         'drop-before': !card.isBase && dropAt?.index === ci && !dropAt.after, 'drop-after': !card.isBase && dropAt?.index === ci && dropAt.after }">
       <div class="re4-panel-head re4-ghead">
         <template v-if="!card.isBase">
@@ -268,6 +279,8 @@ function nameTitle(card: Card, key: string) {
         <input v-if="!card.isBase && open.has(card.id)" class="re4-sname-input" :value="labelOf(card)" :aria-label="t('groupName')" :disabled="busy"
           @change="e => renameGroup(card, e.target as HTMLInputElement)">
         <span v-else class="re4-panel-title" :title="card.isBase ? undefined : t('optionsCount', card.options.length) + ' · ' + t('materialsCount', setCount(card))">{{ labelOf(card) }}</span>
+        <button v-if="kidsOf(card).length" class="re4-gparts" :aria-expanded="foldOpen.has(card.name)" :title="t('partsHint')"
+          @click="toggle(foldOpen, card.name)">{{ t('parts') }} {{ kidsOf(card).length }} {{ foldOpen.has(card.name) ? '▾' : '▸' }}</button>
         <!-- 信息区可收缩，操作按钮固定在右侧同一行 -->
         <span class="re4-gmeta">
           <!-- 状态组的选项数、材质数不占标题栏(窄屏时挤掉名字),放在名字的悬停提示里 -->
@@ -291,7 +304,7 @@ function nameTitle(card: Card, key: string) {
           <!-- 折叠到:快速切换页把这个状态组收进另一组的「分件」下面 -->
           <label v-if="!card.isBase && (card.under || parentsFor(card).length)" class="re4-height" :title="t('groupUnderHint')">{{ t('groupUnder') }}
             <ElSelect :model-value="card.under ?? ''" size="small" style="width:9em" :disabled="busy" :aria-label="t('groupUnder')"
-              @change="v => perform({ kind: 'group-under', ...c(), group: card.name, under: String(v ?? '') })">
+              @change="v => setUnder(card, String(v ?? ''))">
               <ElOption value="" :label="t('groupUnderNone')" />
               <ElOption v-for="g in parentsFor(card)" :key="g.name" :value="g.name" :label="labelOf(g)" />
             </ElSelect></label>
@@ -460,6 +473,12 @@ function nameTitle(card: Card, key: string) {
 <style>
 .re4-panel-head.re4-ghead { flex-wrap: nowrap; }
 .re4-ghead > :not(.re4-gmeta) { flex: none; }
+/* 放不下时控件自己换行，不把删除按钮顶出面板 */
+.re4-ghead > .re4-gacts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.re4-ghead > .re4-gmeta { flex: 1 0 auto; max-width: 50%; }
+.re4-gkid { margin-left: 22px; }
+.re4-gparts { border: 1px dashed var(--avm-line); background: transparent; border-radius: 6px; padding: 1px 9px; min-height: 24px; font-size: 12.5px; color: var(--avm-muted); cursor: pointer; }
+.re4-gparts:hover, .re4-gparts[aria-expanded=true] { border-color: var(--avm-accent); color: var(--avm-accent); }
 .re4-gmeta { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .re4-gacts { display: flex; gap: 6px; }
 .re4-gacts .el-button + .el-button { margin-left: 0; }

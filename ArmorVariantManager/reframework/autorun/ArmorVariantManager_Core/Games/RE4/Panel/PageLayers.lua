@@ -240,13 +240,28 @@ function Page.draw(ctx, x, y, w)
     end
     cy = cy + 36
 
-    for ci, card in ipairs(cards) do
+    -- 折叠到另一组的状态组默认收起,点上级的「分件」展开;序号和叠加顺序不变
+    st.fold_open = st.fold_open or {}
+    local kids, by_name, visible = {}, {}, {}
+    for _, card in ipairs(cards) do if not card.is_base then by_name[card.name] = true end end
+    for i, card in ipairs(cards) do
+        card.index = i
+        local kid = card.under and by_name[card.under]
+        if kid then kids[card.under] = (kids[card.under] or 0) + 1 end
+        if not kid or st.fold_open[card.under] then visible[#visible + 1] = card end
+    end
+
+    for vi, card in ipairs(visible) do
+        local ci = card.index
         local is_open = card.is_base or open[card.id]
         local top = cy
         -- ---------------------------------------------------- 标题行
         local acts = {}
         if card.is_base then acts = { { t("newBase"), "new" } }
         else acts = { { t("delete"), "delete", kind = "danger" } } end
+        if kids[card.name] and not card.is_base then
+            table.insert(acts, 1, { t("parts") .. " " .. kids[card.name] .. (st.fold_open[card.name] and " -" or " +"), "parts" })
+        end
         local aw = 0
         for _, a in ipairs(acts) do aw = aw + W.tbutton_w(a[1]) + 6 end
         -- 选择方式(单选 / 复选):放在操作按钮左边
@@ -259,7 +274,12 @@ function Page.draw(ctx, x, y, w)
         local hx = x + 10
         if not card.is_base then
             local mv = W.move_buttons(hx, cy + 7)
-            if mv then ctx.act({ kind = "group-move", group = card.name, offset = mv }) end
+            if mv then
+                -- 越过相邻的看得见的组,连同它收起的分件
+                local to = mv < 0 and visible[vi - 1] and visible[vi - 1].index
+                    or mv > 0 and visible[vi + 1] and (visible[vi + 2] and visible[vi + 2].index - 1 or #cards)
+                if to then ctx.act({ kind = "group-move", group = card.name, offset = to - ci }) end
+            end
             hx = hx + 50
             D.text_mid(tostring(ci), hx, cy + 4, ROW, C.faint, W.small())
             hx = hx + 16
@@ -274,6 +294,7 @@ function Page.draw(ctx, x, y, w)
                 name = trim(name)
                 if name == "" or name == U.label(card) then return end
                 if ctx.act({ kind = "group-rename", group = card.name, name = name }) and not card.label then
+                    st.fold_open[name], st.fold_open[card.name] = st.fold_open[card.name], nil
                     -- 展开状态按名字记,改名后跟着搬
                     local from, to = card.id, "g:" .. name
                     local moved = {}
@@ -306,6 +327,7 @@ function Page.draw(ctx, x, y, w)
             if clicked then
                 if a[2] == "new" then
                     if ctx.act({ kind = "base-new" }) then open[card.id] = true end
+                elseif a[2] == "parts" then st.fold_open[card.name] = not st.fold_open[card.name] or nil
                 elseif a[2] == "delete" then st.confirming = card.id end
             end
             bx = bx + bw + 6
@@ -377,6 +399,7 @@ function Page.draw(ctx, x, y, w)
                             local picked, uh = W.segments(ox + 40, cy, ow - 40, items, card.under or "")
                             SF:place(ow - 40, uh)
                             if picked ~= nil and picked ~= (card.under or "") then
+                                if picked ~= "" then st.fold_open[picked] = true end
                                 ctx.act({ kind = "group-under", group = card.name, under = picked })
                             end
                         end
