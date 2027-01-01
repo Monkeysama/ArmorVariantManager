@@ -17,6 +17,7 @@ local function read(context)
     end)
     if ok and type(percent) == "number" and percent == percent then return math.max(0, math.min(100, percent)), address end
 end
+ArmorEvents.read = read    -- 条件(Conditions/Condition_HasArmor.lua)共用
 local function player_context()
     local manager = sdk.get_managed_singleton("chainsaw.CharacterManager")
     return manager and manager:call("getPlayerContextRef")

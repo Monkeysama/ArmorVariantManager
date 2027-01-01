@@ -343,6 +343,7 @@ return {
         cond_dead_type = "死法",
         cond_is_invincible = "无敌",
         cond_has_armor_mesh = "有护甲",
+        cond_armor_durability = "防弹衣耐久 %",
         -- 合成条件(Conditions/Merged.lua)
         cond_hold_state = "持械",
         cond_shoot_action = "射击动作",
@@ -675,6 +676,7 @@ return {
         cond_dead_type = "Death type",
         cond_is_invincible = "Invincible",
         cond_has_armor_mesh = "Has armor",
+        cond_armor_durability = "Body armor durability %",
         -- merged conditions (Conditions/Merged.lua)
         cond_hold_state = "Weapon held",
         cond_shoot_action = "Shooting action",

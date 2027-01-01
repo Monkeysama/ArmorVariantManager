@@ -210,8 +210,8 @@ RE4 与 MH 两款共用仓库根目录的 `build_release.py` 通用包(见 `DEVE
 ## 条件系统
 
 一条规则 = `{ conditions = {{type, op, value}, ...}, logic = "AND"|"OR", preset = 预设名 }`,
-条件类型在 `Conditions/Registry.lua` 注册。**已实装 34 个**:
-数值一个 —— `hp_ratio`;枚举一个 —— `hp_vital`(血量等级);布尔 31 个 ——
+条件类型在 `Conditions/Registry.lua` 注册。**已实装 35 个**:
+数值两个 —— `hp_ratio`、`armor_durability`(防弹衣耐久 0 ~ 100);枚举一个 —— `hp_vital`(血量等级);布尔 31 个 ——
 
 - **战斗**(17):`is_battle` `is_aiming` `is_wheel` `is_combating` `is_shooting`
   `is_pull_trigger` `is_shoot_dry_fire` `is_pump_action` `is_throwing` `is_reloading`
@@ -223,7 +223,7 @@ RE4 与 MH 两款共用仓库根目录的 `build_release.py` 通用包(见 `DEVE
   (`is_burning` 另看 BodyUpdater 的 `_CurrentBurnEffectID >= 0`:被普通火焰攻击 EmFlameBlow 点燃时
   `get_IsInBurnDamage` 不置位,燃烧特效 ID 是 Start(0),火灭回到 Invalid(-1)。SKS 侧 2026-11-06 实测)
 - **血量变化**(2):`hp_decreased` `hp_increased`
-- **模型槛位**(1):`has_armor_mesh`(护甲槛位是否已加载)
+- **装备**(1):`has_armor_mesh`(有完好的防弹衣;id 是旧名,2027-01-01 起按装备耐久判断,不看模型)
 
 **其中一半是瞬时的**(开火、扣扳机、空枪击发、拉栓上膛、招架、处决系列、受击、
 上半身受击、落地、快速转身、闪避、血量变化),单独用几乎看不见 ——
@@ -734,13 +734,12 @@ armor 是照着 body 的结构重新导出的一份完整槛位,armor 出现时�
 一个具体案例,不用专门写代码去认皮肤切换这件事。§7 的匹配度修复也已经处理了
 "armor 时有时无不该影响整套造型判定"。
 
-**新加的**:`has_armor_mesh` 条件 —— 用户可以建一个状态组,专门在 armor 出现时把被
-它盖住的那几个 body 材质关掉,这样材质冲突会**跟着皮肤自动联动**,不用每次换皮肤
-都手动去关一次。**这件事插件没法自动做**:引擎不会告诉我们"这份 armor 具体盖住了
+**不在条件里的**:哪几个 body 材质被 armor 盖住,**这件事插件没法自动做**:引擎不会告诉我们"这份 armor 具体盖住了
 哪几个 body 材质",那是模型作者的私有知识,只有用户自己知道该关哪几个。
 
-`has_armor_mesh` 走 `context:call("get_BodyUpdater")` 再取 `get_HasArmorMesh()`,
-不是**当前帧的事实**,不需要 `tick()`。
+`has_armor_mesh` 条件原先读 `get_HasArmorMesh()`,默认皮肤下恒为真,分不出穿没穿防弹衣;
+现在读 `PlayerEquipment` 的防弹衣耐久,大于 0 为真。画面上显示的是不是 armor 模型看
+`BodyUpdater.get_IsActiveArmorMeash()`(原名拼写如此)。
 
 ### 材质匹配度只算"两边都有材质"的槛位(v0.3.7,armor 引发的)
 

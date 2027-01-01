@@ -162,7 +162,7 @@ elseif is_re9 then
     end
 else
     Registry.register(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_Vital"))
-    Registry.register(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_HasArmor"))
+    for _, def in ipairs(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_HasArmor")) do Registry.register(def) end
     Registry.register(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_WeaponKind"))
 end
 for _, def in ipairs(require("ArmorVariantManager_Core.Games.RE4.Conditions.Condition_HPChange")) do

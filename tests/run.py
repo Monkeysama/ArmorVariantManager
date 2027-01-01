@@ -15,6 +15,7 @@ DEFAULT_TESTS = (
     "tests/re4_ops.lua",
     "tests/re4_model_v3.lua",
     "tests/re4_weapon_kind.lua",
+    "tests/re4_armor_condition.lua",
     "tests/re4_presets.lua",
     "tests/re4_hit_record.lua",
     "tests/re4_dissolve.lua",

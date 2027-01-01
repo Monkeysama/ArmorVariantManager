@@ -47,7 +47,7 @@ local CATEGORY = {
     is_body_draw_off = "other", chapter = "other", stage_id = "other",
     is_run_start = "move", is_run_loop = "move", is_run_turn = "move", is_idle = "move",
     is_wounded = "damage", dead_type = "damage", is_paused = "other",
-    has_armor_mesh = "other",
+    has_armor_mesh = "other", armor_durability = "other",
 }
 
 -- deps(都由 Main.start 提供):

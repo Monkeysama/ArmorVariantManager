@@ -107,9 +107,7 @@ that is the whole point of splitting them up. Inside one group, only one state i
 > this reason: armor and body sharing one material set is the common case. It makes armor
 > always copy whatever body ends up showing, matched by material name, with zero setup and
 > no need to touch armor again as you keep editing body. Turn it off only if your armor and
-> body genuinely use different materials. If just **some** materials overlap rather than
-> all of them, leave the checkbox off and use the **`Armor mesh loaded`** condition (§15)
-> on a state group instead, to hide just those.
+> body genuinely use different materials.
 
 ---
 
@@ -374,11 +372,12 @@ Uninstall = delete the script, the `ArmorVariantManager_Core` folder, and the pa
 | HP vital tier | The game's own grading (`Fine`, `Danger`, `Dead` — the dropdown lists whatever this build declares). **Not** the same as HP%: at 54.9% HP the game still says `Fine`. |
 | HP decreased ★ / HP increased ★ | True on the frame HP changes. Pair with Hold. `HP decreased` also covers grab/cinematic damage, which `Hit taken` misses — put both in one rule with **Any one holds (OR)** for full coverage. |
 
-**Model**
+**Equipment**
 
 | Condition | Notes |
 |---|---|
-| Armor mesh loaded | True while the `armor` slot exists — on some models this tracks the current skin/costume rather than any in-game action. Not momentary, no Hold needed. Use it to auto-hide `body` materials that an armor mesh covers (see the note in §4). |
+| Has armor | True while the character has body armor that isn't broken. Becomes true again after repair. Not momentary, no Hold needed. |
+| Body armor durability % | 0 to 100; 0 when there is no body armor or it is broken. |
 
 Some engine flags were tested and left out because they never lit up during testing
 (sprint, guarded, enemy attack sign, elevator, suspension bridge, flashlight, safe room…).
