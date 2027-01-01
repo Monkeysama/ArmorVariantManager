@@ -535,7 +535,9 @@ HP 和瞄准乱跳,唯一办法是去删规则,删了还得重建。而没有规
   刀 = `Sub(1)`,枪械和手雷**都是** `Main(0)` —— 分不出"拿枪还是拿雷",
   当"拿刀 / 拿别的"用还行,不值得为它单独开一个 `kind = "enum"`。
   **已改用 PlayerEquipment 的四个布尔实装粗分 = `weapon_kind`(2026-11-05)**:枪械/刀/投掷物/徒手/其他,
-  路径与"为什么不做细种类"见 `Conditions/Condition_WeaponKind.lua` 顶部注释。
+  路径见 `Conditions/Condition_WeaponKind.lua` 顶部注释。
+  **枪种也在 `weapon_kind` 里(2027-01-01)**:按引擎的 `ItemIDDefine.getWeaponCategory(WeaponID)` 细分,不按编号段推;
+  选「枪械(任意)」时匹配所有枪种。SWF 武器按其 template 归类。
 
 ### 实测出来的语义坑(改文案前必读)
 

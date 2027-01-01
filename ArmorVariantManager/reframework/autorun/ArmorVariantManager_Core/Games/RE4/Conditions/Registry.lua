@@ -10,6 +10,7 @@
 --   id        唯一 id,存进配置文件里的就是它,**不要改**(改了旧配置就失配)
 --   kind      "bool" | "number" | "enum"   决定 UI 给什么控件、比较时走哪套算子
 --             enum 的 def 还要给 options(context, lang) 和 value_label(value, lang),
+--             可选 matches(cur, want):档位之间有包含关系时自己判断(默认相等才算)。
 --             档位列表由 def 自己提供(通常从引擎枚举反射出来),Registry 不认识具体档位
 --   label_key Localization 的 key
 --   get(ctx)  读当前值;读不到返回 nil(nil 一律当"条件不成立",不当 false)
@@ -103,8 +104,10 @@ function Registry.eval_condition(cond, context)
     if def.kind == "enum" then
         local a, b = tonumber(cur), tonumber(cond.value)
         if not a or not b then return false end
-        if (cond.op or "==") == "~=" then return a ~= b end
-        return a == b
+        local hit = a == b
+        if def.matches then hit = def.matches(a, b) end
+        if (cond.op or "==") == "~=" then return not hit end
+        return hit
     end
 
     local a, b = tonumber(cur), tonumber(cond.value)

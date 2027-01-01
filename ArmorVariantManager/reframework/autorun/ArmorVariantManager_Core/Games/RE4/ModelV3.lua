@@ -588,6 +588,10 @@ end
 -- 每组优先级最高的一档、「持械中」(= 持械 ~= 无)、血量变化;其余照旧用旧 id(它们一直能求值)。
 -- 确定性:迁移过的不会再变,同一份配置迁移两次结果一样。返回新表或原表
 function M.migrate_condition(c)
+    -- 枪种曾短暂是单独的条件 gun_type(只在未发布的试用版里),值是引擎分类;现在并入 weapon_kind
+    if c.type == "gun_type" and type(c.value) == "number" and c.value >= 0 and c.value <= 9 then
+        return { type = "weapon_kind", op = c.op, value = 10 + c.value }
+    end
     local m = (Registry.LEGACY or {})[c.type]
     if not m or not m.exact or type(c.value) ~= "boolean" then return c end
     local on = c.value
