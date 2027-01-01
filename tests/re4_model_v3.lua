@@ -511,5 +511,14 @@ do
     assert(hit and not active.manual and active.picks.base == "Shirt")
     local _, back, idle = TM.resolve("auto", dynamic, {}, nil, true)
     assert(back and idle.picks.base == "Full")
+    -- 条件状态全部停用和没有条件一样复用;启用任意一个立刻恢复逐帧解算,再停用又回到手动选择
+    dynamic.conditions.states[1].enabled = false
+    local _, _, off = TM.resolve("auto", dynamic, {battle=true}, nil, true)
+    local _, still, off2 = TM.resolve("auto", dynamic, {battle=true}, nil, true)
+    assert(off.manual and off2.manual == off.manual and not still and off.picks.base == "Full")
+    assert(off.v3.status[1].kind == "off")
+    dynamic.conditions.states[1].enabled = true
+    local _, on, live = TM.resolve("auto", dynamic, {battle=true}, nil, true)
+    assert(on and not live.manual and live.picks.base == "Shirt")
 end
 print("PASS: runtime manual plan reuse, per-instance state, edits and dynamic conditions")

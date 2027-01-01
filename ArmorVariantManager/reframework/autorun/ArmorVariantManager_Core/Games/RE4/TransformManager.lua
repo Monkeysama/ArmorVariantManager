@@ -526,22 +526,52 @@ end
 -- v3:各层的选择来自条件状态表(ModelV3.resolve),叠加和 v2 共用 make_build。
 -- 状态组的叠加顺序就是 groups 的顺序:几个组可以写同一个材质,靠后的组覆盖靠前的。
 -- 复选组的每个选项各是一层(ModelV3.group_layers),组内按选项顺序叠加。
-local function prepare_v3(config, context)
-    local sparse = {}
+local sparse_cache = setmetatable({}, { __mode = "k" })
+local function same_sparse(sparse, config)
+    if not sparse then return false end
+    local n = 0
+    for _, g in ipairs(config.groups or {}) do
+        for _, l in ipairs(ModelV3.group_layers(g)) do
+            n = n + 1
+            local s = sparse[n]
+            if not s or s.key ~= l.key or s.presets ~= g.options or s.group ~= g then return false end
+        end
+    end
+    return n == #sparse
+end
+
+-- 稀疏层列表只取决于组的结构,没变就沿用,调用方只读
+local function sparse_of(config)
+    local sparse = sparse_cache[config]
+    if same_sparse(sparse, config) then return sparse end
+    sparse = {}
     for _, g in ipairs(config.groups or {}) do
         for _, l in ipairs(ModelV3.group_layers(g)) do
             sparse[#sparse + 1] = { key = l.key, presets = g.options, group = g }
         end
     end
+    sparse_cache[config] = sparse
+    return sparse
+end
+
+local function prepare_v3(config, context)
+    local sparse = sparse_of(config)
     local r = ModelV3.resolve(config, context)
     for key, d in pairs(r.drives) do d.base_name = r.picks[key] end
     return r, sparse
 end
 
+-- 有没有会随游戏变化的条件状态:总开关关着或全部停用时,结果只取决于手动选择
+local function has_live_state(cond)
+    if not cond.auto then return false end
+    for _, st in ipairs(cond.states) do if st.enabled then return true end end
+    return false
+end
+
 local function resolve_v3(char_addr, config, context, body_updater, runtime)
     local cond = config.conditions
     local r, sparse, plan
-    if runtime and (not cond.auto or #cond.states == 0) then
+    if runtime and not has_live_state(cond) then
         plan = manual[config]
         if not plan then
             r, sparse = prepare_v3(config, context)

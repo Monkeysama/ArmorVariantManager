@@ -92,14 +92,28 @@ function M.parse_layer_key(key)
 end
 function M.is_multi(g) return is_tbl(g) and g.multi == true end
 
--- 一个状态组的叠加层,按叠加顺序:单选组一层 { key };复选组每个选项一层 { key, option }
+-- 一个状态组的叠加层,按叠加顺序:单选组一层 { key };复选组每个选项一层 { key, option }。
+-- 每帧会问很多次:组名、选择方式和选项顺序没变就返回同一份列表,调用方只读
+local group_layers_cache = setmetatable({}, { __mode = "k" })
+local function same_layers(hit, g, multi)
+    if not hit or hit.name ~= g.name or hit.multi ~= multi then return false end
+    if not multi then return true end
+    local order, layers = g.order, hit.layers
+    if #layers ~= (order and #order or 0) then return false end
+    for i, l in ipairs(layers) do if l.option ~= order[i] then return false end end
+    return true
+end
 function M.group_layers(g)
-    if M.is_multi(g) then
-        local out = {}
-        for _, n in ipairs(g.order or {}) do out[#out + 1] = { key = M.option_key(g.name, n), option = n } end
-        return out
+    local multi, hit = M.is_multi(g), group_layers_cache[g]
+    if same_layers(hit, g, multi) then return hit.layers end
+    local layers = {}
+    if multi then
+        for _, n in ipairs(g.order or {}) do layers[#layers + 1] = { key = M.option_key(g.name, n), option = n } end
+    else
+        layers[1] = { key = M.layer_key(g.name) }
     end
-    return { { key = M.layer_key(g.name) } }
+    group_layers_cache[g] = { name = g.name, multi = multi, layers = layers }
+    return layers
 end
 
 -- 这一帧这个状态组选中的选项(按叠加顺序;单选组最多一个)

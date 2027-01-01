@@ -165,4 +165,37 @@ assert(not OpsV3.set_group_under(uc, "丙", "甲") and not OpsV3.set_group_under
 assert(OpsV3.set_group_under(uc, "丙", "全身") and OpsV3.set_group_under(uc, "丙", "") and M3.find_group(uc, "丙").under == nil)
 assert(OpsV3.delete_group(uc, "全身") and M3.find_group(uc, "甲").under == nil, "deleting the parent unfolds its groups")
 
+-- ---------------------------------------------------------------- 层列表的复用
+do
+    local c = new_cfg()
+    local multi, single = M3.find_group(c, "配件"), M3.find_group(c, "单")
+    local function keys(g)
+        local out = {}
+        for _, l in ipairs(M3.group_layers(g)) do out[#out + 1] = l.key end
+        return out
+    end
+    local function body() return (TM.resolve("layers", c, {}, nil)).body.materials end
+    local first = M3.group_layers(multi)
+    assert(M3.group_layers(multi) == first and M3.group_layers(single) == M3.group_layers(single), "unchanged groups share one list")
+    S.equal(body(), { hat = false, scarf = false, coat = true })
+    -- 直接改结构(不经 TransformManager.invalidate)也要立刻反映
+    multi.order = { "全关", "无围巾", "无帽" }
+    S.equal(keys(multi), { M3.option_key("配件", "全关"), M3.option_key("配件", "无围巾"), M3.option_key("配件", "无帽") }, "reordered")
+    multi.actives = { "全关", "无帽" }
+    S.equal(body(), { hat = false, scarf = true, coat = false }, "later option wins after reordering")
+    table.remove(multi.order)
+    S.equal(body(), { hat = true, scarf = true, coat = false }, "removed option no longer stacks")
+    multi.name = "饰品"
+    S.equal(keys(multi), { M3.option_key("饰品", "全关"), M3.option_key("饰品", "无围巾") }, "renamed")
+    multi.options = { ["全关"] = snap("body", { coat = true, hat = false }), ["无围巾"] = {} }
+    S.equal(body(), { hat = false, scarf = true, coat = true }, "replaced options are read")
+    multi.multi = nil
+    S.equal(keys(multi), { M3.layer_key("饰品") }, "switched to single")
+    single.multi, single.order = true, nil
+    S.equal(keys(single), {}, "multi group without options")
+    S.equal(keys(single), {})
+    table.remove(c.groups, 1)
+    S.equal(body(), { hat = true, scarf = true, coat = true }, "deleted group no longer stacks")
+end
+
 print("PASS: RE4 multiple-selection state groups: cleaning, per-option layers stacked in option order, conditions take over only their option, height / SKS stacking, toggles, mode switches, new / duplicate / rename / delete, hotkeys")
